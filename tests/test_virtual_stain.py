@@ -1,0 +1,111 @@
+"""Image protocol tests use constructed pixels; optional model tests use real weights."""
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+from PIL import Image
+import pytest
+
+from app.core.config import get_settings
+from app.services.analysis import virtual_stain
+from app.services.analysis.base import AnalysisContext
+from app.services.scoped_results import summarize_job
+from app.services.tiles import render_overlay_tile
+
+
+def test_rgb_pyramid_retains_color_channels_and_native_registration(tmp_path):
+    image = Image.new("RGBA", (511, 257), (210, 33, 71, 255))
+    overlay = virtual_stain.write_rgb_pyramid(tmp_path, image, 9)
+    assert overlay["width"] == 511 and overlay["height"] == 257
+    tile = Image.open(BytesIO(render_overlay_tile(str(tmp_path), overlay, 9, 2, 1)))
+    assert tile.size == (3, 3) and tile.getpixel((0, 0)) == (210, 33, 71, 255)
+
+
+def test_virtual_stain_colors_never_become_class_counts(tmp_path):
+    overlay = virtual_stain.write_rgb_pyramid(tmp_path, Image.new("RGBA", (32, 32), (200, 50, 80, 255)), 5)
+    (tmp_path / "manifest.json").write_text(json.dumps({"overlay": overlay}))
+    job = SimpleNamespace(id="test", kind="virtual_her2", artifact_dir=str(tmp_path), input_json={},
+        result_json={"kind": "virtual_her2", "warnings": [virtual_stain.NOTE]})
+    summary = summarize_job(job, SimpleNamespace(width0=32, height0=32), {"type": "whole_slide"})
+    assert "distribution" not in summary and "sampled_pixels" not in summary
+    assert summary["warnings"] == [virtual_stain.NOTE]
+    from app.services.interpretation import generate
+    report = generate({"id": "slide"}, [summary])
+    assert report["findings"][0]["value"] == "已生成"
+    assert "不是免疫组化" in report["findings"][0]["detail"]
+
+
+def test_missing_weight_or_research_opt_in_fails_without_fake_output(tmp_path, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "research_models_enabled", False)
+    assert not virtual_stain.available()
+    with pytest.raises(RuntimeError, match="BCI"):
+        virtual_stain.run(AnalysisContext("job", "slide", tmp_path / "missing.tif", 32, 32, 5, None, None, tmp_path))
+    assert not list(tmp_path.glob("*.png"))
+
+
+def test_bad_checkpoint_hash_is_rejected_before_loading(tmp_path):
+    pytest.importorskip("torch")
+    path = tmp_path / "wrong.pth"
+    path.write_bytes(b"wrong checkpoint")
+    with pytest.raises(RuntimeError, match="校验"):
+        virtual_stain.load_generator(str(path), "cpu")
+
+
+def test_real_bci_checkpoint_and_prediction_contract():
+    """Opt-in integration test; not an accuracy claim or a random-weight substitute."""
+    path = os.environ.get("LAMINA_TEST_BCI_WEIGHTS")
+    if not path:
+        pytest.skip("Set LAMINA_TEST_BCI_WEIGHTS to the official pinned checkpoint")
+    torch = pytest.importorskip("torch")
+    torch.set_num_threads(2)
+    model = virtual_stain.load_generator(path, "cpu")
+    rgb = np.full((57, 75, 3), [210, 155, 190], dtype=np.uint8)
+    output = virtual_stain.predict(model, rgb, "cpu")
+    assert output.shape == rgb.shape and output.dtype == np.uint8
+    assert not np.array_equal(output, rgb)
+
+
+def test_job_api_checks_availability_scope_and_persists_real_queue(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+    from app.core.db import Base, get_db
+    from app.core.deps import get_current_user
+    from app.core.errors import install_error_handlers
+    from app.models.entities import Project, Slide, User, Job
+    from app.routers import jobs
+
+    engine = create_engine("sqlite+pysqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine, expire_on_commit=False)
+    with sessions() as db:
+        db.add(Project(id="project", name="Research"))
+        db.add(Slide(id="slide", project_id="project", name="Real sample", state="ready", width0=6000, height0=4000))
+        db.commit()
+    app = FastAPI()
+    install_error_handlers(app)
+    app.include_router(jobs.router, prefix="/api/v1")
+    def session():
+        with sessions() as db:
+            yield db
+    app.dependency_overrides[get_db] = session
+    app.dependency_overrides[get_current_user] = lambda: User(id="user", username="test", password_hash="unused", is_superuser=True)
+    client = TestClient(app)
+    url = "/api/v1/projects/project/slides/slide/jobs"
+    monkeypatch.setattr(virtual_stain, "available", lambda: False)
+    assert client.post(url, json={"kind": "virtual_her2"}).status_code == 503
+    monkeypatch.setattr(virtual_stain, "available", lambda: True)
+    assert client.post(url, json={"kind": "virtual_her2"}).status_code == 422
+    body = {"kind": "virtual_her2", "scope": {"type": "rect", "geometry": {"min_x": 100, "min_y": 200, "max_x": 1124, "max_y": 1224}}}
+    response = client.post(url, json=body)
+    assert response.status_code == 202
+    with sessions() as db:
+        job = db.get(Job, response.json()["id"])
+        assert job.state == "queued" and job.input_json["roi"]["geometry"]["min_x"] == 100
+    engine.dispose()

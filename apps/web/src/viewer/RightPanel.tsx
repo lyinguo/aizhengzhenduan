@@ -186,6 +186,7 @@ function LayersTab({
 
   return (
     <div className="space-y-4">
+      {overlay?.type === 'rgb' ? <p className="text-xs text-coral-600">{t(result.summary?.note)}</p> : null}
       {t(overlay ? (
         <>
           <div>
@@ -306,6 +307,13 @@ function StatsTab({ result }: { result: JobResult | null }) {
   if (summary.statistics_unavailable) {
     return <EmptyState title={t('当前范围没有完整分析证据')} description={t('请重新分析当前范围；不会使用历史整片或局部数值代替。')} />
   }
+
+  if (kind === 'virtual_her2') return <div className="space-y-3">
+    <p className="text-xs text-coral-600">{t(summary.note)}</p>
+    <StatRow label={t('输出像素')} value={formatInt(summary.output_pixels)} />
+    <StatRow label={t('耗时')} value={`${summary.elapsed_seconds}s`} />
+    <p className="break-all text-[11px] text-ink-500">SHA-256: {summary.model?.weights_sha256}</p>
+  </div>
 
   if (kind === 'tissue_mask') {
     return (

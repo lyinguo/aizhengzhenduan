@@ -65,10 +65,10 @@ export default function ProjectPanel({
         scope: {
           type: 'rect',
           geometry: {
-            min_x: Math.round(roi.x),
-            min_y: Math.round(roi.y),
-            max_x: Math.round(roi.x + roi.width),
-            max_y: Math.round(roi.y + roi.height),
+            min_x: Math.max(0, Math.floor(roi.x)),
+            min_y: Math.max(0, Math.floor(roi.y)),
+            max_x: Math.min(slide.width, Math.ceil(roi.x + roi.width)),
+            max_y: Math.min(slide.height, Math.ceil(roi.y + roi.height)),
           },
         },
       })

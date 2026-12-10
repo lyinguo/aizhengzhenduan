@@ -131,6 +131,9 @@ def render_overlay_tile(
     y: int,
     classes: list[str] | None = None,
 ) -> bytes:
+    if overlay.get("type") == "rgb":
+        path = Path(artifact_dir) / "overlay" / str(z) / f"{x}_{y}.png"
+        return path.read_bytes() if path.is_file() else _transparent_png()
     arr = read_overlay_tile(Path(artifact_dir), z, x, y)
     if arr is None:
         return _transparent_png()

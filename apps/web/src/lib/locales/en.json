@@ -594,5 +594,7 @@
   "按已保存实例质心选择细胞核密集的复核窗口；不据此断言肿瘤。": "Select a nuclei-dense window from saved instance centroids; density does not establish malignancy.",
   "基于既有模型预测选取，不保证临床病灶代表性；排序在注明的分析分辨率上完成。": "Selected from existing predictions at the stated analysis resolution; clinical representativeness is not established.",
   "细胞类型和分割质量取决于来源模型，密集窗口不等于代表性病灶。": "Cell types and segmentation quality depend on the source model; a dense window is not necessarily a representative lesion.",
-  "当前范围未找到可定位的目标预测或完整原生结果；没有用中心截图代替分析证据。": "No localizable target prediction or complete native result was found in this scope. No arbitrary center crop was substituted."
+  "当前范围未找到可定位的目标预测或完整原生结果；没有用中心截图代替分析证据。": "No localizable target prediction or complete native result was found in this scope. No arbitrary center crop was substituted.",
+  "输出像素": "Output pixels",
+  "H&E→HER2 虚拟染色（研究预测）": "H&E to HER2 virtual stain (research prediction)"
 }

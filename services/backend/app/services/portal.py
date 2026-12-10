@@ -103,6 +103,10 @@ def portal_payload(db: Session) -> dict:
     ]
 
     demo_slides = []
+    from app.services.analysis.virtual_stain import available
+    if available() and not any(m["kind"] == "virtual_her2" for m in models):
+        models.append({"key": "her2", "title": "H&E→HER2 虚拟染色（研究预测）", "subtitle": "BCI attention_unet_32",
+            "badge": "VIRTUAL HER2", "description": "真实模型预测，不替代免疫组化检测。", "kind": "virtual_her2", "legend": [], "order": 50})
     for demo in db.scalars(select(DemoSlide).order_by(DemoSlide.order_index)):
         if not demo.visible:
             continue

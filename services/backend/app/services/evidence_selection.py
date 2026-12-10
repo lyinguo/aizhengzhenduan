@@ -169,4 +169,4 @@ def select_evidence(job, slide, scope: dict, summary: dict) -> dict | None:
     if job.kind == "nuclei_segmentation":
         return _nuclei(job, scope, area, size)
     overlay = load_manifest(job.artifact_dir or "").get("overlay")
-    return _raster(job, slide, scope, summary, overlay, area, size) if overlay else None
+    return _raster(job, slide, scope, summary, overlay, area, size) if overlay and overlay.get("type") != "rgb" else None

@@ -64,6 +64,11 @@ class Settings(BaseSettings):
     report_retention_hours: int = 24
     report_max_per_hour: int = 10
 
+    # Explicitly opt in only for the noncommercial research scope of these weights.
+    research_models_enabled: bool = False
+    her2_weights_path: str = ""
+    virtual_stain_max_pixels: int = 16_000_000
+
     # 演示与样例数据
     seed_on_startup: bool = True
     precompute_demo_results: bool = True

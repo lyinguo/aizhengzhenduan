@@ -36,7 +36,7 @@ from app.models.entities import (
     Worker,
     utcnow,
 )
-from app.services.analysis import nuclei, semantic, similar, tissue_mask
+from app.services.analysis import nuclei, semantic, similar, tissue_mask, virtual_stain
 from app.services.analysis.base import AnalysisContext
 from app.services.inference import load_bundle, resolve_classifier
 from app.services.model_zoo import model_status
@@ -51,6 +51,7 @@ ANALYSIS_KINDS = {
     "nuclei_segmentation": "细胞核分割与分型",
     "patch_index": "图块嵌入索引",
     "similar_patches": "相似图块检索",
+    "virtual_her2": "H&E→HER2 虚拟染色（研究预测）",
 }
 
 
@@ -274,6 +275,8 @@ class WorkerLoop:
                 result = semantic.run(ctx, mode="heatmap")
             elif kind == "nuclei_segmentation":
                 result = nuclei.run(ctx)
+            elif kind == "virtual_her2":
+                result = virtual_stain.run(ctx)
             elif kind == "patch_index":
                 result = similar.build_index(ctx)
             elif kind == "similar_patches":

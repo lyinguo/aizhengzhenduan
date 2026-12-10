@@ -33,6 +33,7 @@ from app.services.interpretation import generate
 from app.services.jobview import job_brief, job_result, read_vector
 from app.services.slide_io import dzi_max_level
 from app.services.scoped_results import normalize_scope, scoped_summaries
+from app.services.analysis import virtual_stain
 
 settings = get_settings()
 router = APIRouter(prefix="/projects/{project_id}", tags=["jobs"])
@@ -44,9 +45,10 @@ KIND_LABELS = {
     "nuclei_segmentation": "细胞核分割与分型",
     "patch_index": "图块嵌入索引",
     "similar_patches": "相似图块检索",
+    "virtual_her2": "H&E→HER2 虚拟染色（研究预测）",
 }
 NEEDS_CLASSIFIER = {"tissue_semantic", "tumor_heatmap"}
-ROI_KINDS = {"tissue_mask", "tissue_semantic", "tumor_heatmap", "nuclei_segmentation", "similar_patches"}
+ROI_KINDS = {"tissue_mask", "tissue_semantic", "tumor_heatmap", "nuclei_segmentation", "similar_patches", "virtual_her2"}
 
 
 class JobCreate(BaseModel):
@@ -175,6 +177,13 @@ def create_job(
         raise AppError("GPU_UNAVAILABLE", "所选设备暂不可用", 503)
 
     scope = _resolve_scope(db, slide, payload.scope)
+    if payload.kind == "virtual_her2":
+        if not virtual_stain.available():
+            raise AppError("MODEL_UNAVAILABLE", "尚未启用 BCI 研究模型或缺少真实权重", 503)
+        if scope.get("roi_type") == "polygon":
+            raise AppError("INVALID_SCOPE", "虚拟染色目前支持整片与矩形 ROI", 422)
+        if (_roi_pixel_area(scope) or slide.width0 * slide.height0) > settings.virtual_stain_max_pixels:
+            raise AppError("SCOPE_TOO_LARGE", "虚拟染色区域超过上限，请框选较小 ROI", 422)
     input_json = {
         "scope": scope,
         "roi": None if scope.get("type") == "whole_slide" else {
@@ -483,10 +492,10 @@ def export_job(
         manifest_path = root / "manifest.json"
         if manifest_path.exists():
             zf.writestr("manifest.json", manifest_path.read_text(encoding="utf-8"))
-        for extra in ("nuclei.json", "similar.json"):
+        for extra in ("nuclei.json", "similar.json", "virtual-her2.png"):
             path = root / extra
             if path.exists():
-                zf.writestr(extra, path.read_text(encoding="utf-8"))
+                zf.writestr(extra, path.read_bytes())
         overlay_dir = root / "overlay"
         if overlay_dir.exists():
             for level_dir in sorted(overlay_dir.iterdir(), key=lambda p: int(p.name), reverse=True):
@@ -575,6 +584,7 @@ def list_kinds(
                 "supports_roi": kind in ROI_KINDS,
             }
             for kind, label in KIND_LABELS.items()
+            if kind != "virtual_her2" or virtual_stain.available()
         ]
     }
 

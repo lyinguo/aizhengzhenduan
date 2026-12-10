@@ -132,6 +132,9 @@ def summarize_job(job, slide, scope: dict | None = None) -> dict:
             summary.pop(key, None)
         summary["warnings"] = warnings
         return summary
+    if overlay and overlay.get("type") == "rgb":
+        summary["warnings"] = list(dict.fromkeys(warnings))
+        return summary  # Predicted stain colors are not class labels or measured IHC scores.
     if overlay and job.artifact_dir:
         hist, sampling = _histogram(job, overlay, scope, slide)
         total = int(hist.sum())

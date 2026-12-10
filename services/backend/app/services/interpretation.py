@@ -98,6 +98,10 @@ def generate(slide: dict, summaries: list[dict], scope: dict | None = None) -> d
                 observations.append("细胞核密度较高，提示细胞密集区域。")
             if summary.get("truncated"):
                 limitations.append("细胞核实例数量超过上限，结果已按置信度截断。")
+        elif kind == "virtual_her2":
+            findings.append({"label": "HER2 虚拟染色（研究预测）", "value": "已生成",
+                             "detail": "模型预测图像，不是免疫组化实测或 HER2 临床评分。"})
+            observations.append("已生成 H&E 到 HER2 的研究预测图像；不能据此替代实际免疫组化检测。")
         elif kind == "similar_patches":
             matches = summary.get("matches") or []
             best = matches[0]["similarity"] if matches else None
