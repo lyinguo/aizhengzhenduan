@@ -443,6 +443,12 @@ export default function ViewerPage() {
       roi={roi}
       onClearRoi={() => setRoi(null)}
       onFitRoi={() => roi && apiRef.current?.fitRect(roi)}
+      onLocateEvidence={(geometry, kind) => {
+        const target = models.find((item) => item.kind === kind)
+        if (target) handleModelSelect(target.key)
+        apiRef.current?.fitRect({ x: geometry.min_x, y: geometry.min_y,
+          width: geometry.max_x - geometry.min_x, height: geometry.max_y - geometry.min_y })
+      }}
       interpretation={interpretation}
       interpreting={interpreting}
       interpretationError={interpretationError}

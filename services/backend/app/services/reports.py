@@ -24,6 +24,7 @@ from app.core.db import SessionLocal
 from app.models.entities import AnalysisReport, Job, Slide, utcnow
 from app.services.interpretation import generate
 from app.services.generative import generate_report, ReportGenerationError
+from app.services.evidence_selection import select_evidence
 from app.services.jobview import read_vector
 from app.services.scoped_results import bounds, latest_jobs, scoped_summaries
 from app.services.slide_io import get_reader
@@ -36,12 +37,10 @@ def report_directory(report_id: str) -> Path:
     return get_settings().data_root / "reports" / str(UUID(report_id))
 
 
-def _evidence(report, slide, job, index: int) -> dict:
-    x0, y0, x1, y1 = bounds(report.scope_json, slide.width0, slide.height0)
-    # An aligned, bounded center sample, explicitly identified as such in the report.
-    width, height = min(1024, math.ceil(x1 - x0)), min(1024, math.ceil(y1 - y0))
-    x = max(0, int((x0 + x1 - width) / 2))
-    y = max(0, int((y0 + y1 - height) / 2))
+def _evidence(report, slide, job, index: int, selection: dict) -> dict:
+    geometry = selection["geometry"]
+    x, y = geometry["min_x"], geometry["min_y"]
+    width, height = geometry["max_x"] - x, geometry["max_y"] - y
     reader = get_reader(slide.source_path)
     target_ds = max(1, width / 512, height / 512)
     levels = [i for i in range(len(reader.level_dimensions)) if reader.level_downsample(i) <= target_ds]
@@ -91,7 +90,8 @@ def _evidence(report, slide, job, index: int) -> dict:
     combined.save(directory / filename, "PNG")
     return {"index": index, "kind": job.kind, "job_id": job.id,
             "model": (job.result_json or {}).get("model"), "filename": filename,
-            "caption": "当前范围中心的局部复核抽样图，非独立诊断结论。",
+            "caption": "基于已保存分析结果选择的局部复核图，非独立诊断结论。",
+            "selection": selection,
             "geometry": {"min_x": x, "min_y": y, "max_x": x + width, "max_y": y + height}}
 
 
@@ -135,11 +135,20 @@ def process_report(report_id: str) -> None:
             covered = {summary["job_id"] for summary in summaries if not summary.get("statistics_unavailable")}
             image_jobs = [job for job in jobs if job.id in covered and
                           (job.kind == "nuclei_segmentation" or load_manifest(job.artifact_dir or "").get("overlay"))]
-            evidence = [_evidence(report, slide, job, index) for index, job in enumerate(image_jobs[:6])]
+            evidence, evidence_notes = [], []
+            by_id = {row["job_id"]: row for row in summaries}
+            for job in image_jobs[:6]:
+                selection = select_evidence(job, slide, report.scope_json, by_id[job.id])
+                if selection:
+                    evidence.append(_evidence(report, slide, job, len(evidence), selection))
+                else:
+                    evidence_notes.append({"job_id": job.id, "kind": job.kind,
+                        "reason": "当前范围未找到可定位的目标预测或完整原生结果；没有用中心截图代替分析证据。"})
             report_data = {"title": "科研辅助分析报告", "slide": interpretation["slide"], "scope": report.scope_json,
                                   "engine": engine, "clinical_context": report.clinical_context,
                                   "provenance": generated.get("provenance"), "sections": generated.get("sections"),
                                   "interpretation": interpretation, "narrative": narrative, "evidence": evidence,
+                                  "evidence_notes": evidence_notes,
                                   "disclaimer": ("本报告由语言模型依据已记录的分析证据生成，内容须人工复核；仅供科研与教学参考，不构成诊断意见。"
                                                  if generated else interpretation["disclaimer"]),
                                   "generated_at": utcnow().isoformat() + "Z"}
@@ -199,6 +208,15 @@ def measurement_lines(data: dict) -> list[str]:
             [f"{row['evidence_id']} · {row['label']}：{row['value']}{row['unit']}" for row in rows]) if rows else []
 
 
+def selection_caption(evidence: dict) -> str:
+    selection = evidence.get("selection") or {}
+    if not selection:
+        return evidence["caption"]
+    return (f"{evidence['caption']} {selection['description']} "
+            f"来源任务：{selection['source_job_id']}；方法：{selection['method']}；"
+            f"{selection['metric']}={selection['score']} {selection['score_unit']}。{selection['limitation']}")
+
+
 def export_markdown(report) -> str:
     data = report.result_json
     parts = [f"# {data['title']}", f"切片：{data['slide']['name']}", f"范围：{json.dumps(data['scope'], ensure_ascii=False)}",
@@ -209,7 +227,7 @@ def export_markdown(report) -> str:
     parts.extend(measurement_lines(data))
     for evidence in data["evidence"]:
         encoded = base64.b64encode(_image_bytes(report, evidence)).decode()
-        parts.extend([f"## {evidence['kind']}", evidence["caption"], json.dumps(evidence["geometry"], ensure_ascii=False),
+        parts.extend([f"## {evidence['kind']}", selection_caption(evidence), json.dumps(evidence["geometry"], ensure_ascii=False),
                       f"![局部复核图](data:image/png;base64,{encoded})"])
     parts.append(data["disclaimer"])
     return "\n\n".join(parts)
@@ -223,7 +241,7 @@ def export_html(report) -> str:
     images = []
     for evidence in data["evidence"]:
         encoded = base64.b64encode(_image_bytes(report, evidence)).decode()
-        images.append(f"<figure><h3>{escape(evidence['kind'])}</h3><img alt='局部复核图' src='data:image/png;base64,{encoded}'><figcaption>{escape(evidence['caption'])}<br>{escape(json.dumps(evidence['geometry'], ensure_ascii=False))}</figcaption></figure>")
+        images.append(f"<figure><h3>{escape(evidence['kind'])}</h3><img alt='局部复核图' src='data:image/png;base64,{encoded}'><figcaption>{escape(selection_caption(evidence))}<br>{escape(json.dumps(evidence['geometry'], ensure_ascii=False))}</figcaption></figure>")
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>{escape(data['title'])}</title>
 <style>body{{font:16px/1.7 sans-serif;max-width:900px;margin:40px auto;padding:24px;color:#173c34}}img{{max-width:100%}}figure{{break-inside:avoid}}p{{white-space:pre-wrap}}footer{{border-top:1px solid #ccc}}@media print{{body{{margin:0}}}}</style></head>
 <body><h1>{escape(data['title'])}</h1><p>Lamina Workbench · {escape(data['slide']['name'])}</p><p>范围：{escape(json.dumps(data['scope'], ensure_ascii=False))}</p>
@@ -258,7 +276,7 @@ def export_pdf(report) -> bytes:
         if line.strip():
             story.extend([Spacer(1, 5), Paragraph(escape(line.lstrip("# ")), styles["Heading2"] if line.startswith("#") else styles["Normal"])])
     for evidence in data["evidence"]:
-        story.extend([Spacer(1, 12), Paragraph(escape(evidence["kind"] + " · " + evidence["caption"]), styles["Normal"]),
+        story.extend([Spacer(1, 12), Paragraph(escape(evidence["kind"] + " · " + selection_caption(evidence)), styles["Normal"]),
                       PDFImage(BytesIO(_image_bytes(report, evidence)), width=240, height=240, kind="proportional"),
                       Paragraph(escape(json.dumps(evidence["geometry"], ensure_ascii=False)), styles["Normal"])])
     story.extend([Spacer(1, 12), Paragraph(escape(data["disclaimer"]), styles["Normal"])])

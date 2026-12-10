@@ -582,5 +582,17 @@
   "数值": "Value",
   "前景覆盖率": "Foreground coverage",
   "阳性概率区域占比": "Area above the probability threshold",
-  "% 已分类区域": "% of classified area"
+  "% 已分类区域": "% of classified area",
+  "选择依据：": "Selection basis: ",
+  "窗口评分：": "Window score: ",
+  "定位证据区域": "Locate evidence region",
+  "基于已保存分析结果选择的局部复核图，非独立诊断结论。": "A review crop selected from saved predictions; not an independent diagnostic finding.",
+  "按已保存概率图选择阳性预测像素占比最高的复核窗口，阈值为0.5。": "Select a candidate window with high positive-pixel coverage in the saved probability map (threshold 0.5).",
+  "按已保存组织掩码选择前景覆盖最高的窗口；该图只代表组织复核区域。": "Select a window with high foreground coverage in the saved tissue mask; this is a tissue review region.",
+  "按原生分类标签选择肿瘤预测像素面积占比最高的窗口，不代表病理真值。": "Select a candidate with high predicted tumor-pixel coverage in the native label map; predictions are not ground truth.",
+  "未提供肿瘤类别，按当前范围占比最高的已分类组织选择复核窗口，不作病灶定位。": "Without a tumor class, select the dominant predicted tissue for review; this is not lesion localization.",
+  "按已保存实例质心选择细胞核密集的复核窗口；不据此断言肿瘤。": "Select a nuclei-dense window from saved instance centroids; density does not establish malignancy.",
+  "基于既有模型预测选取，不保证临床病灶代表性；排序在注明的分析分辨率上完成。": "Selected from existing predictions at the stated analysis resolution; clinical representativeness is not established.",
+  "细胞类型和分割质量取决于来源模型，密集窗口不等于代表性病灶。": "Cell types and segmentation quality depend on the source model; a dense window is not necessarily a representative lesion.",
+  "当前范围未找到可定位的目标预测或完整原生结果；没有用中心截图代替分析证据。": "No localizable target prediction or complete native result was found in this scope. No arbitrary center crop was substituted."
 }

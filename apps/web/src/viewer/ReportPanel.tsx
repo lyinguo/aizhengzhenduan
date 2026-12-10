@@ -26,12 +26,15 @@ interface ReportDetail extends ReportItem {
     provenance?: { model_requested: string; weights_sha256?: string; prompt_version: string; request_sha256: string;
       response_id: string; location: string; usage?: Record<string, number>; requires_human_review: boolean;
       source_evidence: Array<{ evidence_id: string; job_id: string }> } | null
-    evidence: Array<{ index: number; kind: string; caption: string; geometry: Record<string, number> }>
+    evidence: Array<{ index: number; kind: string; caption: string; geometry: Record<string, number>;
+      selection?: { description: string; method: string; metric: string; source_job_id: string; score: number; score_unit: string; limitation: string } }>
+    evidence_notes?: Array<{ job_id: string; kind: string; reason: string }>
   } | null
 }
 const STATES = { queued: '排队中', running: '生成中', succeeded: '已完成', failed: '失败', expired: '已过期' }
 
-export default function ReportPanel({ source, roi, results }: { source: ViewerSource; roi: RoiRect | null; results: JobResult[] }) {
+export default function ReportPanel({ source, roi, results, onLocateEvidence }: { source: ViewerSource; roi: RoiRect | null; results: JobResult[];
+  onLocateEvidence?: (geometry: Record<string, number>, kind: string) => void }) {
   useI18n()
   const [items, setItems] = useState<ReportItem[]>([])
   const [selected, setSelected] = useState('')
@@ -135,12 +138,20 @@ export default function ReportPanel({ source, roi, results }: { source: ViewerSo
           </dl>
         </details> : null}
         {t(detail.result.clinical_context ? <p className="whitespace-pre-wrap text-xs">{t("补充资料（未经核验）：")}{t(detail.result.clinical_context)}</p> : null)}
+        {detail.result.evidence_notes?.map((note) => <p key={note.job_id} className="text-xs text-ink-500">{t(note.kind)} · {t(note.reason)}</p>)}
         {t(detail.result.evidence.map((evidence) => <figure key={evidence.index} className="space-y-1">
           <img loading="lazy" alt={t(`${evidence.kind} 局部复核图`)} className="w-full rounded-lg"
             src={withToken(apiUrl(`/reports/${detail.id}/evidence/${evidence.index}.png`))} />
           <figcaption className="text-[11px] text-ink-500">{t(evidence.kind)} · {t(evidence.caption)}<br />
             X {t(evidence.geometry.min_x)} · Y {t(evidence.geometry.min_y)} · {t(evidence.geometry.max_x - evidence.geometry.min_x)} × {t(evidence.geometry.max_y - evidence.geometry.min_y)} px
           </figcaption>
+          {evidence.selection ? <div className="space-y-1 text-[11px] text-ink-500">
+            <p>{t('选择依据：')}{t(evidence.selection.description)}</p>
+            <p>{t('来源分析任务')}：{evidence.selection.source_job_id}</p>
+            <p>{t('窗口评分：')}{evidence.selection.score_unit === 'fraction' ? `${(evidence.selection.score * 100).toFixed(2)}%` : evidence.selection.score}</p>
+            <p>{t(evidence.selection.limitation)}</p>
+          </div> : null}
+          {onLocateEvidence ? <Button size="sm" onClick={() => onLocateEvidence(evidence.geometry, evidence.kind)}>{t('定位证据区域')}</Button> : null}
         </figure>))}
         <p className="text-xs text-coral-600">{t(detail.result.disclaimer)}</p>
       </article> : null)}

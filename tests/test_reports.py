@@ -84,6 +84,8 @@ def test_report_queue_evidence_and_all_exports(report_app):
     assert result["scope"] == scope
     assert result["interpretation"]["findings"][0]["detail"].endswith("B 100.0%")
     assert result["evidence"][0]["geometry"] == scope["geometry"]
+    assert result["evidence"][0]["selection"]["source_job_id"] == job_id
+    assert result["evidence"][0]["selection"]["method"] == "native_prediction_window_max_v1"
     evidence = client.get(f"/api/v1/reports/{report_id}/evidence/0.png")
     assert evidence.status_code == 200 and evidence.content.startswith(b"\x89PNG")
     for extension, magic in (("pdf", b"%PDF"), ("html", b"<!doctype html>"), ("md", "# 科研辅助分析报告".encode())):
@@ -95,6 +97,7 @@ def test_report_queue_evidence_and_all_exports(report_app):
             assert b"<script>alert(1)</script>" not in exported.content
             assert b"&lt;script&gt;" in exported.content
             assert b"data:image/png;base64," in exported.content
+            assert job_id.encode() in exported.content
     assert client.get("/api/v1/reports", params={"slide_id": slide_id}).json()["items"][0]["id"] == report_id
     with sessions() as db:
         assert db.get(AnalysisReport, report_id).state == "succeeded"
@@ -153,3 +156,19 @@ def test_catalog_search_organ_filter_and_roi_statistics_api(report_app):
         "scope": {"type": "roi", "geometry": {"min_x": 0, "min_y": 0, "max_x": 20, "max_y": 20}}})
     assert response.status_code == 200
     assert response.json()["items"][0]["distribution"][0]["label"] == "A"
+
+
+def test_missing_native_result_does_not_silently_insert_a_center_crop(report_app):
+    from pathlib import Path
+    app, sessions, slide_id, job_id = report_app
+    with sessions() as db:
+        artifact = Path(db.get(Job, job_id).artifact_dir)
+        manifest = json.loads((artifact / "manifest.json").read_text())
+        (artifact / "overlay" / str(manifest["overlay"]["max_level"]) / "0_0.png").unlink()
+    client = TestClient(app)
+    report_id = create(client, slide_id, job_id).json()["id"]
+    report_service.process_report(report_id)
+    result = client.get(f"/api/v1/reports/{report_id}").json()
+    assert result["state"] == "succeeded"
+    assert result["result"]["evidence"] == []
+    assert result["result"]["evidence_notes"][0]["job_id"] == job_id

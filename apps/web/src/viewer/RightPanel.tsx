@@ -58,6 +58,7 @@ interface RightPanelProps {
   roi: RoiRect | null
   onClearRoi: () => void
   onFitRoi: () => void
+  onLocateEvidence?: (geometry: Record<string, number>, kind: string) => void
   interpretation: Interpretation | null
   interpreting: boolean
   interpretationError: unknown
@@ -656,6 +657,7 @@ export default function RightPanel({
   onExportJob,
   exporting,
   onCollapse,
+  onLocateEvidence,
 }: RightPanelProps) {
   useI18n()
   const isProject = mode === 'project'
@@ -748,7 +750,7 @@ export default function RightPanel({
             scopeLabel={roiLabel}
             onInterpret={onInterpret}
           />
-          {t(source ? <ReportPanel source={source} roi={roi} results={results} /> : null)}
+          {t(source ? <ReportPanel source={source} roi={roi} results={results} onLocateEvidence={onLocateEvidence} /> : null)}
           </>
         ) : null)}
 
