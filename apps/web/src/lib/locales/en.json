@@ -596,5 +596,9 @@
   "细胞类型和分割质量取决于来源模型，密集窗口不等于代表性病灶。": "Cell types and segmentation quality depend on the source model; a dense window is not necessarily a representative lesion.",
   "当前范围未找到可定位的目标预测或完整原生结果；没有用中心截图代替分析证据。": "No localizable target prediction or complete native result was found in this scope. No arbitrary center crop was substituted.",
   "输出像素": "Output pixels",
-  "H&E→HER2 虚拟染色（研究预测）": "H&E to HER2 virtual stain (research prediction)"
+  "H&E→HER2 虚拟染色（研究预测）": "H&E to HER2 virtual stain (research prediction)",
+  "肺腺癌区域分割（研究基线）": "Lung adenocarcinoma segmentation (research baseline)",
+  "已分类标签像素": "Classified label pixels",
+  "有效标签像素": "Valid label pixels",
+  "未分类像素（标签0）": "Unclassified pixels (label 0)"
 }

@@ -192,7 +192,7 @@ export default function ViewerCanvas({
     let added: OpenSeadragon.TiledImage | null = null
     viewer.addTiledImage({
       tileSource: createOverlayTileSource(source, jobId, overlay, visibleClasses),
-      width: overlay.type === 'rgb' ? overlay.width * (overlay.downsample || 1) : slide.width,
+      width: overlay.type === 'rgb' || overlay.origin_x !== undefined ? overlay.width * (overlay.downsample || 1) : slide.width,
       x: overlay.origin_x || 0,
       y: overlay.origin_y || 0,
       // 固定在原图之上、滑动对比层之下，避免切换模型时叠加层盖住左侧原图

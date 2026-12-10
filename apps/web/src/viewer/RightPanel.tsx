@@ -332,7 +332,7 @@ function StatsTab({ result }: { result: JobResult | null }) {
     )
   }
 
-  if (kind === 'tissue_semantic' || kind === 'tumor_heatmap') {
+  if (kind === 'tissue_semantic' || kind === 'tumor_heatmap' || kind === 'lung_segmentation') {
     const distribution = (kind === 'tumor_heatmap' && summary.intensity_distribution
       ? summary.intensity_distribution.map((row: { label: string; pixels: number; percent: number }, index: number) =>
         ({ ...row, cells: row.pixels, color: ['#22c55e', '#60a5fa', '#facc15', '#fb923c', '#dc2626'][index] }))
@@ -346,8 +346,8 @@ function StatsTab({ result }: { result: JobResult | null }) {
       <div className="space-y-4">
         <div className="rounded-xl border border-sand-300/70 bg-white px-3 py-2">
           <p className="lamina-label">{t(summary.result_name || '类别分布')}</p>
-          <StatRow label={t("组织网格")} value={formatInt(summary.tissue_cells)} />
-          <StatRow label={t("有效网格")} value={formatInt(summary.valid_cells)} />
+          <StatRow label={t(kind === 'lung_segmentation' ? '已分类标签像素' : '组织网格')} value={formatInt(summary.tissue_cells)} />
+          <StatRow label={t(kind === 'lung_segmentation' ? '有效标签像素' : '有效网格')} value={formatInt(summary.valid_cells)} />
           {t(kind === 'tumor_heatmap' ? (
             <StatRow
               label={t(`阳性占比（${summary.positive_label || 'tumor'}）`)}
@@ -727,7 +727,7 @@ export default function RightPanel({
             {t(result?.summary?.sampling ? <div className="rounded-lg border border-sand-300 p-2 text-xs">
               <StatRow label={t("采样像素")} value={formatInt(result.summary.sampled_pixels)} />
               {t(result.summary.annotated_pixels != null ? <StatRow label={t("已分类像素")} value={formatInt(result.summary.annotated_pixels)} /> : null)}
-              {t(result.summary.unannotated_pixels != null ? <StatRow label={t("未分类/背景像素")} value={formatInt(result.summary.unannotated_pixels)} /> : null)}
+              {t(result.summary.unannotated_pixels != null ? <StatRow label={t("未分类像素（标签0）")} value={formatInt(result.summary.unannotated_pixels)} /> : null)}
               <p className="text-[11px] text-ink-400">{t(result.summary.sampling.resolution_note)}</p>
             </div> : null)}
             {t((result?.summary?.warnings || []).map((warning: string) => <p key={warning} className="text-xs text-coral-600">{t(warning)}</p>))}

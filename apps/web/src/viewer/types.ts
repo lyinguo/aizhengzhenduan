@@ -282,6 +282,7 @@ export const DEFAULT_MODELS: ShowcaseModel[] = [
   { key: 'similar', title: '相似图块检索', subtitle: 'similar_patches@1.0.0', badge: 'SIMILAR PATCHES', kind: 'similar_patches' },
   { key: 'tumor', title: '肿瘤分布热图', subtitle: 'patch_classifier', badge: 'TUMOR MAP', kind: 'tumor_heatmap' },
   { key: 'her2', title: 'H&E→HER2 虚拟染色（研究预测）', subtitle: 'BCI attention_unet_32', badge: 'VIRTUAL HER2', kind: 'virtual_her2' },
+  { key: 'lung', title: '肺腺癌区域分割（研究基线）', subtitle: 'Lamina Lung U-Net', badge: 'LUAD SEGMENTATION', kind: 'lung_segmentation' },
 ]
 
 /** 参与展示的结果类型（patch_index 等中间产物不进入页签）。 */

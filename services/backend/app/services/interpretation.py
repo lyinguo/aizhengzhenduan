@@ -15,6 +15,11 @@ def _fmt_pct(value: float | None) -> str:
     return "无有效采样" if value is None else f"{value * 100:.1f}%"
 
 
+def slide_context(slide) -> dict:
+    return {"id": slide.id, "name": slide.name, "width": slide.width0, "height": slide.height0,
+            "is_synthetic": bool({"synthetic", "合成示例"} & {str(tag).casefold() for tag in (slide.tags or [])})}
+
+
 def generate(slide: dict, summaries: list[dict], scope: dict | None = None) -> dict:
     findings: list[dict] = []
     observations: list[str] = []
@@ -45,7 +50,7 @@ def generate(slide: dict, summaries: list[dict], scope: dict | None = None) -> d
                 observations.append("所选范围几乎全部被判定为组织前景，空白区域很少。")
             else:
                 observations.append(f"组织前景约占所选范围的 {_fmt_pct(coverage)}。")
-        elif kind in {"tissue_semantic", "tumor_heatmap"}:
+        elif kind in {"tissue_semantic", "tumor_heatmap", "lung_segmentation"}:
             dist = summary.get("distribution") or []
             top = dist[0] if dist else None
             if dist or kind != "tumor_heatmap":
@@ -124,8 +129,10 @@ def generate(slide: dict, summaries: list[dict], scope: dict | None = None) -> d
     else:
         suggestions.append("建议在 20× 倍率下复核叠加层边界与代表性区域。")
         suggestions.append("如需定量对比，请导出任务摘要 JSON 与覆盖率 CSV 以便复现。")
-    limitations.append("分类与分型结果来自模型在采样网格上的推理，网格越粗估计越粗略。")
-    limitations.append("合成演示切片与样例数据仅用于功能验证，不能代表真实切片分布。")
+    if any(row.get("kind") in {"tissue_semantic", "tumor_heatmap"} for row in summaries):
+        limitations.append("分类与分型结果来自模型在采样网格上的推理，网格越粗估计越粗略。")
+    if slide.get("is_synthetic"):
+        limitations.append("合成演示切片与样例数据仅用于功能验证，不能代表真实切片分布。")
 
     return {
         "title": "科研辅助解读",

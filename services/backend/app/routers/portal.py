@@ -12,7 +12,7 @@ from app.core.db import get_db
 from app.core.errors import AppError
 from app.models.entities import DemoSlide, Job, Slide
 from app.services import tiles
-from app.services.interpretation import generate
+from app.services.interpretation import generate, slide_context
 from app.services.jobview import job_result, read_vector
 from app.services.portal import demo_slide_results, portal_payload
 from app.services.scoped_results import normalize_scope, scoped_summaries
@@ -188,12 +188,7 @@ def demo_interpret(
     scope = normalize_scope(payload.scope, slide.width0, slide.height0)
     summaries = scoped_summaries(jobs, slide, scope)
     return generate(
-        {
-            "id": slide.id,
-            "name": slide.name,
-            "width": slide.width0,
-            "height": slide.height0,
-        },
+        slide_context(slide),
         summaries,
         scope,
     )

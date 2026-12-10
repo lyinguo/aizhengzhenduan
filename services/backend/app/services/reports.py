@@ -22,7 +22,7 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.core.db import SessionLocal
 from app.models.entities import AnalysisReport, Job, Slide, utcnow
-from app.services.interpretation import generate
+from app.services.interpretation import generate, slide_context
 from app.services.generative import generate_report, ReportGenerationError
 from app.services.evidence_selection import select_evidence
 from app.services.jobview import read_vector
@@ -52,8 +52,9 @@ def _evidence(report, slide, job, index: int, selection: dict) -> dict:
     layer = Image.new("RGBA", base.size)
     if overlay:
         ds = float(overlay.get("downsample") or max(slide.width0 / overlay["width"], slide.height0 / overlay["height"]))
-        gx0, gy0 = int(x // ds), int(y // ds)
-        gx1, gy1 = math.ceil((x + width) / ds), math.ceil((y + height) / ds)
+        ox, oy = float(overlay.get("origin_x", 0)), float(overlay.get("origin_y", 0))
+        gx0, gy0 = int((x - ox) // ds), int((y - oy) // ds)
+        gx1, gy1 = math.ceil((x + width - ox) / ds), math.ceil((y + height - oy) / ds)
         raw = np.zeros((max(1, gy1 - gy0), max(1, gx1 - gx0)), dtype=np.uint8)
         ts = int(overlay.get("tile_size", 254))
         for ty in range(gy0 // ts, math.ceil(gy1 / ts)):
@@ -71,8 +72,8 @@ def _evidence(report, slide, job, index: int, selection: dict) -> dict:
         lut = _lut_for(overlay.get("type", "mask"), json.dumps(palette), json.dumps(overlay.get("ramp") or [[0, "#000000"], [255, "#D64550"]]))
         native = Image.fromarray(lut[raw], "RGBA")
         layer = native.transform(base.size, Image.Transform.AFFINE,
-                                 (width / ds / base.width, 0, x / ds - gx0,
-                                  0, height / ds / base.height, y / ds - gy0), Image.Resampling.NEAREST)
+                                 (width / ds / base.width, 0, (x - ox) / ds - gx0,
+                                  0, height / ds / base.height, (y - oy) / ds - gy0), Image.Resampling.NEAREST)
         alpha = layer.getchannel("A").point(lambda value: int(value * 0.55))
         layer.putalpha(alpha)
     elif job.kind == "nuclei_segmentation":
@@ -124,7 +125,7 @@ def process_report(report_id: str) -> None:
             jobs = list(db.scalars(select(Job).where(Job.slide_id == slide.id, Job.state == "succeeded", Job.id.in_(report.job_ids_json))))
             jobs = latest_jobs(jobs)
             summaries = scoped_summaries(jobs, slide, report.scope_json)
-            interpretation = generate({"id": slide.id, "name": slide.name, "width": slide.width0, "height": slide.height0}, summaries, report.scope_json)
+            interpretation = generate(slide_context(slide), summaries, report.scope_json)
             narrative = _rule_narrative(interpretation)
             engine = "rule-based-v1"
             generated = {}

@@ -29,11 +29,11 @@ from app.models.entities import (
     utcnow,
 )
 from app.services import tiles
-from app.services.interpretation import generate
+from app.services.interpretation import generate, slide_context
 from app.services.jobview import job_brief, job_result, read_vector
 from app.services.slide_io import dzi_max_level
 from app.services.scoped_results import normalize_scope, scoped_summaries
-from app.services.analysis import virtual_stain
+from app.services.analysis import virtual_stain, lung
 
 settings = get_settings()
 router = APIRouter(prefix="/projects/{project_id}", tags=["jobs"])
@@ -46,9 +46,10 @@ KIND_LABELS = {
     "patch_index": "图块嵌入索引",
     "similar_patches": "相似图块检索",
     "virtual_her2": "H&E→HER2 虚拟染色（研究预测）",
+    "lung_segmentation": "肺腺癌区域分割（研究基线）",
 }
 NEEDS_CLASSIFIER = {"tissue_semantic", "tumor_heatmap"}
-ROI_KINDS = {"tissue_mask", "tissue_semantic", "tumor_heatmap", "nuclei_segmentation", "similar_patches", "virtual_her2"}
+ROI_KINDS = {"tissue_mask", "tissue_semantic", "tumor_heatmap", "nuclei_segmentation", "similar_patches", "virtual_her2", "lung_segmentation"}
 
 
 class JobCreate(BaseModel):
@@ -177,13 +178,15 @@ def create_job(
         raise AppError("GPU_UNAVAILABLE", "所选设备暂不可用", 503)
 
     scope = _resolve_scope(db, slide, payload.scope)
-    if payload.kind == "virtual_her2":
-        if not virtual_stain.available():
-            raise AppError("MODEL_UNAVAILABLE", "尚未启用 BCI 研究模型或缺少真实权重", 503)
+    if payload.kind in {"virtual_her2", "lung_segmentation"}:
+        provider = virtual_stain if payload.kind == "virtual_her2" else lung
+        if not provider.available():
+            raise AppError("MODEL_UNAVAILABLE", "尚未启用对应研究模型或缺少已校验的真实权重", 503)
         if scope.get("roi_type") == "polygon":
-            raise AppError("INVALID_SCOPE", "虚拟染色目前支持整片与矩形 ROI", 422)
-        if (_roi_pixel_area(scope) or slide.width0 * slide.height0) > settings.virtual_stain_max_pixels:
-            raise AppError("SCOPE_TOO_LARGE", "虚拟染色区域超过上限，请框选较小 ROI", 422)
+            raise AppError("INVALID_SCOPE", "该模型目前支持整图与矩形 ROI", 422)
+        maximum = settings.virtual_stain_max_pixels if payload.kind == "virtual_her2" else settings.lung_max_pixels
+        if (_roi_pixel_area(scope) or slide.width0 * slide.height0) > maximum:
+            raise AppError("SCOPE_TOO_LARGE", "模型分析区域超过上限，请框选较小 ROI", 422)
     input_json = {
         "scope": scope,
         "roi": None if scope.get("type") == "whole_slide" else {
@@ -492,7 +495,7 @@ def export_job(
         manifest_path = root / "manifest.json"
         if manifest_path.exists():
             zf.writestr("manifest.json", manifest_path.read_text(encoding="utf-8"))
-        for extra in ("nuclei.json", "similar.json", "virtual-her2.png"):
+        for extra in ("nuclei.json", "similar.json", "virtual-her2.png", "lung-mask.png"):
             path = root / extra
             if path.exists():
                 zf.writestr(extra, path.read_bytes())
@@ -545,7 +548,7 @@ def interpret_slide(
     jobs = list(db.scalars(stmt.order_by(Job.created_at)))
     scope = normalize_scope(payload.scope, slide.width0, slide.height0)
     return generate(
-        {"id": slide.id, "name": slide.name, "width": slide.width0, "height": slide.height0},
+        slide_context(slide),
         scoped_summaries(jobs, slide, scope),
         scope,
     )
@@ -585,6 +588,7 @@ def list_kinds(
             }
             for kind, label in KIND_LABELS.items()
             if kind != "virtual_her2" or virtual_stain.available()
+            if kind != "lung_segmentation" or lung.available()
         ]
     }
 

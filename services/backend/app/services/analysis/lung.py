@@ -1,0 +1,115 @@
+"""Dense LUAD segmentation from an independently trained, pinned real checkpoint."""
+from functools import lru_cache
+import hashlib
+import math
+from pathlib import Path
+import time
+
+import numpy as np
+from PIL import Image
+
+from app.core.config import get_settings
+from app.services.analysis.base import AnalysisContext, AnalysisResult, OverlayWriter, roi_bounds, write_json
+from app.services.slide_io import get_reader, dzi_max_level
+
+COLORS = ["#c94f64", "#62a5ad", "#d3ad58", "#edf1eb"]
+NOTE = "专用于肺腺癌组织研究的独立训练分割基线，使用真实 WSSS4LUAD 像素标注；不是 WISH 原模型。患者/WSI 独立性、跨扫描尺度和临床准确率尚未验证，不用于临床诊断。"
+
+
+def available():
+    settings = get_settings()
+    return bool(settings.research_models_enabled and settings.lung_weights_path and len(settings.lung_weights_sha256) == 64
+                and Path(settings.lung_weights_path).is_file())
+
+
+@lru_cache(maxsize=2)
+def load_network(path, digest, device):
+    import torch
+    from app.services.lung_network import LungUNet, ARCHITECTURE, LABELS
+    if hashlib.sha256(Path(path).read_bytes()).hexdigest() != digest:
+        raise RuntimeError("肺分割权重校验失败")
+    checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+    metadata = checkpoint.get("metadata", {})
+    if metadata.get("architecture") != ARCHITECTURE or metadata.get("labels") != LABELS or metadata.get("steps", 0) < 50:
+        raise RuntimeError("肺分割检查点结构、标签或训练追溯不匹配")
+    model = LungUNet()
+    model.load_state_dict(checkpoint["state_dict"], strict=True)
+    return model.to(device).eval(), metadata
+
+
+def predict(model, image, device="cpu", progress=None, cancelled=None):
+    import torch
+    height, width = image.shape[:2]
+    size, stride = 128, 96  # Match native training/evaluation context, including decoder normalization.
+    result = np.zeros((4, height, width), np.float32)
+    weight = np.zeros((height, width), np.float32)
+    xs, ys = list(range(0, width, stride)), list(range(0, height, stride))
+    total, done = len(xs) * len(ys), 0
+    with torch.inference_mode():
+        for y in ys:
+            for x in xs:
+                if cancelled and cancelled():
+                    raise RuntimeError("CANCELLED")
+                patch = image[y:y + size, x:x + size]
+                h, w = patch.shape[:2]
+                ph, pw = size, size
+                padded = np.pad(patch, ((0, ph - h), (0, pw - w), (0, 0)), mode="edge")
+                tensor = torch.from_numpy(padded.copy()).permute(2, 0, 1).float().unsqueeze(0).to(device) / 255
+                probabilities = model(tensor).softmax(1)[0, :, :h, :w].cpu().numpy()
+                if not np.isfinite(probabilities).all():
+                    raise RuntimeError("肺分割模型返回无效概率")
+                result[:, y:y + h, x:x + w] += probabilities
+                weight[y:y + h, x:x + w] += 1
+                done += 1
+                if progress:
+                    progress("compute", done, total)
+    if not (weight > 0).all():
+        raise RuntimeError("肺分割存在未覆盖的像素")
+    return (result / weight[None]).argmax(0).astype(np.uint8) + 1
+
+
+def write_labels(root, labels, origin):
+    height, width = labels.shape
+    zmax = dzi_max_level(width, height)
+    writer = OverlayWriter(root, width, height, zmax)
+    native = Image.fromarray(labels)
+    for level in range(zmax, -1, -1):
+        size = writer.level_size(level)
+        writer.write_level(level, labels if level == zmax else np.asarray(native.resize(size, Image.Resampling.NEAREST)))
+    from app.services.lung_network import LABELS
+    return writer.manifest({"type": "classes", "downsample": 1, "origin_x": origin[0], "origin_y": origin[1],
+        "legend": [{"key": str(i + 1), "label": label, "color": COLORS[i]} for i, label in enumerate(LABELS)],
+        "palette": {str(i + 1): COLORS[i] for i in range(4)}, "default_opacity": .55})
+
+
+def run(ctx: AnalysisContext):
+    if not available():
+        raise RuntimeError("尚无已训练、已校验的专用肺分割模型，不生成模拟掩码")
+    settings = get_settings()
+    area = roi_bounds(ctx.roi, ctx.width0, ctx.height0)
+    x0, y0, x1, y1 = area
+    if ctx.roi and ctx.roi.get("type") == "polygon":
+        raise RuntimeError("肺分割目前支持整图与矩形 ROI")
+    if (x1 - x0) * (y1 - y0) > settings.lung_max_pixels:
+        raise RuntimeError("肺分割区域过大，请选择较小的矩形 ROI")
+    model, metadata = load_network(settings.lung_weights_path, settings.lung_weights_sha256, ctx.device)
+    rgb = get_reader(str(ctx.slide_path)).read_region(x0, y0, x1 - x0, y1 - y0, 0)[:, :, :3]
+    start = time.monotonic()
+    labels = predict(model, rgb, ctx.device, ctx.progress, ctx.cancelled)
+    overlay = write_labels(ctx.artifact_dir, labels, (x0, y0))
+    Image.fromarray(labels).save(ctx.artifact_dir / "lung-mask.png")
+    from app.services.lung_network import LABELS, ARCHITECTURE
+    counts = np.bincount(labels.ravel(), minlength=5)
+    summary = {"kind": "lung_segmentation", "result_name": "肺腺癌区域分割（研究基线）", "algorithm_version": ARCHITECTURE + "@native128-overlap96-v1",
+        "scope": ctx.roi or {"type": "whole_slide"}, "region": {"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0},
+        "positive_label": "tumor", "distribution": [{"label": label, "cells": int(counts[i + 1]),
+            "pixels": int(counts[i + 1]), "percent": float(counts[i + 1] * 100 / labels.size), "color": COLORS[i]} for i, label in enumerate(LABELS)],
+        "note": NOTE, "warnings": [NOTE], "device": {"type": ctx.device}, "elapsed_seconds": round(time.monotonic() - start, 3),
+        "model": {"name": ARCHITECTURE, "weights_sha256": settings.lung_weights_sha256, "training_steps": metadata["steps"],
+                  "inference_patch_size": 128, "inference_stride": 96,
+                  "source": metadata["source"], "source_license": metadata["source_license"], "heldout_test": metadata.get("heldout_test"),
+                  "split_limitations": metadata.get("split_limitations")}}
+    write_json(ctx.artifact_dir / "summary.json", summary)
+    write_json(ctx.artifact_dir / "manifest.json", {"schema_version": 1, "overlay": overlay, "summary": "summary.json",
+        "image": "lung-mask.png", "coordinate_space": "level0_px", "label_encoding": {"0": "excluded", **{str(i + 1): label for i, label in enumerate(LABELS)}}})
+    return AnalysisResult(summary=summary, overlay=overlay, device_info={"type": ctx.device})

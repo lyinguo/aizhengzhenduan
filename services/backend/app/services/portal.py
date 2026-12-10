@@ -107,6 +107,10 @@ def portal_payload(db: Session) -> dict:
     if available() and not any(m["kind"] == "virtual_her2" for m in models):
         models.append({"key": "her2", "title": "H&E→HER2 虚拟染色（研究预测）", "subtitle": "BCI attention_unet_32",
             "badge": "VIRTUAL HER2", "description": "真实模型预测，不替代免疫组化检测。", "kind": "virtual_her2", "legend": [], "order": 50})
+    from app.services.analysis.lung import available as lung_available
+    if lung_available() and not any(m["kind"] == "lung_segmentation" for m in models):
+        models.append({"key": "lung", "title": "肺腺癌区域分割（研究基线）", "subtitle": "Lamina Lung U-Net",
+            "badge": "LUAD SEGMENTATION", "description": "真实肺组织像素标注训练的分割基线。", "kind": "lung_segmentation", "legend": [], "order": 60})
     for demo in db.scalars(select(DemoSlide).order_by(DemoSlide.order_index)):
         if not demo.visible:
             continue

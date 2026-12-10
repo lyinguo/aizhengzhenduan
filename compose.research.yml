@@ -4,17 +4,23 @@ services:
     environment:
       RESEARCH_MODELS_ENABLED: ${RESEARCH_MODELS_ENABLED:-false}
       HER2_WEIGHTS_PATH: ${HER2_WEIGHTS_PATH:-/research-assets/bci/latest_net_G.pth}
+      LUNG_WEIGHTS_PATH: ${LUNG_WEIGHTS_PATH:-/research-assets/lung/lung.pt}
+      LUNG_WEIGHTS_SHA256: ${LUNG_WEIGHTS_SHA256:-}
     volumes:
       - ${RESEARCH_MODELS_DIR:-./runtime/research}:/research-assets:ro
   worker:
     environment:
       RESEARCH_MODELS_ENABLED: ${RESEARCH_MODELS_ENABLED:-false}
       HER2_WEIGHTS_PATH: ${HER2_WEIGHTS_PATH:-/research-assets/bci/latest_net_G.pth}
+      LUNG_WEIGHTS_PATH: ${LUNG_WEIGHTS_PATH:-/research-assets/lung/lung.pt}
+      LUNG_WEIGHTS_SHA256: ${LUNG_WEIGHTS_SHA256:-}
     volumes:
       - ${RESEARCH_MODELS_DIR:-./runtime/research}:/research-assets:ro
   worker-cuda:
     environment:
       RESEARCH_MODELS_ENABLED: ${RESEARCH_MODELS_ENABLED:-false}
       HER2_WEIGHTS_PATH: ${HER2_WEIGHTS_PATH:-/research-assets/bci/latest_net_G.pth}
+      LUNG_WEIGHTS_PATH: ${LUNG_WEIGHTS_PATH:-/research-assets/lung/lung.pt}
+      LUNG_WEIGHTS_SHA256: ${LUNG_WEIGHTS_SHA256:-}
     volumes:
       - ${RESEARCH_MODELS_DIR:-./runtime/research}:/research-assets:ro

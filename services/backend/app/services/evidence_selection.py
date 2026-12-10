@@ -50,8 +50,9 @@ def _target(job, overlay: dict, summary: dict) -> tuple[set[int] | None, str, st
 def _raster(job, slide, scope: dict, summary: dict, overlay: dict, area: tuple, size: tuple[int, int]) -> dict | None:
     ds = float(overlay.get("downsample") or max(slide.width0 / overlay["width"], slide.height0 / overlay["height"]))
     x0, y0, x1, y1 = area
-    gx0, gy0 = max(0, int(x0 // ds)), max(0, int(y0 // ds))
-    gx1, gy1 = min(int(overlay["width"]), math.ceil(x1 / ds)), min(int(overlay["height"]), math.ceil(y1 / ds))
+    ox, oy = float(overlay.get("origin_x", 0)), float(overlay.get("origin_y", 0))
+    gx0, gy0 = max(0, int((x0 - ox) // ds)), max(0, int((y0 - oy) // ds))
+    gx1, gy1 = min(int(overlay["width"]), math.ceil((x1 - ox) / ds)), min(int(overlay["height"]), math.ceil((y1 - oy) / ds))
     if gx1 <= gx0 or gy1 <= gy0:
         return None
     native_w, native_h = gx1 - gx0, gy1 - gy0
@@ -100,7 +101,7 @@ def _raster(job, slide, scope: dict, summary: dict, overlay: dict, area: tuple, 
     if not np.any(complete & (hits > 0)):
         return None
     row, column = np.unravel_index(int(objective.argmax()), objective.shape)
-    base_x, base_y = (gx0 + column * stride) * ds, (gy0 + row * stride) * ds
+    base_x, base_y = ox + (gx0 + column * stride) * ds, oy + (gy0 + row * stride) * ds
     offsets = (0, -stride * ds / 2, stride * ds / 2) if stride > 1 else (0,)
     best = None
     seen = set()
