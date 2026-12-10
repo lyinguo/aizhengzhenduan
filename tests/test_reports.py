@@ -67,6 +67,35 @@ def create(client, slide_id, job_id, **extra):
     return client.post("/api/v1/reports", json={"slide_id": slide_id, "job_ids": [job_id], **extra})
 
 
+def test_localized_report_api_and_exports_keep_the_original_record(report_app, monkeypatch):
+    from copy import deepcopy
+    app, sessions, slide_id, job_id = report_app
+    client = TestClient(app)
+    report_id = create(client, slide_id, job_id).json()["id"]
+    report_service.process_report(report_id)
+    with sessions() as db:
+        original = deepcopy(db.get(AnalysisReport, report_id).result_json)
+    def localize(db, owner, data, language):
+        result = deepcopy(data)
+        result.update(language=language, title="Research report", narrative="Saved model evidence requires review.",
+                      disclaimer="Research use only.", clinical_context="")
+        for evidence in result["evidence"]:
+            evidence["caption"] = "Saved model evidence"
+            if evidence.get("selection"):
+                evidence["selection"].update(description="Selected native window", limitation="Predictions require review")
+        return result
+    monkeypatch.setattr(report_routes, "localize_report", localize)
+    localized = client.get(f"/api/v1/reports/{report_id}", params={"language": "en"})
+    assert localized.status_code == 200 and localized.json()["result"]["title"] == "Research report"
+    for format, magic in [("md", b"# Research report"), ("html", b"<!doctype html>"), ("pdf", b"%PDF-")]:
+        response = client.get(f"/api/v1/reports/{report_id}/export", params={"format": format, "language": "en"})
+        assert response.status_code == 200 and response.content.startswith(magic)
+        if format == "html": assert b'lang="en"' in response.content
+    with sessions() as db:
+        assert db.get(AnalysisReport, report_id).result_json == original
+    assert client.get(f"/api/v1/reports/{report_id}").json()["result"]["title"] == original["title"]
+
+
 def test_report_queue_evidence_and_all_exports(report_app):
     app, sessions, slide_id, job_id = report_app
     client = TestClient(app)

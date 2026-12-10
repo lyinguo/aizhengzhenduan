@@ -1,0 +1,11 @@
+{
+  "基于已保存分析结果选择的局部复核图，非独立诊断结论。": "Local review image selected from saved analysis results; it is not an independent diagnostic conclusion.",
+  "按已保存概率图选择阳性预测像素占比最高的复核窗口，阈值为0.5。": "Select the review window with the highest fraction of predicted positive pixels in the saved probability map, using a threshold of 0.5.",
+  "按已保存组织掩码选择前景覆盖最高的窗口；该图只代表组织复核区域。": "Select the window with the greatest foreground coverage in the saved tissue mask; it is a tissue review region only.",
+  "按原生分类图块选择肿瘤预测图块数量占比最高的窗口，不代表逐像素分割或病理真值。": "Select the window with the highest fraction of predicted tumor patches on the native classification grid; this is neither pixel segmentation nor pathological ground truth.",
+  "按原生分类标签选择肿瘤预测像素面积占比最高的窗口，不代表病理真值。": "Select the window with the highest fraction of predicted tumor pixels in the native label map; this is not pathological ground truth.",
+  "未提供肿瘤类别，按当前范围占比最高的已分类组织选择复核窗口，不作病灶定位。": "No tumor class is available. Select a review window from the most common classified tissue in the current scope; this does not locate a lesion.",
+  "基于既有模型预测选取，不保证临床病灶代表性；排序在注明的分析分辨率上完成。": "Selection uses existing model predictions and does not guarantee a clinically representative lesion; ranking uses the stated analysis resolution.",
+  "按已保存实例质心选择细胞核密集的复核窗口；不据此断言肿瘤。": "Select a review window with dense nuclei using saved instance centroids; this does not establish the presence of a tumor.",
+  "细胞类型和分割质量取决于来源模型，密集窗口不等于代表性病灶。": "Cell typing and segmentation quality depend on the source model; a dense window is not necessarily a representative lesion."
+}

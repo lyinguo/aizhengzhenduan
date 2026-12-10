@@ -15,7 +15,7 @@ import {
   findSection,
 } from '../../components/portal/types'
 // localized-interface-v1
-import { t, useI18n } from "../../lib/i18n"
+import { t, useI18n, registerContentTranslations } from "../../lib/i18n"
 
 
 /** 部署要点为静态说明（接口未提供该粒度内容）。 */
@@ -173,6 +173,7 @@ export default function HomePage() {
     api
       .get<PortalPayload>('/portal')
       .then((payload) => {
+        registerContentTranslations(payload)
         setData(payload)
         setLoading(false)
       })

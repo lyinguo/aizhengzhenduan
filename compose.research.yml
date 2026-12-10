@@ -7,6 +7,8 @@ services:
       SHG_WEIGHTS_PATH: ${SHG_WEIGHTS_PATH:-/research-assets/shg/model_SHG.pth}
       FINE_TISSUE_WEIGHTS_PATH: ${FINE_TISSUE_WEIGHTS_PATH:-/research-assets/medmnist/resnet18_28_1.pth}
       HOVERNEXT_BASE_URL: ${HOVERNEXT_BASE_URL:-}
+      TRANSLATION_ENABLED: ${TRANSLATION_ENABLED:-false}
+      TRANSLATION_MODELS_PATH: ${TRANSLATION_MODELS_PATH:-/research-assets/translations}
       LUNG_WEIGHTS_PATH: ${LUNG_WEIGHTS_PATH:-/research-assets/lung/lung.pt}
       LUNG_WEIGHTS_SHA256: ${LUNG_WEIGHTS_SHA256:-}
     volumes:
@@ -18,6 +20,8 @@ services:
       SHG_WEIGHTS_PATH: ${SHG_WEIGHTS_PATH:-/research-assets/shg/model_SHG.pth}
       FINE_TISSUE_WEIGHTS_PATH: ${FINE_TISSUE_WEIGHTS_PATH:-/research-assets/medmnist/resnet18_28_1.pth}
       HOVERNEXT_BASE_URL: ${HOVERNEXT_BASE_URL:-}
+      TRANSLATION_ENABLED: ${TRANSLATION_ENABLED:-false}
+      TRANSLATION_MODELS_PATH: ${TRANSLATION_MODELS_PATH:-/research-assets/translations}
       LUNG_WEIGHTS_PATH: ${LUNG_WEIGHTS_PATH:-/research-assets/lung/lung.pt}
       LUNG_WEIGHTS_SHA256: ${LUNG_WEIGHTS_SHA256:-}
     volumes:
@@ -29,6 +33,8 @@ services:
       SHG_WEIGHTS_PATH: ${SHG_WEIGHTS_PATH:-/research-assets/shg/model_SHG.pth}
       FINE_TISSUE_WEIGHTS_PATH: ${FINE_TISSUE_WEIGHTS_PATH:-/research-assets/medmnist/resnet18_28_1.pth}
       HOVERNEXT_BASE_URL: ${HOVERNEXT_BASE_URL:-}
+      TRANSLATION_ENABLED: ${TRANSLATION_ENABLED:-false}
+      TRANSLATION_MODELS_PATH: ${TRANSLATION_MODELS_PATH:-/research-assets/translations}
       LUNG_WEIGHTS_PATH: ${LUNG_WEIGHTS_PATH:-/research-assets/lung/lung.pt}
       LUNG_WEIGHTS_SHA256: ${LUNG_WEIGHTS_SHA256:-}
     volumes:

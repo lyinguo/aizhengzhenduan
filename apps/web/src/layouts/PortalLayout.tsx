@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { Menu, X } from 'lucide-react'
 import { api } from '../lib/api'
-import { LanguageToggle } from '../lib/i18n'
+import { LanguageToggle, registerContentTranslations } from '../lib/i18n'
 // localized-interface-v1
 import { t, useI18n } from "../lib/i18n"
 
@@ -42,7 +42,7 @@ export default function PortalLayout() {
   useEffect(() => {
     api
       .get<{ settings: PortalSettings }>('/portal')
-      .then((data) => setSettings(data.settings || {}))
+      .then((data) => { registerContentTranslations(data); setSettings(data.settings || {}) })
       .catch(() => setSettings({}))
   }, [])
 

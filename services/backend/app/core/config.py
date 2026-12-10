@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     fine_tissue_weights_path: str = ""
     fine_tissue_max_pixels: int = 16_000_000
     hovernext_base_url: str = ""
+    translation_enabled: bool = False
+    translation_models_path: str = ""
+    translation_max_per_hour: int = 1000
 
     # 演示与样例数据
     seed_on_startup: bool = True

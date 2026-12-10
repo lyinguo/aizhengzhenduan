@@ -19,6 +19,8 @@ from app.core.errors import AppError
 from app.models.entities import AnalysisReport, DemoSlide, Job, Slide, User, utcnow
 from app.services.reports import export_html, export_markdown, export_pdf, report_directory
 from app.services.scoped_results import latest_jobs, normalize_scope
+from app.services.translations import localize_report
+from types import SimpleNamespace
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 DB = Annotated[Session, Depends(get_db)]
@@ -116,9 +118,14 @@ def list_reports(request: Request, response: Response, db: DB, user: OptionalUse
 
 
 @router.get("/{report_id}")
-def get_report(report_id: str, request: Request, response: Response, db: DB, user: OptionalUser) -> dict:
+def get_report(report_id: str, request: Request, response: Response, db: DB, user: OptionalUser,
+               language: Annotated[str | None, Query(pattern="^(zh|en)$")] = None) -> dict:
     response.headers["Cache-Control"] = "no-store"
-    return _payload(_report(db, report_id, _owner(request, response, user), user), detail=True)
+    owner = _owner(request, response, user)
+    payload = _payload(_report(db, report_id, owner, user), detail=True)
+    if language and payload.get("result"):
+        payload["result"] = localize_report(db, owner, payload["result"], language)
+    return payload
 
 
 @router.get("/{report_id}/evidence/{index}.png")
@@ -133,10 +140,14 @@ def evidence(report_id: str, index: int, request: Request, response: Response, d
 
 @router.get("/{report_id}/export")
 def export_report(report_id: str, request: Request, response: Response, db: DB, user: OptionalUser,
-                  format: Annotated[str, Query(pattern="^(pdf|md|html)$")] = "pdf") -> Response:
-    report = _report(db, report_id, _owner(request, response, user), user)
+                  format: Annotated[str, Query(pattern="^(pdf|md|html)$")] = "pdf",
+                  language: Annotated[str | None, Query(pattern="^(zh|en)$")] = None) -> Response:
+    owner = _owner(request, response, user)
+    report = _report(db, report_id, owner, user)
     if report.state != "succeeded":
         raise AppError("REPORT_NOT_READY", "报告尚未完成", 409)
+    if language:
+        report = SimpleNamespace(id=report.id, result_json=localize_report(db, owner, report.result_json, language))
     if format == "pdf":
         body, media = export_pdf(report), "application/pdf"
     elif format == "html":

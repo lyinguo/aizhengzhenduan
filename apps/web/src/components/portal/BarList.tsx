@@ -59,7 +59,7 @@ export function BarList({
             <button
               type="button"
               aria-pressed={isSelected}
-              aria-label={t(`${row.label}：${formatCount(row.value)}（${formatPercent(percent)}）`)}
+              aria-label={`${t(row.label)}: ${formatCount(row.value)} (${formatPercent(percent)})`}
               onClick={() => onSelect?.(isSelected ? null : row.key)}
               onMouseEnter={() => onHover?.(row.key)}
               onMouseLeave={() => onHover?.(null)}

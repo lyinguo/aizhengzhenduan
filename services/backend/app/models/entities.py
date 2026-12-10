@@ -17,6 +17,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.dialects.mysql import MEDIUMTEXT
 
 from app.core.db import Base
 
@@ -519,4 +520,20 @@ class AnalysisReport(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
+class TextTranslation(Base):
+    __tablename__ = "text_translations"
+    __table_args__ = (UniqueConstraint("owner_key", "source_sha256", "target_language", "pipeline_sha256", name="uq_translation_owner_source_pipeline"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner_key: Mapped[str] = mapped_column(String(64), index=True)
+    source_sha256: Mapped[str] = mapped_column(String(64))
+    target_language: Mapped[str] = mapped_column(String(8))
+    pipeline_sha256: Mapped[str] = mapped_column(String(64))
+    source_text: Mapped[str] = mapped_column(Text().with_variant(MEDIUMTEXT(), "mysql"))
+    translated_text: Mapped[str] = mapped_column(Text().with_variant(MEDIUMTEXT(), "mysql"))
+    provenance_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)

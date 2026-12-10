@@ -11,7 +11,7 @@ from app.core.config import get_settings
 from app.core.db import SessionLocal
 from app.core.errors import install_error_handlers
 from app.routers import admin, auth, jobs, portal, projects, slides, uploads
-from app.routers import datasets, models as models_router, system, reports
+from app.routers import datasets, models as models_router, system, reports, translations
 from app.services.seed import create_schema, seed_all
 
 settings = get_settings()
@@ -65,6 +65,7 @@ for router in (
     admin.router,
     system.router,
     reports.router,
+    translations.router,
 ):
     app.include_router(router, prefix=settings.api_prefix)
 

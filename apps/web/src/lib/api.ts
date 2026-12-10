@@ -41,10 +41,12 @@ export const tokenStore = {
   },
   set(token: string): void {
     localStorage.setItem(TOKEN_KEY, token)
+    window.dispatchEvent(new Event('lamina-auth-changed'))
   },
   clear(): void {
     localStorage.removeItem(TOKEN_KEY)
     localStorage.removeItem(USER_KEY)
+    window.dispatchEvent(new Event('lamina-auth-changed'))
   },
 }
 

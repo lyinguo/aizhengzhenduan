@@ -54,7 +54,7 @@ function SlideRow({ slide }: { slide: PortalDemoSlide }) {
     <li>
       <Link
         to={`/viewer/${slide.slide_id}`}
-        aria-label={t(`打开阅片器：${title}`)}
+        aria-label={t('打开阅片器：') + t(title)}
         className="group flex h-full gap-4 rounded-2xl border border-sand-300/70 bg-sand-50 p-4 transition-colors hover:border-pine-600"
       >
         <div className="relative h-24 w-32 shrink-0 overflow-hidden rounded-xl border border-sand-300/70 bg-sand-200">
@@ -135,7 +135,7 @@ export function ModelShowcase({ section, models, slides, index = '03' }: ModelSh
                 <li key={model.key}>
                   <Link
                     to={modelHref(model.key)}
-                    aria-label={t(`在阅片器中打开模型：${model.title}`)}
+                    aria-label={t('在阅片器中打开模型：') + t(model.title)}
                     className="group flex h-full flex-col rounded-2xl border border-sand-300/70 bg-sand-50 p-5 transition-colors hover:border-pine-600"
                   >
                     <div className="flex items-center justify-between gap-3">

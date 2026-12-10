@@ -29,13 +29,17 @@ interface ReportDetail extends ReportItem {
     evidence: Array<{ index: number; kind: string; caption: string; geometry: Record<string, number>;
       selection?: { description: string; method: string; metric: string; source_job_id: string; score: number; score_unit: string; limitation: string } }>
     evidence_notes?: Array<{ job_id: string; kind: string; reason: string }>
+    translation?: { source_report_sha256: string; machine_translation: boolean; requires_review: boolean }
   } | null
 }
 const STATES = { queued: '排队中', running: '生成中', succeeded: '已完成', failed: '失败', expired: '已过期' }
 
 export default function ReportPanel({ source, roi, results, onLocateEvidence }: { source: ViewerSource; roi: RoiRect | null; results: JobResult[];
   onLocateEvidence?: (geometry: Record<string, number>, kind: string) => void }) {
-  useI18n()
+  const { locale } = useI18n()
+  const [showOriginal, setShowOriginal] = useState(false)
+  const [loadingReport, setLoadingReport] = useState(false)
+  const reportText = <T,>(value: T): T => showOriginal ? value : t(value)
   const [items, setItems] = useState<ReportItem[]>([])
   const [selected, setSelected] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
@@ -65,31 +69,33 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence }: 
     let timer = 0
     const poll = async () => {
       try {
-        const data = await api.get<ReportDetail>(`/reports/${selected}`)
+        const data = await api.get<ReportDetail>(`/reports/${selected}`, { language: showOriginal ? undefined : locale })
         if (stopped) return
         setDetail(data)
         await refresh()
         if (!stopped && (data.state === 'queued' || data.state === 'running')) timer = window.setTimeout(poll, 2000)
       } catch (err) { if (!stopped) setError(err) }
+      finally { if (!stopped) setLoadingReport(false) }
     }
-    setDetail(null)
+    setDetail(null); setError(null); setLoadingReport(true)
     void poll()
     return () => { stopped = true; window.clearTimeout(timer) }
-  }, [selected, refresh, loadAttempt])
+  }, [selected, refresh, loadAttempt, locale, showOriginal])
   const create = async () => {
     setBusy(true); setError(null)
     try {
       const data = await api.post<ReportItem>('/reports', { slide_id: source.slideId, job_ids: results.map((r) => r.job_id),
         scope: scopeForRoi(roi), clinical_context: context })
       setSelected(data.id)
+      setShowOriginal(false)
       await refresh()
     } catch (err) { setError(err) } finally { setBusy(false) }
   }
   const exportFile = async (format: 'pdf' | 'md' | 'html') => {
     setBusy(true); setError(null)
     try {
-      const response = await apiFetch<Response>(`/reports/${selected}/export`, { query: { format }, raw: true })
-      downloadBlob(await response.blob(), `lamina-report-${selected}.${format}`)
+      const response = await apiFetch<Response>(`/reports/${selected}/export`, { query: { format, language: showOriginal ? undefined : locale }, raw: true })
+      downloadBlob(await response.blob(), `lamina-report-${selected}-${showOriginal ? 'original' : locale}.${format}`)
     } catch (err) { setError(err) } finally { setBusy(false) }
   }
   return (
@@ -113,17 +119,20 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence }: 
           {t(STATES[item.state])} · {t(item.scope.type === 'roi' ? '当前 ROI' : '整张切片')}<br />{t(new Date(item.created_at).toLocaleString())}
         </button>))}
       </div>
+      {selected ? <Button size="sm" variant="ghost" onClick={() => setShowOriginal((value) => !value)}>{t(showOriginal ? '返回当前语言' : '查看原文')}</Button> : null}
+      {loadingReport ? <p role="status" className="text-xs text-ink-400">{t('正在加载报告及语言版本…')}</p> : null}
       {t(detail?.error_message ? <p role="alert" className="text-xs text-coral-600">{t(detail.error_message)}</p> : null)}
       {t(detail?.result ? <article className="space-y-3" aria-label={t("完整报告预览")}>
         <p className="text-xs">{t(detail.result.engine)}</p>
         <div className="flex flex-wrap gap-2">{t((['pdf', 'md', 'html'] as const).map((format) =>
           <Button key={format} size="sm" disabled={busy} onClick={() => void exportFile(format)}>{t(`导出 ${format.toUpperCase()}`)}</Button>))}</div>
-        <p className="whitespace-pre-wrap text-xs leading-relaxed">{t(detail.result.narrative)}</p>
+        {detail.result.translation?.machine_translation ? <p className="text-xs text-ink-500">{t('机器翻译须人工复核，原始报告已保留。')}</p> : null}
+        <p className="whitespace-pre-wrap text-xs leading-relaxed">{reportText(detail.result.narrative)}</p>
         {detail.result.measurements?.length ? <div className="overflow-auto">
           <h4 className="text-xs font-semibold">{t('原始分析指标（直接来自结果，不由语言模型生成）')}</h4>
           <table className="mt-2 w-full text-left text-xs"><thead><tr><th>{t('证据')}</th><th>{t('指标')}</th><th>{t('数值')}</th></tr></thead>
             <tbody>{detail.result.measurements.map((row, i) => <tr key={i} className="border-t border-sand-200">
-              <td className="py-1">{row.evidence_id}</td><td>{t(row.label)}</td><td>{row.value}{t(row.unit)}</td>
+              <td className="py-1">{row.evidence_id}</td><td>{reportText(row.label)}</td><td>{row.value}{reportText(row.unit)}</td>
             </tr>)}</tbody></table>
         </div> : null}
         {detail.result.provenance ? <details className="rounded-lg border border-sand-300 p-2 text-xs">
@@ -137,23 +146,23 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence }: 
             <div><dt>{t('来源分析任务')}</dt><dd>{detail.result.provenance.source_evidence.map((row) => `${row.evidence_id}: ${row.job_id}`).join(' · ')}</dd></div>
           </dl>
         </details> : null}
-        {t(detail.result.clinical_context ? <p className="whitespace-pre-wrap text-xs">{t("补充资料（未经核验）：")}{t(detail.result.clinical_context)}</p> : null)}
-        {detail.result.evidence_notes?.map((note) => <p key={note.job_id} className="text-xs text-ink-500">{t(note.kind)} · {t(note.reason)}</p>)}
+        {t(detail.result.clinical_context ? <p className="whitespace-pre-wrap text-xs">{t("补充资料（未经核验）：")}{reportText(detail.result.clinical_context)}</p> : null)}
+        {detail.result.evidence_notes?.map((note) => <p key={note.job_id} className="text-xs text-ink-500">{t(note.kind)} · {reportText(note.reason)}</p>)}
         {t(detail.result.evidence.map((evidence) => <figure key={evidence.index} className="space-y-1">
-          <img loading="lazy" alt={t(`${evidence.kind} 局部复核图`)} className="w-full rounded-lg"
+          <img loading="lazy" alt={`${t(evidence.kind)} · ${t('局部复核图')}`} className="w-full rounded-lg"
             src={withToken(apiUrl(`/reports/${detail.id}/evidence/${evidence.index}.png`))} />
-          <figcaption className="text-[11px] text-ink-500">{t(evidence.kind)} · {t(evidence.caption)}<br />
+          <figcaption className="text-[11px] text-ink-500">{t(evidence.kind)} · {reportText(evidence.caption)}<br />
             X {t(evidence.geometry.min_x)} · Y {t(evidence.geometry.min_y)} · {t(evidence.geometry.max_x - evidence.geometry.min_x)} × {t(evidence.geometry.max_y - evidence.geometry.min_y)} px
           </figcaption>
           {evidence.selection ? <div className="space-y-1 text-[11px] text-ink-500">
-            <p>{t('选择依据：')}{t(evidence.selection.description)}</p>
+            <p>{t('选择依据：')}{reportText(evidence.selection.description)}</p>
             <p>{t('来源分析任务')}：{evidence.selection.source_job_id}</p>
             <p>{t('窗口评分：')}{evidence.selection.score_unit === 'fraction' ? `${(evidence.selection.score * 100).toFixed(2)}%` : evidence.selection.score}</p>
-            <p>{t(evidence.selection.limitation)}</p>
+            <p>{reportText(evidence.selection.limitation)}</p>
           </div> : null}
           {onLocateEvidence ? <Button size="sm" onClick={() => onLocateEvidence(evidence.geometry, evidence.kind)}>{t('定位证据区域')}</Button> : null}
         </figure>))}
-        <p className="text-xs text-coral-600">{t(detail.result.disclaimer)}</p>
+        <p className="text-xs text-coral-600">{reportText(detail.result.disclaimer)}</p>
       </article> : null)}
     </section>
   )

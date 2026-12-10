@@ -152,7 +152,7 @@ export function DonutChart({
               role="button"
               tabIndex={0}
               aria-pressed={isSelected}
-              aria-label={t(`${segment.item.label}：${formatCount(segment.value)}（${percent}）`)}
+              aria-label={`${t(segment.item.label)}: ${formatCount(segment.value)} (${percent})`}
               className="cursor-pointer outline-none transition-opacity duration-150"
               onClick={() => onSelect?.(isSelected ? null : key)}
               onKeyDown={(event: React.KeyboardEvent<SVGPathElement>) => {

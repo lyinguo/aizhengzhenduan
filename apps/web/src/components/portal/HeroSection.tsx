@@ -31,7 +31,7 @@ function SlidePreview({ slide }: { slide: PortalDemoSlide }) {
   return (
     <Link
       to={`/viewer/${slide.slide_id}`}
-      aria-label={t(`打开阅片器：${title}`)}
+      aria-label={t('打开阅片器：') + t(title)}
       className="group block overflow-hidden rounded-2xl border border-sand-300/80 bg-sand-50 shadow-card transition-colors hover:border-pine-600"
     >
       <div className="flex items-center justify-between gap-3 border-b border-sand-300/70 px-4 py-2.5">

@@ -83,7 +83,7 @@ export function OrganCoverage({ section, organs, instancesLabel, index = '01' }:
                         type="button"
                         aria-expanded={isOpen}
                         aria-controls={panelId}
-                        aria-label={t(`${organ.name_zh}：${cancers.length} 个癌种，点击${isOpen ? '收起' : '展开'}`)}
+                        aria-label={`${t(organ.name_zh)}: ${cancers.length} ${t('个癌种')} · ${t(isOpen ? '收起' : '展开')}`}
                         onClick={() => toggleExpand(organ.id)}
                         className="w-full p-4 text-left"
                       >
