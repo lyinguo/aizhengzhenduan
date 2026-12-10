@@ -31,6 +31,7 @@ export default function ReportPanel({ source, roi, results }: { source: ViewerSo
   useI18n()
   const [items, setItems] = useState<ReportItem[]>([])
   const [selected, setSelected] = useState('')
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [detail, setDetail] = useState<ReportDetail | null>(null)
   const [context, setContext] = useState('')
   const [error, setError] = useState<unknown>(null)
@@ -66,7 +67,7 @@ export default function ReportPanel({ source, roi, results }: { source: ViewerSo
     setDetail(null)
     void poll()
     return () => { stopped = true; window.clearTimeout(timer) }
-  }, [selected, refresh])
+  }, [selected, refresh, loadAttempt])
   const create = async () => {
     setBusy(true); setError(null)
     try {
@@ -97,7 +98,9 @@ export default function ReportPanel({ source, roi, results }: { source: ViewerSo
         <Button size="sm" variant="ghost" onClick={() => void refresh().catch(setError)}>{t("刷新")}</Button></div>
       <div className="max-h-44 space-y-1 overflow-auto">
         {t(!items.length ? <p className="text-xs text-ink-400">{t("暂无历史报告")}</p> : null)}
-        {t(items.map((item) => <button type="button" key={item.id} onClick={() => setSelected(item.id)}
+        {t(items.map((item) => <button type="button" key={item.id} onClick={() => {
+          setError(null); setSelected(item.id); setLoadAttempt((attempt) => attempt + 1)
+        }}
           className={`w-full rounded-lg border p-2 text-left text-xs ${selected === item.id ? 'border-pine-600' : 'border-sand-300'}`}>
           {t(STATES[item.state])} · {t(item.scope.type === 'roi' ? '当前 ROI' : '整张切片')}<br />{t(new Date(item.created_at).toLocaleString())}
         </button>))}
