@@ -11,6 +11,7 @@ import { api, ApiError } from '../../lib/api'
 import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
 import InfoBar from '../../viewer/InfoBar'
 import ModelTabs from '../../viewer/ModelTabs'
+import { resolveModel } from '../../viewer/modelSelection'
 import RightPanel from '../../viewer/RightPanel'
 import Toolbar from '../../viewer/Toolbar'
 import ViewerCanvas from '../../viewer/ViewerCanvas'
@@ -79,13 +80,14 @@ export default function ViewerPage() {
   const { models, slideOptions, slide, results, annotations, loading, error, reload } = useViewerData(source)
 
   const [modelKey, setModelKey] = useState(() => searchParams.get('model') || '')
-  const activeModel = models.find((model) => model.key === modelKey) || models[0] || null
+  const activeModel = resolveModel(models, modelKey)
 
   useEffect(() => {
-    if (models.length && !models.some((model) => model.key === modelKey)) {
-      setModelKey(models[0].key)
+    // The placeholder list cannot validate keys from a not-yet-loaded CMS.
+    if (!loading && slide && activeModel && modelKey !== activeModel.key) {
+      setModelKey(activeModel.key)
     }
-  }, [models, modelKey])
+  }, [loading, slide?.id, activeModel?.key, modelKey])
 
   const handleModelSelect = useCallback(
     (key: string) => {
