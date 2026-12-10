@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { Menu, X } from 'lucide-react'
 import { api } from '../lib/api'
+import { PortalLink } from '../components/portal/PortalLink'
 import { LanguageToggle, registerContentTranslations } from '../lib/i18n'
 // localized-interface-v1
 import { t, useI18n } from "../lib/i18n"
@@ -60,8 +61,6 @@ export default function PortalLayout() {
       ]
   const footer = settings.footer || {}
 
-  const isHashLink = (href: string) => href.startsWith('#')
-
   return (
     <div className="flex min-h-screen flex-col bg-sand-100">
       <header className="sticky top-0 z-40 border-b border-sand-300/60 bg-sand-50/90 backdrop-blur">
@@ -80,25 +79,11 @@ export default function PortalLayout() {
 
           <LanguageToggle />
           <nav className="hidden items-center gap-6 md:flex">
-            {t(nav.map((item) =>
-              isHashLink(item.href) ? (
-                <a
-                  key={item.href}
-                  href={isHashLink(item.href) ? `/${item.href}` : item.href}
-                  className="text-sm text-ink-500 transition-colors hover:text-pine-700"
-                >
-                  {t(item.label)}
-                </a>
-              ) : (
-                <Link
-                  key={item.href}
-                  to={item.href}
-                  className="text-sm text-ink-500 transition-colors hover:text-pine-700"
-                >
-                  {t(item.label)}
-                </Link>
-              ),
-            ))}
+            {t(nav.map((item) => (
+              <PortalLink key={item.href} href={item.href} className="text-sm text-ink-500 transition-colors hover:text-pine-700">
+                {t(item.label)}
+              </PortalLink>
+            )))}
             {t(brand.status_text ? (
               <span className="hidden items-center gap-1.5 rounded-full bg-pine-100 px-3 py-1 text-xs text-pine-700 lg:inline-flex">
                 <span className="h-1.5 w-1.5 rounded-full bg-pine-600" />
@@ -120,17 +105,11 @@ export default function PortalLayout() {
         {t(mobileOpen ? (
           <div className="border-t border-sand-300/60 bg-sand-50 px-4 py-3 md:hidden">
             <div className="flex flex-col gap-2">
-              {t(nav.map((item) =>
-                isHashLink(item.href) ? (
-                  <a key={item.href} href={isHashLink(item.href) ? `/${item.href}` : item.href} className="rounded-lg px-2 py-2 text-sm text-ink-500">
-                    {t(item.label)}
-                  </a>
-                ) : (
-                  <Link key={item.href} to={item.href} className="rounded-lg px-2 py-2 text-sm text-ink-500">
-                    {t(item.label)}
-                  </Link>
-                ),
-              ))}
+              {t(nav.map((item) => (
+                <PortalLink key={item.href} href={item.href} onClick={() => setMobileOpen(false)} className="rounded-lg px-2 py-2 text-sm text-ink-500">
+                  {t(item.label)}
+                </PortalLink>
+              )))}
             </div>
           </div>
         ) : null)}

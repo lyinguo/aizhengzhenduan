@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import ViewerPage from './ViewerPage'
 import { ArrowRight } from 'lucide-react'
 import { api } from '../../lib/api'
+import { schedulePortalScroll } from '../../lib/portalNavigation'
 import { ErrorNotice, Spinner } from '../../components/ui'
 import { AnnotationDistribution } from '../../components/portal/AnnotationDistribution'
 import { HeroSection } from '../../components/portal/HeroSection'
@@ -129,6 +130,12 @@ export default function HomePage() {
   useEffect(() => {
     load()
   }, [load])
+
+  useEffect(() => {
+    // Native fragment scrolling happens before async sections exist, or while
+    // #workspace still renders the viewer. Retry after the requested DOM mounts.
+    if (!loading) return schedulePortalScroll(location.hash)
+  }, [loading, location.hash, location.key])
 
   const organs = data?.organs || []
   const slides = data?.demo_slides || []
