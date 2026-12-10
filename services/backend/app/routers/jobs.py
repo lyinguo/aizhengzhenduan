@@ -33,7 +33,7 @@ from app.services.interpretation import generate, slide_context
 from app.services.jobview import job_brief, job_result, read_vector
 from app.services.slide_io import dzi_max_level
 from app.services.scoped_results import normalize_scope, scoped_summaries
-from app.services.analysis import virtual_stain, lung
+from app.services.analysis import virtual_stain, lung, shg
 
 settings = get_settings()
 router = APIRouter(prefix="/projects/{project_id}", tags=["jobs"])
@@ -47,9 +47,10 @@ KIND_LABELS = {
     "similar_patches": "相似图块检索",
     "virtual_her2": "H&E→HER2 虚拟染色（研究预测）",
     "lung_segmentation": "肺腺癌区域分割（研究基线）",
+    "virtual_shg": "H&E→SHG 虚拟染色（研究预测）",
 }
 NEEDS_CLASSIFIER = {"tissue_semantic", "tumor_heatmap"}
-ROI_KINDS = {"tissue_mask", "tissue_semantic", "tumor_heatmap", "nuclei_segmentation", "similar_patches", "virtual_her2", "lung_segmentation"}
+ROI_KINDS = {"tissue_mask", "tissue_semantic", "tumor_heatmap", "nuclei_segmentation", "similar_patches", "virtual_her2", "lung_segmentation", "virtual_shg"}
 
 
 class JobCreate(BaseModel):
@@ -178,13 +179,14 @@ def create_job(
         raise AppError("GPU_UNAVAILABLE", "所选设备暂不可用", 503)
 
     scope = _resolve_scope(db, slide, payload.scope)
-    if payload.kind in {"virtual_her2", "lung_segmentation"}:
-        provider = virtual_stain if payload.kind == "virtual_her2" else lung
+    if payload.kind in {"virtual_her2", "lung_segmentation", "virtual_shg"}:
+        provider = {"virtual_her2": virtual_stain, "lung_segmentation": lung, "virtual_shg": shg}[payload.kind]
         if not provider.available():
             raise AppError("MODEL_UNAVAILABLE", "尚未启用对应研究模型或缺少已校验的真实权重", 503)
         if scope.get("roi_type") == "polygon":
             raise AppError("INVALID_SCOPE", "该模型目前支持整图与矩形 ROI", 422)
-        maximum = settings.virtual_stain_max_pixels if payload.kind == "virtual_her2" else settings.lung_max_pixels
+        maximum = {"virtual_her2": settings.virtual_stain_max_pixels,
+                   "lung_segmentation": settings.lung_max_pixels, "virtual_shg": settings.shg_max_pixels}[payload.kind]
         if (_roi_pixel_area(scope) or slide.width0 * slide.height0) > maximum:
             raise AppError("SCOPE_TOO_LARGE", "模型分析区域超过上限，请框选较小 ROI", 422)
     input_json = {
@@ -495,7 +497,7 @@ def export_job(
         manifest_path = root / "manifest.json"
         if manifest_path.exists():
             zf.writestr("manifest.json", manifest_path.read_text(encoding="utf-8"))
-        for extra in ("nuclei.json", "similar.json", "virtual-her2.png", "lung-mask.png"):
+        for extra in ("nuclei.json", "similar.json", "virtual-her2.png", "lung-mask.png", "virtual-shg.png", "virtual-shg-raw.tiff"):
             path = root / extra
             if path.exists():
                 zf.writestr(extra, path.read_bytes())
@@ -589,6 +591,7 @@ def list_kinds(
             for kind, label in KIND_LABELS.items()
             if kind != "virtual_her2" or virtual_stain.available()
             if kind != "lung_segmentation" or lung.available()
+            if kind != "virtual_shg" or shg.available()
         ]
     }
 

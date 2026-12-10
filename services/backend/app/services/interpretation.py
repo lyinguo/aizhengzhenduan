@@ -107,6 +107,10 @@ def generate(slide: dict, summaries: list[dict], scope: dict | None = None) -> d
             findings.append({"label": "HER2 虚拟染色（研究预测）", "value": "已生成",
                              "detail": "模型预测图像，不是免疫组化实测或 HER2 临床评分。"})
             observations.append("已生成 H&E 到 HER2 的研究预测图像；不能据此替代实际免疫组化检测。")
+        elif kind == "virtual_shg":
+            findings.append({"label": "SHG 虚拟染色（研究预测）", "value": "已生成",
+                             "detail": "真实模型预测图像，不是实测 SHG 或胶原定量。"})
+            observations.append("已生成 H&E 到 SHG 的研究预测图像，原始浮点预测及显示图分别保存；不能据此断言胶原比例。")
         elif kind == "similar_patches":
             matches = summary.get("matches") or []
             best = matches[0]["similarity"] if matches else None

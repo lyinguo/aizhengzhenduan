@@ -600,5 +600,6 @@
   "肺腺癌区域分割（研究基线）": "Lung adenocarcinoma segmentation (research baseline)",
   "已分类标签像素": "Classified label pixels",
   "有效标签像素": "Valid label pixels",
-  "未分类像素（标签0）": "Unclassified pixels (label 0)"
+  "未分类像素（标签0）": "Unclassified pixels (label 0)",
+  "H&E→SHG 虚拟染色（研究预测）": "H&E to SHG virtual stain (research prediction)"
 }

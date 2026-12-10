@@ -69,7 +69,8 @@ def test_real_bci_checkpoint_and_prediction_contract():
     assert not np.array_equal(output, rgb)
 
 
-def test_job_api_checks_availability_scope_and_persists_real_queue(tmp_path, monkeypatch):
+@pytest.mark.parametrize("kind", ["virtual_her2", "lung_segmentation", "virtual_shg"])
+def test_job_api_checks_availability_scope_and_persists_real_queue(tmp_path, monkeypatch, kind):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from sqlalchemy import create_engine
@@ -80,6 +81,7 @@ def test_job_api_checks_availability_scope_and_persists_real_queue(tmp_path, mon
     from app.core.errors import install_error_handlers
     from app.models.entities import Project, Slide, User, Job
     from app.routers import jobs
+    from app.services.analysis import lung, shg
 
     engine = create_engine("sqlite+pysqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
@@ -98,11 +100,12 @@ def test_job_api_checks_availability_scope_and_persists_real_queue(tmp_path, mon
     app.dependency_overrides[get_current_user] = lambda: User(id="user", username="test", password_hash="unused", is_superuser=True)
     client = TestClient(app)
     url = "/api/v1/projects/project/slides/slide/jobs"
-    monkeypatch.setattr(virtual_stain, "available", lambda: False)
-    assert client.post(url, json={"kind": "virtual_her2"}).status_code == 503
-    monkeypatch.setattr(virtual_stain, "available", lambda: True)
-    assert client.post(url, json={"kind": "virtual_her2"}).status_code == 422
-    body = {"kind": "virtual_her2", "scope": {"type": "rect", "geometry": {"min_x": 100, "min_y": 200, "max_x": 1124, "max_y": 1224}}}
+    provider = {"virtual_her2": virtual_stain, "lung_segmentation": lung, "virtual_shg": shg}[kind]
+    monkeypatch.setattr(provider, "available", lambda: False)
+    assert client.post(url, json={"kind": kind}).status_code == 503
+    monkeypatch.setattr(provider, "available", lambda: True)
+    assert client.post(url, json={"kind": kind}).status_code == 422
+    body = {"kind": kind, "scope": {"type": "rect", "geometry": {"min_x": 100, "min_y": 200, "max_x": 1124, "max_y": 1224}}}
     response = client.post(url, json=body)
     assert response.status_code == 202
     with sessions() as db:

@@ -71,6 +71,8 @@ class Settings(BaseSettings):
     lung_weights_path: str = ""
     lung_weights_sha256: str = ""
     lung_max_pixels: int = 16_000_000
+    shg_weights_path: str = ""
+    shg_max_pixels: int = 4_000_000
 
     # 演示与样例数据
     seed_on_startup: bool = True

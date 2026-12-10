@@ -111,6 +111,10 @@ def portal_payload(db: Session) -> dict:
     if lung_available() and not any(m["kind"] == "lung_segmentation" for m in models):
         models.append({"key": "lung", "title": "肺腺癌区域分割（研究基线）", "subtitle": "Lamina Lung U-Net",
             "badge": "LUAD SEGMENTATION", "description": "真实肺组织像素标注训练的分割基线。", "kind": "lung_segmentation", "legend": [], "order": 60})
+    from app.services.analysis.shg import available as shg_available
+    if shg_available() and not any(m["kind"] == "virtual_shg" for m in models):
+        models.append({"key": "shg", "title": "H&E→SHG 虚拟染色（研究预测）", "subtitle": "UW-LOCI SHG generator",
+            "badge": "VIRTUAL SHG", "description": "真实模型生成的SHG预测，非实测信号。", "kind": "virtual_shg", "legend": [], "order": 55})
     for demo in db.scalars(select(DemoSlide).order_by(DemoSlide.order_index)):
         if not demo.visible:
             continue

@@ -145,7 +145,7 @@ def process_report(report_id: str) -> None:
                 else:
                     evidence_notes.append({"job_id": job.id, "kind": job.kind,
                         "reason": ("虚拟染色图像不作为病灶定位证据；可在对应模型查看并从任务产物导出预测原图。"
-                                   if job.kind == "virtual_her2" else "当前范围未找到可定位的目标预测或完整原生结果；没有用中心截图代替分析证据。")})
+                                   if job.kind in {"virtual_her2", "virtual_shg"} else "当前范围未找到可定位的目标预测或完整原生结果；没有用中心截图代替分析证据。")})
             report_data = {"title": "科研辅助分析报告", "slide": interpretation["slide"], "scope": report.scope_json,
                                   "engine": engine, "clinical_context": report.clinical_context,
                                   "provenance": generated.get("provenance"), "sections": generated.get("sections"),
