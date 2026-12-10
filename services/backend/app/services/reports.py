@@ -278,19 +278,16 @@ def export_pdf(report) -> bytes:
     if "STSong-Light" not in pdfmetrics.getRegisteredFontNames():
         pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
     data = report.result_json
-    english = data.get("language") == "en"
     styles = getSampleStyleSheet()
     for name in ("Normal", "Title", "Heading1", "Heading2", "Heading3"):
         style = styles[name]
-        style.fontName = ("Helvetica" if name == "Normal" else "Helvetica-Bold") if english else "STSong-Light"
+        style.fontName = "Helvetica" if name == "Normal" else "Helvetica-Bold"
         style.leading = max(style.leading, 16)
     def pdf_text(value):
         text = escape(value)
-        # Preserve CJK file names even in an English report, without using a CJK
-        # font's Latin metrics for the entire English paragraph.
-        if english:
-            text = re.sub(r"[\u3400-\u9fff]+", lambda match: '<font name="STSong-Light">' + match.group() + '</font>', text)
-        return text
+        # Use Latin metrics for model names, hashes and IDs in either language.
+        # CJK text and full-width punctuation retain the Unicode CID font.
+        return re.sub(r"[^\x00-\xff]+", lambda match: '<font name="STSong-Light">' + match.group() + '</font>', text)
     stream = BytesIO()
     story = [Paragraph(pdf_text(data["title"]), styles["Title"]),
              Paragraph(pdf_text(f"Lamina Workbench · {data['slide']['name']}"), styles["Normal"]),
