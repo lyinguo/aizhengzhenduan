@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     report_llm_base_url: str = ""
     report_llm_api_key: str = ""
     report_llm_model: str = ""
+    report_llm_local: bool = False
+    report_llm_weights_sha256: str = ""
+    report_llm_timeout_seconds: int = 240
+    report_llm_max_tokens: int = 1800
     report_retention_hours: int = 24
     report_max_per_hour: int = 10
 

@@ -22,6 +22,10 @@ interface ReportDetail extends ReportItem {
     narrative: string
     clinical_context: string
     disclaimer: string
+    measurements?: Array<{ evidence_id: string; kind: string; label: string; value: number; unit: string }>
+    provenance?: { model_requested: string; weights_sha256?: string; prompt_version: string; request_sha256: string;
+      response_id: string; location: string; usage?: Record<string, number>; requires_human_review: boolean;
+      source_evidence: Array<{ evidence_id: string; job_id: string }> } | null
     evidence: Array<{ index: number; kind: string; caption: string; geometry: Record<string, number> }>
   } | null
 }
@@ -38,6 +42,7 @@ export default function ReportPanel({ source, roi, results }: { source: ViewerSo
   const [busy, setBusy] = useState(false)
   const [engine, setEngine] = useState('rule-based-v1')
   const [external, setExternal] = useState(false)
+  const [configured, setConfigured] = useState(false)
   const [retention, setRetention] = useState(24)
   const refresh = useCallback(async () => {
     const data = await api.get<{ items: ReportItem[]; retention_hours: number }>('/reports', { slide_id: source.slideId })
@@ -47,9 +52,9 @@ export default function ReportPanel({ source, roi, results }: { source: ViewerSo
   useEffect(() => {
     setSelected(''); setDetail(null); setItems([]); setContext(''); setError(null)
     void refresh().catch(setError)
-    api.get<{ report_service?: { engine: string; external_transmission: boolean } }>('/capabilities')
-      .then((data) => { setEngine(data.report_service?.engine || 'rule-based-v1'); setExternal(!!data.report_service?.external_transmission) })
-      .catch(() => { setEngine('rule-based-v1'); setExternal(false) })
+    api.get<{ report_service?: { engine: string; configured: boolean; external_transmission: boolean } }>('/capabilities')
+      .then((data) => { setEngine(data.report_service?.engine || 'rule-based-v1'); setExternal(!!data.report_service?.external_transmission); setConfigured(!!data.report_service?.configured) })
+      .catch(() => { setEngine('rule-based-v1'); setExternal(false); setConfigured(false) })
   }, [refresh])
   useEffect(() => {
     if (!selected) return
@@ -91,7 +96,7 @@ export default function ReportPanel({ source, roi, results }: { source: ViewerSo
       <label className="block text-xs">{t("补充资料（可选，未经核验）")}<textarea aria-label={t("补充临床资料")} maxLength={4000} value={context} onChange={(event) => setContext(event.target.value)}
           className="mt-1 w-full rounded-lg border border-sand-300 bg-white p-2" rows={3} />
       </label>
-      <p className="text-[11px] text-ink-400">{t(external ? '生成报告时，当前统计与补充资料会发送至管理员配置的解读服务。' : '当前使用本机规则引擎整理已有指标，未配置生成式模型；补充资料仅原样记录。')}</p>
+      <p className="text-[11px] text-ink-400">{t(configured ? (external ? '生成报告时，当前统计与补充资料会发送至管理员配置的解读服务。' : '本机语言模型依据已有分析证据生成报告；资料不发送到外部模型服务，内容须人工复核。') : '当前使用本机规则引擎整理已有指标，未配置生成式模型；补充资料仅原样记录。')}</p>
       <Button onClick={() => void create()} disabled={busy || !results.length} loading={busy}>{t("生成完整报告")}</Button>
       {t(error ? <ErrorNotice error={error} /> : null)}
       <div className="flex items-center justify-between text-xs"><span>{t("历史报告 · 保留")}{t(retention)} {t("小时")}</span>
@@ -111,6 +116,24 @@ export default function ReportPanel({ source, roi, results }: { source: ViewerSo
         <div className="flex flex-wrap gap-2">{t((['pdf', 'md', 'html'] as const).map((format) =>
           <Button key={format} size="sm" disabled={busy} onClick={() => void exportFile(format)}>{t(`导出 ${format.toUpperCase()}`)}</Button>))}</div>
         <p className="whitespace-pre-wrap text-xs leading-relaxed">{t(detail.result.narrative)}</p>
+        {detail.result.measurements?.length ? <div className="overflow-auto">
+          <h4 className="text-xs font-semibold">{t('原始分析指标（直接来自结果，不由语言模型生成）')}</h4>
+          <table className="mt-2 w-full text-left text-xs"><thead><tr><th>{t('证据')}</th><th>{t('指标')}</th><th>{t('数值')}</th></tr></thead>
+            <tbody>{detail.result.measurements.map((row, i) => <tr key={i} className="border-t border-sand-200">
+              <td className="py-1">{row.evidence_id}</td><td>{t(row.label)}</td><td>{row.value}{t(row.unit)}</td>
+            </tr>)}</tbody></table>
+        </div> : null}
+        {detail.result.provenance ? <details className="rounded-lg border border-sand-300 p-2 text-xs">
+          <summary className="cursor-pointer font-semibold">{t('生成追溯')}</summary>
+          <dl className="mt-2 space-y-2 break-all">
+            <div><dt>{t('生成模型')}</dt><dd>{detail.result.provenance.model_requested}</dd></div>
+            <div><dt>{t('权重 SHA-256')}</dt><dd>{detail.result.provenance.weights_sha256 || '—'}</dd></div>
+            <div><dt>{t('提示版本')}</dt><dd>{detail.result.provenance.prompt_version}</dd></div>
+            <div><dt>{t('请求 SHA-256')}</dt><dd>{detail.result.provenance.request_sha256}</dd></div>
+            <div><dt>{t('响应 ID')}</dt><dd>{detail.result.provenance.response_id}</dd></div>
+            <div><dt>{t('来源分析任务')}</dt><dd>{detail.result.provenance.source_evidence.map((row) => `${row.evidence_id}: ${row.job_id}`).join(' · ')}</dd></div>
+          </dl>
+        </details> : null}
         {t(detail.result.clinical_context ? <p className="whitespace-pre-wrap text-xs">{t("补充资料（未经核验）：")}{t(detail.result.clinical_context)}</p> : null)}
         {t(detail.result.evidence.map((evidence) => <figure key={evidence.index} className="space-y-1">
           <img loading="lazy" alt={t(`${evidence.kind} 局部复核图`)} className="w-full rounded-lg"

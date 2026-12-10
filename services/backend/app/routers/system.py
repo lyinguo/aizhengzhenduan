@@ -62,8 +62,10 @@ def capabilities(db: Annotated[Session, Depends(get_db)]) -> dict:
         "kinds": [{"kind": kind, "label": label} for kind, label in ANALYSIS_KINDS.items()],
         "models": model_zoo.model_status(),
         "report_service": {
-            "engine": f"openai-compatible:{settings.report_llm_model}" if settings.report_llm_base_url and settings.report_llm_model else "rule-based-v1",
-            "external_transmission": bool(settings.report_llm_base_url and settings.report_llm_model),
+            "engine": f"llm:{settings.report_llm_model}" if settings.report_llm_base_url and settings.report_llm_model else "rule-based-v1",
+            "configured": bool(settings.report_llm_base_url and settings.report_llm_model),
+            "local": settings.report_llm_local,
+            "external_transmission": bool(settings.report_llm_base_url and settings.report_llm_model and not settings.report_llm_local),
             "retention_hours": settings.report_retention_hours,
         },
         "limits": {

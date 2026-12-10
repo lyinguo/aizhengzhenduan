@@ -41,6 +41,7 @@ coverage/
 /logs/
 /runs/
 /tile-cache/
+/runtime/
 /services/backend/data/
 /services/backend/datasets/
 /services/backend/models/
