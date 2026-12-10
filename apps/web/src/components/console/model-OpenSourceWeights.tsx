@@ -5,6 +5,9 @@ import { api } from '../../lib/api'
 import { Badge, Button, Card, ErrorNotice, Spinner, pushToast } from '../ui'
 import { errorText } from './data-format'
 import type { OpenSourceEntry } from './model-types'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 const DOWNLOAD_TARGETS: { key: 'sam' | 'phikon'; label: string }[] = [
   { key: 'sam', label: '下载 SAM' },
@@ -12,6 +15,7 @@ const DOWNLOAD_TARGETS: { key: 'sam' | 'phikon'; label: string }[] = [
 ]
 
 export default function OpenSourceWeights({ isAdmin }: { isAdmin: boolean }) {
+  useI18n()
   const [status, setStatus] = useState<Record<string, OpenSourceEntry> | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
@@ -79,10 +83,9 @@ export default function OpenSourceWeights({ isAdmin }: { isAdmin: boolean }) {
     <Card className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-ink">开源权重</h2>
+          <h2 className="text-lg font-semibold text-ink">{t("开源权重")}</h2>
           <p className="mt-1 text-sm text-ink-500">
-            SAM、Phikon 与 torchvision 预训练权重的本地可用性。
-          </p>
+            {t("SAM、Phikon 与 torchvision 预训练权重的本地可用性。")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -91,11 +94,10 @@ export default function OpenSourceWeights({ isAdmin }: { isAdmin: boolean }) {
             icon={<RefreshCw className="h-3.5 w-3.5" />}
             onClick={() => void load()}
           >
-            刷新
-          </Button>
-          {isAdmin ? (
+            {t("刷新")}</Button>
+          {t(isAdmin ? (
             <>
-              {DOWNLOAD_TARGETS.map((target) => (
+              {t(DOWNLOAD_TARGETS.map((target) => (
                 <Button
                   key={target.key}
                   size="sm"
@@ -104,76 +106,74 @@ export default function OpenSourceWeights({ isAdmin }: { isAdmin: boolean }) {
                   loading={starting === target.key}
                   onClick={() => download(target.key)}
                 >
-                  {target.label}
+                  {t(target.label)}
                 </Button>
-              ))}
+              )))}
               <Button
                 size="sm"
                 icon={<Download className="h-3.5 w-3.5" />}
                 loading={starting === 'all'}
                 onClick={() => download('all')}
               >
-                下载全部
-              </Button>
+                {t("下载全部")}</Button>
             </>
-          ) : null}
+          ) : null)}
         </div>
       </div>
 
-      {polling ? (
-        <p className="text-xs text-ink-400">正在后台下载权重，每 3 秒刷新可用性…</p>
-      ) : null}
+      {t(polling ? (
+        <p className="text-xs text-ink-400">{t("正在后台下载权重，每 3 秒刷新可用性…")}</p>
+      ) : null)}
 
-      {loading && !status ? (
-        <Spinner label="正在加载权重状态…" />
+      {t(loading && !status ? (
+        <Spinner label={t("正在加载权重状态…")} />
       ) : error ? (
         <ErrorNotice error={error} onRetry={() => void load()} />
       ) : entries.length === 0 ? (
-        <p className="text-xs text-ink-400">暂无权重信息。</p>
+        <p className="text-xs text-ink-400">{t("暂无权重信息。")}</p>
       ) : (
         <div className="grid gap-3 md:grid-cols-3">
-          {entries.map(([key, entry]) => (
+          {t(entries.map(([key, entry]) => (
             <div
               key={key}
               className="space-y-2 rounded-xl border border-sand-300/70 bg-white/80 p-4"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-ink">{entry.name}</p>
-                  <p className="font-mono text-[11px] text-ink-400">{key}</p>
+                  <p className="truncate text-sm font-medium text-ink">{t(entry.name)}</p>
+                  <p className="font-mono text-[11px] text-ink-400">{t(key)}</p>
                 </div>
-                {entry.available ? (
-                  <Badge tone="pine">可用</Badge>
+                {t(entry.available ? (
+                  <Badge tone="pine">{t("可用")}</Badge>
                 ) : (
-                  <Badge tone="coral">缺失</Badge>
-                )}
+                  <Badge tone="coral">{t("缺失")}</Badge>
+                ))}
               </div>
-              <p className="text-xs text-ink-500">许可证：{entry.license || '—'}</p>
-              {entry.size_mb ? (
+              <p className="text-xs text-ink-500">{t("许可证：")}{t(entry.license || '—')}</p>
+              {t(entry.size_mb ? (
                 <p className="font-mono text-xs tabular-nums text-ink-500">
-                  {entry.size_mb} MB
+                  {t(entry.size_mb)} MB
                 </p>
-              ) : null}
-              {entry.path ? (
-                <p className="truncate font-mono text-[11px] text-ink-300" title={entry.path}>
-                  {entry.path}
+              ) : null)}
+              {t(entry.path ? (
+                <p className="truncate font-mono text-[11px] text-ink-300" title={t(entry.path)}>
+                  {t(entry.path)}
                 </p>
-              ) : null}
-              {entry.source ? (
+              ) : null)}
+              {t(entry.source ? (
                 <a
                   href={entry.source}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 text-xs text-pine-700 hover:underline"
                 >
-                  来源
-                  <ExternalLink className="h-3 w-3" />
+                  {t("来源")}<ExternalLink className="h-3 w-3" />
                 </a>
-              ) : null}
+              ) : null)}
             </div>
-          ))}
+          )))}
         </div>
-      )}
+      ))}
     </Card>
   )
 }

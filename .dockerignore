@@ -2,6 +2,8 @@
 .git
 .gitignore
 **/node_modules
+**/.venv*
+**/.pytest_cache
 apps/web/dist
 apps/web/openapi.json
 **/__pycache__

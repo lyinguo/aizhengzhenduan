@@ -2,6 +2,9 @@
 import { Fragment } from 'react'
 import { formatMetric } from './data-format'
 import type { PerClassMetric } from './model-types'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 export interface ChartSeries {
   key: string
@@ -21,6 +24,7 @@ export function LineChart({
   yFormat?: (value: number) => string
   height?: number
 }) {
+  useI18n()
   const width = 640
   const pad = { top: 14, right: 16, bottom: 26, left: 52 }
   const plotW = width - pad.left - pad.right
@@ -30,7 +34,7 @@ export function LineChart({
     item.values.filter((value): value is number => typeof value === 'number'),
   )
   if (!numbers.length) {
-    return <p className="py-6 text-center text-xs text-ink-400">暂无数据</p>
+    return <p className="py-6 text-center text-xs text-ink-400">{t("暂无数据")}</p>
   }
 
   let min = Math.min(...numbers)
@@ -54,25 +58,25 @@ export function LineChart({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-3">
-        {series.map((item) => (
+        {t(series.map((item) => (
           <span key={item.key} className="inline-flex items-center gap-1.5 text-xs text-ink-500">
             <span
               className="h-2 w-2 rounded-full"
               style={{ backgroundColor: item.color }}
               aria-hidden="true"
             />
-            {item.label}
+            {t(item.label)}
           </span>
-        ))}
+        )))}
       </div>
       <svg
         viewBox={`0 0 ${width} ${height}`}
         className="w-full"
         role="img"
-        aria-label="训练曲线"
+        aria-label={t("训练曲线")}
         preserveAspectRatio="xMidYMid meet"
       >
-        {ticks.map((tick) => (
+        {t(ticks.map((tick) => (
           <g key={tick}>
             <line
               x1={pad.left}
@@ -92,11 +96,11 @@ export function LineChart({
               fill="#93A6A0"
               fontFamily="JetBrains Mono, monospace"
             >
-              {format(tick)}
+              {t(format(tick))}
             </text>
           </g>
-        ))}
-        {xLabels.map((label, index) =>
+        )))}
+        {t(xLabels.map((label, index) =>
           index % labelStep === 0 || index === xLabels.length - 1 ? (
             <text
               key={`${label}-${index}`}
@@ -107,11 +111,11 @@ export function LineChart({
               fill="#93A6A0"
               fontFamily="JetBrains Mono, monospace"
             >
-              {label}
+              {t(label)}
             </text>
           ) : null,
-        )}
-        {series.map((item) => {
+        ))}
+        {t(series.map((item) => {
           const points = item.values
             .map((value, index) =>
               typeof value === 'number' ? { x: xAt(index), y: yAt(value) } : null,
@@ -132,12 +136,12 @@ export function LineChart({
                 strokeLinecap="round"
                 vectorEffect="non-scaling-stroke"
               />
-              {points.map((point, index) => (
+              {t(points.map((point, index) => (
                 <circle key={index} cx={point.x} cy={point.y} r={2.5} fill={item.color} />
-              ))}
+              )))}
             </g>
           )
-        })}
+        }))}
       </svg>
     </div>
   )
@@ -150,6 +154,7 @@ export function ConfusionMatrix({
   matrix: number[][]
   labels: string[]
 }) {
+  useI18n()
   const max = Math.max(1, ...matrix.flat())
   return (
     <div className="overflow-x-auto">
@@ -160,75 +165,76 @@ export function ConfusionMatrix({
         }}
       >
         <div />
-        {labels.map((label) => (
+        {t(labels.map((label) => (
           <div
             key={`head-${label}`}
             className="truncate px-1 text-center text-[11px] text-ink-400"
-            title={`预测 ${label}`}
+            title={t(`预测 ${label}`)}
           >
-            预测 {label}
+            {t("预测")}{t(label)}
           </div>
-        ))}
-        {matrix.map((row, rowIndex) => (
+        )))}
+        {t(matrix.map((row, rowIndex) => (
           <Fragment key={`row-${labels[rowIndex] ?? rowIndex}`}>
             <div
               className="flex items-center justify-end truncate pr-2 text-[11px] text-ink-400"
-              title={`真实 ${labels[rowIndex] ?? rowIndex}`}
+              title={t(`真实 ${labels[rowIndex] ?? rowIndex}`)}
             >
-              真实 {labels[rowIndex] ?? rowIndex}
+              {t("真实")}{t(labels[rowIndex] ?? rowIndex)}
             </div>
-            {row.map((value, colIndex) => {
+            {t(row.map((value, colIndex) => {
               const ratio = value / max
               return (
                 <div
                   key={`cell-${rowIndex}-${colIndex}`}
-                  title={`真实 ${labels[rowIndex] ?? rowIndex} → 预测 ${
+                  title={t(`真实 ${labels[rowIndex] ?? rowIndex} → 预测 ${
                     labels[colIndex] ?? colIndex
-                  }：${value}`}
+                  }：${value}`)}
                   className="flex h-10 items-center justify-center rounded-lg border border-sand-300/60 font-mono text-xs tabular-nums"
                   style={{
                     backgroundColor: `rgba(22, 102, 89, ${0.06 + ratio * 0.74})`,
                     color: ratio > 0.55 ? '#FBFAF6' : '#132823',
                   }}
                 >
-                  {value}
+                  {t(value)}
                 </div>
               )
-            })}
+            }))}
           </Fragment>
-        ))}
+        )))}
       </div>
     </div>
   )
 }
 
 export function PerClassTable({ rows }: { rows: PerClassMetric[] }) {
+  useI18n()
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[420px] text-sm">
         <thead>
           <tr className="border-b border-sand-300/70 text-left text-xs uppercase tracking-wide text-ink-400">
-            <th className="py-2 pr-3 font-medium">类别</th>
-            <th className="px-3 py-2 font-medium">精确率</th>
-            <th className="px-3 py-2 font-medium">召回率</th>
+            <th className="py-2 pr-3 font-medium">{t("类别")}</th>
+            <th className="px-3 py-2 font-medium">{t("精确率")}</th>
+            <th className="px-3 py-2 font-medium">{t("召回率")}</th>
             <th className="px-3 py-2 font-medium">F1</th>
-            <th className="py-2 pl-3 text-right font-medium">样本数</th>
+            <th className="py-2 pl-3 text-right font-medium">{t("样本数")}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-sand-200">
-          {rows.map((row) => (
+          {t(rows.map((row) => (
             <tr key={row.label}>
-              <td className="py-2 pr-3 font-medium text-ink">{row.label}</td>
+              <td className="py-2 pr-3 font-medium text-ink">{t(row.label)}</td>
               <td className="px-3 py-2 font-mono tabular-nums text-ink-500">
-                {formatMetric(row.precision)}
+                {t(formatMetric(row.precision))}
               </td>
               <td className="px-3 py-2 font-mono tabular-nums text-ink-500">
-                {formatMetric(row.recall)}
+                {t(formatMetric(row.recall))}
               </td>
               <td className="px-3 py-2">
                 <div className="flex items-center gap-2">
                   <span className="font-mono tabular-nums text-ink-500">
-                    {formatMetric(row.f1)}
+                    {t(formatMetric(row.f1))}
                   </span>
                   <span className="h-1.5 w-16 overflow-hidden rounded-full bg-sand-200">
                     <span
@@ -239,10 +245,10 @@ export function PerClassTable({ rows }: { rows: PerClassMetric[] }) {
                 </div>
               </td>
               <td className="py-2 pl-3 text-right font-mono tabular-nums text-ink-400">
-                {row.support}
+                {t(row.support)}
               </td>
             </tr>
-          ))}
+          )))}
         </tbody>
       </table>
     </div>

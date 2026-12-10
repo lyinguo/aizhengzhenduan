@@ -8,6 +8,9 @@ import { api } from '../../lib/api'
 import { Button, Card, EmptyState, Field, Input, Modal, Select, Textarea, pushToast } from '../ui'
 import { ConfirmDialog, DataTable, Switch, type DataColumn } from './DataTable'
 import { errorMessage } from './utils'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 export type CrudFieldType = 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'json'
 
@@ -133,6 +136,7 @@ export function CrudSection<T extends CrudRow>({
   rowLabel,
   onChanged,
 }: CrudSectionProps<T>) {
+  useI18n()
   const formId = useId()
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<T | null>(null)
@@ -255,7 +259,7 @@ export function CrudSection<T extends CrudRow>({
               type="number"
               defaultValue={row.order_index ?? 0}
               disabled={busy}
-              aria-label="排序值"
+              aria-label={t("排序值")}
               onBlur={(event) => {
                 const next = Number(event.target.value)
                 if (event.target.value.trim() === '' || !Number.isFinite(next)) return
@@ -268,7 +272,7 @@ export function CrudSection<T extends CrudRow>({
             />
             <button
               type="button"
-              aria-label="上移"
+              aria-label={t("上移")}
               disabled={busy || index <= 0}
               onClick={() => void move(index, -1)}
               className="rounded-lg p-1 text-ink-400 hover:bg-sand-200 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
@@ -277,7 +281,7 @@ export function CrudSection<T extends CrudRow>({
             </button>
             <button
               type="button"
-              aria-label="下移"
+              aria-label={t("下移")}
               disabled={busy || index < 0 || index >= rows.length - 1}
               onClick={() => void move(index, 1)}
               className="rounded-lg p-1 text-ink-400 hover:bg-sand-200 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
@@ -297,7 +301,7 @@ export function CrudSection<T extends CrudRow>({
           <Switch
             checked={Boolean(row.visible)}
             disabled={busy}
-            label={`${rowLabel(row)} 是否在门户显示`}
+            label={t(`${rowLabel(row)} 是否在门户显示`)}
             onChange={(next) => void patchRow(row, { visible: next }, next ? '已设为可见' : '已隐藏')}
           />
         </div>
@@ -322,7 +326,7 @@ export function CrudSection<T extends CrudRow>({
             onChange={(event) => setValue(event.target.checked)}
             className="h-4 w-4 rounded border-sand-300 text-pine-600 focus:ring-pine-500"
           />
-          <span>{field.label}</span>
+          <span>{t(field.label)}</span>
         </label>
       )
     }
@@ -334,18 +338,18 @@ export function CrudSection<T extends CrudRow>({
       return (
         <Field
           key={field.name}
-          label={field.label}
+          label={t(field.label)}
           required={field.required}
           hint={locked ? '创建后不可修改' : field.hint}
         >
           <Select value={current} disabled={disabled} onChange={(event) => setValue(event.target.value)}>
-            {field.required ? null : <option value="">（不设置）</option>}
-            {!known ? <option value={current}>{current}</option> : null}
-            {options.map((option) => (
+            {t(field.required ? null : <option value="">{t("（不设置）")}</option>)}
+            {t(!known ? <option value={current}>{t(current)}</option> : null)}
+            {t(options.map((option) => (
               <option key={option.value} value={option.value}>
-                {option.label}
+                {t(option.label)}
               </option>
-            ))}
+            )))}
           </Select>
         </Field>
       )
@@ -353,11 +357,11 @@ export function CrudSection<T extends CrudRow>({
 
     if (field.type === 'textarea') {
       return (
-        <Field key={field.name} label={field.label} required={field.required} hint={field.hint}>
+        <Field key={field.name} label={t(field.label)} required={field.required} hint={field.hint}>
           <Textarea
             value={typeof value === 'string' ? value : ''}
             disabled={disabled}
-            placeholder={field.placeholder}
+            placeholder={t(field.placeholder)}
             onChange={(event) => setValue(event.target.value)}
           />
         </Field>
@@ -373,7 +377,7 @@ export function CrudSection<T extends CrudRow>({
         parseError = 'JSON 无法解析，请检查括号与引号'
       }
       return (
-        <Field key={field.name} label={field.label} required={field.required} hint={field.hint}>
+        <Field key={field.name} label={t(field.label)} required={field.required} hint={field.hint}>
           <Textarea
             value={text}
             disabled={disabled}
@@ -382,7 +386,7 @@ export function CrudSection<T extends CrudRow>({
             className="font-mono text-xs leading-relaxed"
           />
           <span className={`mt-1 block text-xs ${parseError ? 'text-coral-600' : 'text-ink-300'}`}>
-            {parseError ?? 'JSON 可解析'}
+            {t(parseError ?? 'JSON 可解析')}
           </span>
         </Field>
       )
@@ -391,7 +395,7 @@ export function CrudSection<T extends CrudRow>({
     return (
       <Field
         key={field.name}
-        label={field.label}
+        label={t(field.label)}
         required={field.required}
         hint={locked ? '创建后不可修改' : field.hint}
       >
@@ -401,7 +405,7 @@ export function CrudSection<T extends CrudRow>({
           disabled={disabled}
           maxLength={field.maxLength}
           min={field.min}
-          placeholder={field.placeholder}
+          placeholder={t(field.placeholder)}
           onChange={(event) => setValue(event.target.value)}
         />
       </Field>
@@ -412,12 +416,11 @@ export function CrudSection<T extends CrudRow>({
     <Card className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-ink">{title}</h2>
-          {description ? <p className="mt-1 text-xs leading-relaxed text-ink-400">{description}</p> : null}
+          <h2 className="text-base font-semibold text-ink">{t(title)}</h2>
+          {t(description ? <p className="mt-1 text-xs leading-relaxed text-ink-400">{t(description)}</p> : null)}
         </div>
         <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={openCreate}>
-          新建
-        </Button>
+          {t("新建")}</Button>
       </div>
 
       <DataTable
@@ -426,12 +429,11 @@ export function CrudSection<T extends CrudRow>({
         getRowKey={(row) => row.id}
         empty={
           <EmptyState
-            title={`暂无${title}`}
-            description="点击右上角「新建」添加第一条内容。"
+            title={t(`暂无${title}`)}
+            description={t("点击右上角「新建」添加第一条内容。")}
             action={
               <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} onClick={openCreate}>
-                新建
-              </Button>
+                {t("新建")}</Button>
             }
           />
         }
@@ -443,8 +445,7 @@ export function CrudSection<T extends CrudRow>({
               icon={<Pencil className="h-3.5 w-3.5" />}
               onClick={() => openEdit(row)}
             >
-              编辑
-            </Button>
+              {t("编辑")}</Button>
             <Button
               variant="ghost"
               size="sm"
@@ -452,46 +453,44 @@ export function CrudSection<T extends CrudRow>({
               icon={<Trash2 className="h-3.5 w-3.5" />}
               onClick={() => setDeleting(row)}
             >
-              删除
-            </Button>
+              {t("删除")}</Button>
           </div>
         )}
       />
 
       <Modal
         open={modalOpen}
-        title={editing ? `编辑${title}` : `新建${title}`}
+        title={t(editing ? `编辑${title}` : `新建${title}`)}
         onClose={closeModal}
         size="lg"
         footer={
           <>
             <Button variant="secondary" onClick={closeModal} disabled={saving}>
-              取消
-            </Button>
+              {t("取消")}</Button>
             <Button type="submit" form={formId} loading={saving}>
-              {editing ? '保存修改' : '创建'}
+              {t(editing ? '保存修改' : '创建')}
             </Button>
           </>
         }
       >
         <form id={formId} onSubmit={handleSubmit} className="space-y-4">
-          {fields.map(renderField)}
-          {formError ? (
+          {t(fields.map(renderField))}
+          {t(formError ? (
             <p role="alert" className="rounded-xl border border-coral-500/30 bg-coral-100/60 px-3 py-2 text-sm text-coral-600">
-              {formError}
+              {t(formError)}
             </p>
-          ) : null}
+          ) : null)}
         </form>
       </Modal>
 
       <ConfirmDialog
         open={Boolean(deleting)}
-        title={`删除${title}`}
+        title={t(`删除${title}`)}
         description={
-          <>
-            <p>确定删除「{deleting ? rowLabel(deleting) : ''}」吗？该操作不可撤销。</p>
-            <p className="text-xs text-ink-400">删除后门户将不再展示该内容。</p>
-          </>
+          t(<>
+            <p>{t("确定删除「")}{t(deleting ? rowLabel(deleting) : '')}{t("」吗？该操作不可撤销。")}</p>
+            <p className="text-xs text-ink-400">{t("删除后门户将不再展示该内容。")}</p>
+          </>)
         }
         loading={deletingBusy}
         onConfirm={() => void handleDelete()}

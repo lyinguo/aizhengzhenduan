@@ -10,6 +10,9 @@ import {
   formatMicron,
   slideThumbnailUrl,
 } from './types'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 interface ModelShowcaseProps {
   section?: PortalSection
@@ -43,6 +46,7 @@ function readLegend(legend: unknown): LegendChip[] {
 }
 
 function SlideRow({ slide }: { slide: PortalDemoSlide }) {
+  useI18n()
   const [failed, setFailed] = useState(false)
   const title = slide.title || slide.name || slide.slide_id
   const tags = slide.tags?.filter(Boolean) || []
@@ -50,51 +54,50 @@ function SlideRow({ slide }: { slide: PortalDemoSlide }) {
     <li>
       <Link
         to={`/viewer/${slide.slide_id}`}
-        aria-label={`打开阅片器：${title}`}
+        aria-label={t(`打开阅片器：${title}`)}
         className="group flex h-full gap-4 rounded-2xl border border-sand-300/70 bg-sand-50 p-4 transition-colors hover:border-pine-600"
       >
         <div className="relative h-24 w-32 shrink-0 overflow-hidden rounded-xl border border-sand-300/70 bg-sand-200">
-          {failed ? (
+          {t(failed ? (
             <span className="flex h-full w-full items-center justify-center px-2 text-center text-[11px] text-ink-400">
-              缩略图暂不可用
-            </span>
+              {t("缩略图暂不可用")}</span>
           ) : (
             <img
               src={slideThumbnailUrl(slide.slide_id)}
-              alt={title}
+              alt={t(title)}
               loading="lazy"
               onError={() => setFailed(true)}
               className="h-full w-full object-cover"
             />
-          )}
+          ))}
         </div>
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-ink group-hover:text-pine-700">{title}</p>
-          {slide.description ? (
-            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-500">{slide.description}</p>
-          ) : null}
+          <p className="truncate text-sm font-semibold text-ink group-hover:text-pine-700">{t(title)}</p>
+          {t(slide.description ? (
+            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-500">{t(slide.description)}</p>
+          ) : null)}
           <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-ink-400">
             <span className="inline-flex items-center gap-1">
               <Ruler className="h-3 w-3" />
-              {slide.width && slide.height
+              {t(slide.width && slide.height
                 ? `${formatCount(slide.width)} × ${formatCount(slide.height)}`
-                : '—'}
+                : '—')}
             </span>
-            <span>{formatMicron(slide.mpp_x)}</span>
-            {slide.organ_code ? <span>{slide.organ_code}</span> : null}
+            <span>{t(formatMicron(slide.mpp_x))}</span>
+            {t(slide.organ_code ? <span>{t(slide.organ_code)}</span> : null)}
           </p>
-          {tags.length ? (
+          {t(tags.length ? (
             <p className="mt-2 flex flex-wrap gap-1.5">
-              {tags.map((tag) => (
+              {t(tags.map((tag) => (
                 <span
                   key={tag}
                   className="rounded-full bg-sand-200 px-2 py-0.5 text-[11px] text-ink-500"
                 >
-                  {tag}
+                  {t(tag)}
                 </span>
-              ))}
+              )))}
             </p>
-          ) : null}
+          ) : null)}
         </div>
       </Link>
     </li>
@@ -103,6 +106,7 @@ function SlideRow({ slide }: { slide: PortalDemoSlide }) {
 
 /** #workspace：模型展示卡片 + 可体验的演示切片列表。 */
 export function ModelShowcase({ section, models, slides, index = '03' }: ModelShowcaseProps) {
+  useI18n()
   const firstSlideId = slides[0]?.slide_id
   const modelHref = (key: string) => {
     const query = new URLSearchParams({ model: key })
@@ -114,94 +118,94 @@ export function ModelShowcase({ section, models, slides, index = '03' }: ModelSh
     <section id="workspace" className="scroll-mt-16 border-b border-sand-300/70">
       <div className="lamina-container py-16 lg:py-24">
         <div className="max-w-2xl">
-          <p className="font-mono text-xs tracking-[0.2em] text-ink-300">{index}</p>
+          <p className="font-mono text-xs tracking-[0.2em] text-ink-300">{t(index)}</p>
           <h2 className="mt-3 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-            {section?.title || '模型展示'}
+            {t(section?.title || '模型展示')}
           </h2>
-          {section?.subtitle ? (
-            <p className="mt-3 text-sm leading-relaxed text-ink-500 sm:text-base">{section.subtitle}</p>
-          ) : null}
+          {t(section?.subtitle ? (
+            <p className="mt-3 text-sm leading-relaxed text-ink-500 sm:text-base">{t(section.subtitle)}</p>
+          ) : null)}
         </div>
 
-        {models.length ? (
+        {t(models.length ? (
           <ul className="mt-10 grid gap-4 lg:grid-cols-3">
-            {models.map((model, i) => {
+            {t(models.map((model, i) => {
               const legend = readLegend(model.legend)
               return (
                 <li key={model.key}>
                   <Link
                     to={modelHref(model.key)}
-                    aria-label={`在阅片器中打开模型：${model.title}`}
+                    aria-label={t(`在阅片器中打开模型：${model.title}`)}
                     className="group flex h-full flex-col rounded-2xl border border-sand-300/70 bg-sand-50 p-5 transition-colors hover:border-pine-600"
                   >
                     <div className="flex items-center justify-between gap-3">
                       <span className="font-mono text-xs tabular-nums text-ink-300">
-                        {String(i + 1).padStart(2, '0')}
+                        {t(String(i + 1).padStart(2, '0'))}
                       </span>
-                      {model.badge ? (
+                      {t(model.badge ? (
                         <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-pine-600">
-                          {model.badge}
+                          {t(model.badge)}
                         </span>
-                      ) : null}
+                      ) : null)}
                     </div>
                     <h3 className="mt-4 text-lg font-semibold text-ink group-hover:text-pine-700">
-                      {model.title}
+                      {t(model.title)}
                     </h3>
-                    {model.subtitle ? (
-                      <p className="mt-1 font-mono text-xs text-ink-400">{model.subtitle}</p>
-                    ) : null}
-                    {model.description ? (
-                      <p className="mt-3 text-sm leading-relaxed text-ink-500">{model.description}</p>
-                    ) : null}
-                    {legend.length ? (
+                    {t(model.subtitle ? (
+                      <p className="mt-1 font-mono text-xs text-ink-400">{t(model.subtitle)}</p>
+                    ) : null)}
+                    {t(model.description ? (
+                      <p className="mt-3 text-sm leading-relaxed text-ink-500">{t(model.description)}</p>
+                    ) : null)}
+                    {t(legend.length ? (
                       <ul className="mt-4 flex flex-wrap gap-1.5">
-                        {legend.map((chip) => (
+                        {t(legend.map((chip) => (
                           <li
                             key={chip.label}
                             className="inline-flex items-center gap-1 rounded-full border border-sand-300 px-2 py-0.5 text-[11px] text-ink-500"
                           >
-                            {chip.color ? (
+                            {t(chip.color ? (
                               <span
                                 aria-hidden="true"
                                 className="h-2 w-2 rounded-full"
                                 style={{ backgroundColor: chip.color }}
                               />
-                            ) : null}
-                            {chip.label}
+                            ) : null)}
+                            {t(chip.label)}
                           </li>
-                        ))}
+                        )))}
                       </ul>
-                    ) : null}
+                    ) : null)}
                     <span className="mt-5 inline-flex items-center gap-1 text-xs font-medium text-pine-700">
-                      {model.kind || model.key}
+                      {t(model.kind || model.key)}
                       <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
                     </span>
                   </Link>
                 </li>
               )
-            })}
+            }))}
           </ul>
         ) : (
           <div className="mt-10">
-            <EmptyState title="暂无展示模型" description="后台尚未配置可展示的模型。" />
+            <EmptyState title={t("暂无展示模型")} description={t("后台尚未配置可展示的模型。")} />
           </div>
-        )}
+        ))}
 
-        {slides.length ? (
+        {t(slides.length ? (
           <div className="mt-12">
             <div className="flex items-baseline justify-between gap-4 border-b border-sand-300/70 pb-3">
               <h3 className="font-mono text-[11px] uppercase tracking-[0.18em] text-ink-400">SLIDES</h3>
               <span className="font-mono text-xs tabular-nums text-ink-400">
-                {String(slides.length).padStart(2, '0')}
+                {t(String(slides.length).padStart(2, '0'))}
               </span>
             </div>
             <ul className="mt-4 grid gap-4 lg:grid-cols-2">
-              {slides.map((slide) => (
+              {t(slides.map((slide) => (
                 <SlideRow key={slide.slide_id} slide={slide} />
-              ))}
+              )))}
             </ul>
           </div>
-        ) : null}
+        ) : null)}
       </div>
     </section>
   )

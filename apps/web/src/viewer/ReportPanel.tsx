@@ -1,0 +1,123 @@
+import { useCallback, useEffect, useState } from 'react'
+import { api, apiFetch, apiUrl, withToken } from '../lib/api'
+import { downloadBlob } from '../lib/download'
+import { Button, ErrorNotice } from '../components/ui'
+import { scopeForRoi } from './useScopedStatistics'
+import type { JobResult, RoiRect, ViewerSource } from './types'
+// localized-interface-v1
+import { t, useI18n } from "../lib/i18n"
+
+
+interface ReportItem {
+  id: string
+  state: 'queued' | 'running' | 'succeeded' | 'failed' | 'expired'
+  created_at: string
+  expires_at: string
+  error_message?: string
+  scope: { type: string }
+}
+interface ReportDetail extends ReportItem {
+  result?: {
+    engine: string
+    narrative: string
+    clinical_context: string
+    disclaimer: string
+    evidence: Array<{ index: number; kind: string; caption: string; geometry: Record<string, number> }>
+  } | null
+}
+const STATES = { queued: '排队中', running: '生成中', succeeded: '已完成', failed: '失败', expired: '已过期' }
+
+export default function ReportPanel({ source, roi, results }: { source: ViewerSource; roi: RoiRect | null; results: JobResult[] }) {
+  useI18n()
+  const [items, setItems] = useState<ReportItem[]>([])
+  const [selected, setSelected] = useState('')
+  const [detail, setDetail] = useState<ReportDetail | null>(null)
+  const [context, setContext] = useState('')
+  const [error, setError] = useState<unknown>(null)
+  const [busy, setBusy] = useState(false)
+  const [engine, setEngine] = useState('rule-based-v1')
+  const [external, setExternal] = useState(false)
+  const [retention, setRetention] = useState(24)
+  const refresh = useCallback(async () => {
+    const data = await api.get<{ items: ReportItem[]; retention_hours: number }>('/reports', { slide_id: source.slideId })
+    setItems(data.items)
+    setRetention(data.retention_hours)
+  }, [source.slideId])
+  useEffect(() => {
+    setSelected(''); setDetail(null); setItems([]); setContext(''); setError(null)
+    void refresh().catch(setError)
+    api.get<{ report_service?: { engine: string; external_transmission: boolean } }>('/capabilities')
+      .then((data) => { setEngine(data.report_service?.engine || 'rule-based-v1'); setExternal(!!data.report_service?.external_transmission) })
+      .catch(() => { setEngine('rule-based-v1'); setExternal(false) })
+  }, [refresh])
+  useEffect(() => {
+    if (!selected) return
+    let stopped = false
+    let timer = 0
+    const poll = async () => {
+      try {
+        const data = await api.get<ReportDetail>(`/reports/${selected}`)
+        if (stopped) return
+        setDetail(data)
+        await refresh()
+        if (!stopped && (data.state === 'queued' || data.state === 'running')) timer = window.setTimeout(poll, 2000)
+      } catch (err) { if (!stopped) setError(err) }
+    }
+    setDetail(null)
+    void poll()
+    return () => { stopped = true; window.clearTimeout(timer) }
+  }, [selected, refresh])
+  const create = async () => {
+    setBusy(true); setError(null)
+    try {
+      const data = await api.post<ReportItem>('/reports', { slide_id: source.slideId, job_ids: results.map((r) => r.job_id),
+        scope: scopeForRoi(roi), clinical_context: context })
+      setSelected(data.id)
+      await refresh()
+    } catch (err) { setError(err) } finally { setBusy(false) }
+  }
+  const exportFile = async (format: 'pdf' | 'md' | 'html') => {
+    setBusy(true); setError(null)
+    try {
+      const response = await apiFetch<Response>(`/reports/${selected}/export`, { query: { format }, raw: true })
+      downloadBlob(await response.blob(), `lamina-report-${selected}.${format}`)
+    } catch (err) { setError(err) } finally { setBusy(false) }
+  }
+  return (
+    <section className="space-y-3 border-t border-sand-300 pt-4" aria-label={t("科研报告与历史")}>
+      <h3 className="text-sm font-semibold">{t("科研报告与历史")}</h3>
+      <p className="text-xs text-ink-500">{t("当前范围：")}{t(roi ? '当前 ROI' : '整张切片')} {t("· 引擎：")}{t(engine)}</p>
+      <label className="block text-xs">{t("补充资料（可选，未经核验）")}<textarea aria-label={t("补充临床资料")} maxLength={4000} value={context} onChange={(event) => setContext(event.target.value)}
+          className="mt-1 w-full rounded-lg border border-sand-300 bg-white p-2" rows={3} />
+      </label>
+      <p className="text-[11px] text-ink-400">{t(external ? '生成报告时，当前统计与补充资料会发送至管理员配置的解读服务。' : '当前使用本机规则引擎整理已有指标，未配置生成式模型；补充资料仅原样记录。')}</p>
+      <Button onClick={() => void create()} disabled={busy || !results.length} loading={busy}>{t("生成完整报告")}</Button>
+      {t(error ? <ErrorNotice error={error} /> : null)}
+      <div className="flex items-center justify-between text-xs"><span>{t("历史报告 · 保留")}{t(retention)} {t("小时")}</span>
+        <Button size="sm" variant="ghost" onClick={() => void refresh().catch(setError)}>{t("刷新")}</Button></div>
+      <div className="max-h-44 space-y-1 overflow-auto">
+        {t(!items.length ? <p className="text-xs text-ink-400">{t("暂无历史报告")}</p> : null)}
+        {t(items.map((item) => <button type="button" key={item.id} onClick={() => setSelected(item.id)}
+          className={`w-full rounded-lg border p-2 text-left text-xs ${selected === item.id ? 'border-pine-600' : 'border-sand-300'}`}>
+          {t(STATES[item.state])} · {t(item.scope.type === 'roi' ? '当前 ROI' : '整张切片')}<br />{t(new Date(item.created_at).toLocaleString())}
+        </button>))}
+      </div>
+      {t(detail?.error_message ? <p role="alert" className="text-xs text-coral-600">{t(detail.error_message)}</p> : null)}
+      {t(detail?.result ? <article className="space-y-3" aria-label={t("完整报告预览")}>
+        <p className="text-xs">{t(detail.result.engine)}</p>
+        <div className="flex flex-wrap gap-2">{t((['pdf', 'md', 'html'] as const).map((format) =>
+          <Button key={format} size="sm" disabled={busy} onClick={() => void exportFile(format)}>{t(`导出 ${format.toUpperCase()}`)}</Button>))}</div>
+        <p className="whitespace-pre-wrap text-xs leading-relaxed">{t(detail.result.narrative)}</p>
+        {t(detail.result.clinical_context ? <p className="whitespace-pre-wrap text-xs">{t("补充资料（未经核验）：")}{t(detail.result.clinical_context)}</p> : null)}
+        {t(detail.result.evidence.map((evidence) => <figure key={evidence.index} className="space-y-1">
+          <img loading="lazy" alt={t(`${evidence.kind} 局部复核图`)} className="w-full rounded-lg"
+            src={withToken(apiUrl(`/reports/${detail.id}/evidence/${evidence.index}.png`))} />
+          <figcaption className="text-[11px] text-ink-500">{t(evidence.kind)} · {t(evidence.caption)}<br />
+            X {t(evidence.geometry.min_x)} · Y {t(evidence.geometry.min_y)} · {t(evidence.geometry.max_x - evidence.geometry.min_x)} × {t(evidence.geometry.max_y - evidence.geometry.min_y)} px
+          </figcaption>
+        </figure>))}
+        <p className="text-xs text-coral-600">{t(detail.result.disclaimer)}</p>
+      </article> : null)}
+    </section>
+  )
+}

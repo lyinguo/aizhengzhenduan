@@ -16,6 +16,9 @@ import {
 import { ConfirmDialog, DataTable } from '../../components/console/DataTable'
 import type { AdminUser } from '../../components/console/types'
 import { errorMessage, formatDateTime } from '../../components/console/utils'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 interface UserForm {
   username: string
@@ -36,6 +39,7 @@ const EMPTY_FORM: UserForm = {
 }
 
 export default function UsersPage() {
+  useI18n()
   const formId = useId()
   const [users, setUsers] = useState<AdminUser[]>([])
   const [loading, setLoading] = useState(true)
@@ -182,9 +186,9 @@ export default function UsersPage() {
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">用户与权限</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink">用户与权限</h1>
-          <p className="mt-1 text-sm text-ink-400">管理后台账号、密码与超级管理员权限。</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">{t("用户与权限")}</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink">{t("用户与权限")}</h1>
+          <p className="mt-1 text-sm text-ink-400">{t("管理后台账号、密码与超级管理员权限。")}</p>
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -194,11 +198,9 @@ export default function UsersPage() {
             icon={<RefreshCw className="h-4 w-4" />}
             onClick={() => void load(true)}
           >
-            刷新
-          </Button>
+            {t("刷新")}</Button>
           <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={openCreate}>
-            新建用户
-          </Button>
+            {t("新建用户")}</Button>
         </div>
       </header>
 
@@ -208,21 +210,20 @@ export default function UsersPage() {
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-300" />
             <Input
               value={query}
-              placeholder="按用户名搜索"
-              aria-label="按用户名搜索"
+              placeholder={t("按用户名搜索")}
+              aria-label={t("按用户名搜索")}
               className="pl-9"
               onChange={(event) => setQuery(event.target.value)}
             />
           </div>
           <p className="text-xs tabular-nums text-ink-400">
-            共 {filtered.length} / {users.length} 位用户
-          </p>
+            {t("共")}{t(filtered.length)} / {t(users.length)} {t("位用户")}</p>
         </div>
 
-        {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
+        {t(error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null)}
 
-        {loading && !users.length ? (
-          <Spinner label="正在加载用户列表" />
+        {t(loading && !users.length ? (
+          <Spinner label={t("正在加载用户列表")} />
         ) : (
           <DataTable
             columns={[
@@ -231,22 +232,22 @@ export default function UsersPage() {
                 label: '用户名',
                 render: (row) => (
                   <div>
-                    <p className="font-medium text-ink">{row.username}</p>
-                    <p className="text-xs text-ink-400">{row.full_name || '—'}</p>
+                    <p className="font-medium text-ink">{t(row.username)}</p>
+                    <p className="text-xs text-ink-400">{t(row.full_name || '—')}</p>
                   </div>
                 ),
               },
               {
                 key: 'email',
                 label: '邮箱',
-                render: (row) => <span className="text-xs text-ink-500">{row.email || '—'}</span>,
+                render: (row) => <span className="text-xs text-ink-500">{t(row.email || '—')}</span>,
               },
               {
                 key: 'role',
                 label: '角色',
                 className: 'w-28',
                 render: (row) => (
-                  <Badge tone={row.is_superuser ? 'pine' : 'neutral'}>{row.is_superuser ? '超级管理员' : '成员'}</Badge>
+                  <Badge tone={row.is_superuser ? 'pine' : 'neutral'}>{t(row.is_superuser ? '超级管理员' : '成员')}</Badge>
                 ),
               },
               {
@@ -254,21 +255,21 @@ export default function UsersPage() {
                 label: '状态',
                 className: 'w-24',
                 render: (row) => (
-                  <Badge tone={row.is_active ? 'pine' : 'coral'}>{row.is_active ? '已启用' : '已停用'}</Badge>
+                  <Badge tone={row.is_active ? 'pine' : 'coral'}>{t(row.is_active ? '已启用' : '已停用')}</Badge>
                 ),
               },
               {
                 key: 'created_at',
                 label: '创建时间',
                 className: 'w-40',
-                render: (row) => <span className="font-mono text-xs text-ink-400">{formatDateTime(row.created_at)}</span>,
+                render: (row) => <span className="font-mono text-xs text-ink-400">{t(formatDateTime(row.created_at))}</span>,
               },
               {
                 key: 'last_login_at',
                 label: '最后登录',
                 className: 'w-40',
                 render: (row) => (
-                  <span className="font-mono text-xs text-ink-400">{formatDateTime(row.last_login_at)}</span>
+                  <span className="font-mono text-xs text-ink-400">{t(formatDateTime(row.last_login_at))}</span>
                 ),
               },
             ]}
@@ -276,8 +277,8 @@ export default function UsersPage() {
             getRowKey={(row) => row.id}
             empty={
               <EmptyState
-                title={query.trim() ? '没有匹配的用户' : '暂无用户'}
-                description={query.trim() ? '请更换用户名关键字后重试。' : '点击右上角「新建用户」创建第一个账号。'}
+                title={t(query.trim() ? '没有匹配的用户' : '暂无用户')}
+                description={t(query.trim() ? '请更换用户名关键字后重试。' : '点击右上角「新建用户」创建第一个账号。')}
               />
             }
             actions={(row) => {
@@ -290,44 +291,41 @@ export default function UsersPage() {
                     icon={<Pencil className="h-3.5 w-3.5" />}
                     onClick={() => openEdit(row)}
                   >
-                    编辑
-                  </Button>
+                    {t("编辑")}</Button>
                   <Button
                     variant="ghost"
                     size="sm"
                     className="text-coral-600 hover:bg-coral-100"
                     icon={<Trash2 className="h-3.5 w-3.5" />}
                     disabled={isSelf}
-                    title={isSelf ? '不能删除当前登录账号' : undefined}
+                    title={t(isSelf ? '不能删除当前登录账号' : undefined)}
                     onClick={() => setDeleting(row)}
                   >
-                    删除
-                  </Button>
+                    {t("删除")}</Button>
                 </div>
               )
             }}
           />
-        )}
+        ))}
       </Card>
 
       <Modal
         open={modalOpen}
-        title={editing ? `编辑用户：${editing.username}` : '新建用户'}
+        title={t(editing ? `编辑用户：${editing.username}` : '新建用户')}
         onClose={closeModal}
         size="md"
         footer={
           <>
             <Button variant="secondary" onClick={closeModal} disabled={saving}>
-              取消
-            </Button>
+              {t("取消")}</Button>
             <Button type="submit" form={formId} loading={saving}>
-              {editing ? '保存修改' : '创建'}
+              {t(editing ? '保存修改' : '创建')}
             </Button>
           </>
         }
       >
         <form id={formId} onSubmit={handleSubmit} className="space-y-4">
-          <Field label="用户名" required hint={editing ? '创建后不可修改' : '登录时使用，不超过 64 个字符'}>
+          <Field label={t("用户名")} required hint={editing ? '创建后不可修改' : '登录时使用，不超过 64 个字符'}>
             <Input
               value={form.username}
               disabled={saving || Boolean(editing)}
@@ -337,7 +335,7 @@ export default function UsersPage() {
             />
           </Field>
           <Field
-            label={editing ? '重置密码' : '密码'}
+            label={t(editing ? '重置密码' : '密码')}
             required={!editing}
             hint={editing ? '留空表示不修改密码；填写则至少 8 位' : '至少 8 位'}
           >
@@ -350,7 +348,7 @@ export default function UsersPage() {
               onChange={(event) => setForm((prev) => ({ ...prev, password: event.target.value }))}
             />
           </Field>
-          <Field label="姓名">
+          <Field label={t("姓名")}>
             <Input
               value={form.fullName}
               disabled={saving}
@@ -358,7 +356,7 @@ export default function UsersPage() {
               onChange={(event) => setForm((prev) => ({ ...prev, fullName: event.target.value }))}
             />
           </Field>
-          <Field label="邮箱">
+          <Field label={t("邮箱")}>
             <Input
               type="email"
               value={form.email}
@@ -375,9 +373,9 @@ export default function UsersPage() {
               onChange={(event) => setForm((prev) => ({ ...prev, isSuperuser: event.target.checked }))}
               className="h-4 w-4 rounded border-sand-300 text-pine-600 focus:ring-pine-500"
             />
-            <span>超级管理员（可管理门户内容、用户与全部项目）</span>
+            <span>{t("超级管理员（可管理门户内容、用户与全部项目）")}</span>
           </label>
-          {editing ? (
+          {t(editing ? (
             <label className="flex items-center gap-2 text-sm text-ink">
               <input
                 type="checkbox"
@@ -386,28 +384,28 @@ export default function UsersPage() {
                 onChange={(event) => setForm((prev) => ({ ...prev, isActive: event.target.checked }))}
                 className="h-4 w-4 rounded border-sand-300 text-pine-600 focus:ring-pine-500"
               />
-              <span>账号已启用（停用后无法登录）</span>
+              <span>{t("账号已启用（停用后无法登录）")}</span>
             </label>
-          ) : null}
-          {formError ? (
+          ) : null)}
+          {t(formError ? (
             <p
               role="alert"
               className="rounded-xl border border-coral-500/30 bg-coral-100/60 px-3 py-2 text-sm text-coral-600"
             >
-              {formError}
+              {t(formError)}
             </p>
-          ) : null}
+          ) : null)}
         </form>
       </Modal>
 
       <ConfirmDialog
         open={Boolean(deleting)}
-        title="删除用户"
+        title={t("删除用户")}
         description={
-          <>
-            <p>确定删除用户「{deleting?.username ?? ''}」吗？该操作不可撤销。</p>
-            <p className="text-xs text-ink-400">该用户创建的项目成员关系与任务记录将按后端规则一并处理。</p>
-          </>
+          t(<>
+            <p>{t("确定删除用户「")}{t(deleting?.username ?? '')}{t("」吗？该操作不可撤销。")}</p>
+            <p className="text-xs text-ink-400">{t("该用户创建的项目成员关系与任务记录将按后端规则一并处理。")}</p>
+          </>)
         }
         loading={deletingBusy}
         onConfirm={() => void handleDelete()}

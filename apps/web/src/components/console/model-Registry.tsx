@@ -19,6 +19,9 @@ import {
 import { errorText, formatDateTime, formatMetric } from './data-format'
 import StateBadge from './data-StateBadge'
 import { TASK_LABEL, pickMetric, type ModelItem } from './model-types'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 const MODEL_TASKS = ['classification', 'segmentation', 'embedding', 'instance']
 
@@ -87,6 +90,7 @@ function parseJsonField(text: string, label: string): Record<string, unknown> | 
 }
 
 export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
+  useI18n()
   const [models, setModels] = useState<ModelItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
@@ -178,60 +182,57 @@ export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-ink">模型注册表</h2>
+          <h2 className="text-lg font-semibold text-ink">{t("模型注册表")}</h2>
           <p className="mt-1 text-sm text-ink-500">
-            管理模型元信息与版本，版本指标用于对比与部署选择。
-          </p>
+            {t("管理模型元信息与版本，版本指标用于对比与部署选择。")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" icon={<RefreshCw className="h-4 w-4" />} onClick={load}>
-            刷新
-          </Button>
-          {isAdmin ? (
+            {t("刷新")}</Button>
+          {t(isAdmin ? (
             <Button icon={<Plus className="h-4 w-4" />} onClick={() => setRegisterOpen(true)}>
-              注册模型
-            </Button>
-          ) : null}
+              {t("注册模型")}</Button>
+          ) : null)}
         </div>
       </div>
 
-      {loading ? (
-        <Spinner label="正在加载模型…" />
+      {t(loading ? (
+        <Spinner label={t("正在加载模型…")} />
       ) : error ? (
         <ErrorNotice error={error} onRetry={load} />
       ) : models.length === 0 ? (
-        <EmptyState title="还没有模型" description="管理员可以注册模型并登记版本。" />
+        <EmptyState title={t("还没有模型")} description={t("管理员可以注册模型并登记版本。")} />
       ) : (
         <div className="space-y-4">
-          {models.map((model) => (
+          {t(models.map((model) => (
             <Card key={model.id} className="space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-base font-semibold text-ink">{model.name}</h3>
-                    <Badge tone="neutral">{TASK_LABEL[model.task] ?? model.task}</Badge>
-                    {model.trainable ? (
-                      <Badge tone="pine">可训练</Badge>
+                    <h3 className="text-base font-semibold text-ink">{t(model.name)}</h3>
+                    <Badge tone="neutral">{t(TASK_LABEL[model.task] ?? model.task)}</Badge>
+                    {t(model.trainable ? (
+                      <Badge tone="pine">{t("可训练")}</Badge>
                     ) : (
-                      <Badge tone="neutral">仅推理</Badge>
-                    )}
-                    {model.has_healthy_deployment ? <Badge tone="teal">已部署</Badge> : null}
+                      <Badge tone="neutral">{t("仅推理")}</Badge>
+                    ))}
+                    {t(model.has_healthy_deployment ? <Badge tone="teal">{t("已部署")}</Badge> : null)}
                   </div>
                   <p className="mt-1 font-mono text-xs text-ink-400">
-                    {model.key} · {model.framework} · {model.id}
+                    {t(model.key)} · {t(model.framework)} · {t(model.id)}
                   </p>
-                  {model.description ? (
+                  {t(model.description ? (
                     <p className="mt-2 max-w-3xl text-xs leading-relaxed text-ink-500">
-                      {model.description}
+                      {t(model.description)}
                     </p>
-                  ) : null}
+                  ) : null)}
                   <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-400">
-                    <span>来源仓库：{model.source_repo || '—'}</span>
-                    <span>许可证：{model.license || '—'}</span>
-                    <span className="font-mono">创建于 {formatDateTime(model.created_at)}</span>
+                    <span>{t("来源仓库：")}{t(model.source_repo || '—')}</span>
+                    <span>{t("许可证：")}{t(model.license || '—')}</span>
+                    <span className="font-mono">{t("创建于")}{t(formatDateTime(model.created_at))}</span>
                   </div>
                 </div>
-                {isAdmin ? (
+                {t(isAdmin ? (
                   <Button
                     size="sm"
                     variant="secondary"
@@ -240,89 +241,86 @@ export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
                       setVersionForm(EMPTY_VERSION_FORM)
                     }}
                   >
-                    登记版本
-                  </Button>
-                ) : null}
+                    {t("登记版本")}</Button>
+                ) : null)}
               </div>
 
-              {model.versions.length === 0 ? (
-                <p className="text-xs text-ink-400">暂无版本。</p>
+              {t(model.versions.length === 0 ? (
+                <p className="text-xs text-ink-400">{t("暂无版本。")}</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[760px] text-sm">
                     <thead>
                       <tr className="border-b border-sand-300/70 text-left text-xs uppercase tracking-wide text-ink-400">
-                        <th className="py-2 pr-3 font-medium">版本</th>
-                        <th className="px-3 py-2 font-medium">来源</th>
-                        <th className="px-3 py-2 font-medium">状态</th>
-                        <th className="px-3 py-2 font-medium">准确率</th>
-                        <th className="px-3 py-2 font-medium">宏 F1</th>
+                        <th className="py-2 pr-3 font-medium">{t("版本")}</th>
+                        <th className="px-3 py-2 font-medium">{t("来源")}</th>
+                        <th className="px-3 py-2 font-medium">{t("状态")}</th>
+                        <th className="px-3 py-2 font-medium">{t("准确率")}</th>
+                        <th className="px-3 py-2 font-medium">{t("宏 F1")}</th>
                         <th className="px-3 py-2 font-medium">AUC</th>
-                        <th className="py-2 pl-3 text-right font-medium">创建时间</th>
+                        <th className="py-2 pl-3 text-right font-medium">{t("创建时间")}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-sand-200">
-                      {model.versions.map((version) => (
+                      {t(model.versions.map((version) => (
                         <tr key={version.id}>
                           <td className="py-2 pr-3">
-                            <p className="font-mono text-ink">{version.version}</p>
-                            {version.weights_path ? (
+                            <p className="font-mono text-ink">{t(version.version)}</p>
+                            {t(version.weights_path ? (
                               <p
                                 className="max-w-[220px] truncate font-mono text-[11px] text-ink-300"
-                                title={version.weights_path}
+                                title={t(version.weights_path)}
                               >
-                                {version.weights_path}
+                                {t(version.weights_path)}
                               </p>
-                            ) : null}
+                            ) : null)}
                           </td>
                           <td className="px-3 py-2 text-ink-500">
-                            {SOURCE_LABEL[version.source] ?? version.source}
+                            {t(SOURCE_LABEL[version.source] ?? version.source)}
                           </td>
                           <td className="px-3 py-2">
                             <StateBadge state={version.status} />
                           </td>
                           <td className="px-3 py-2 font-mono tabular-nums text-ink-500">
-                            {formatMetric(pickMetric(version.metrics, 'accuracy'))}
+                            {t(formatMetric(pickMetric(version.metrics, 'accuracy')))}
                           </td>
                           <td className="px-3 py-2 font-mono tabular-nums text-ink-500">
-                            {formatMetric(pickMetric(version.metrics, 'macro_f1'))}
+                            {t(formatMetric(pickMetric(version.metrics, 'macro_f1')))}
                           </td>
                           <td className="px-3 py-2 font-mono tabular-nums text-ink-500">
-                            {formatMetric(pickMetric(version.metrics, 'auc'))}
+                            {t(formatMetric(pickMetric(version.metrics, 'auc')))}
                           </td>
                           <td className="py-2 pl-3 text-right font-mono text-xs tabular-nums text-ink-400">
-                            {formatDateTime(version.created_at)}
+                            {t(formatDateTime(version.created_at))}
                           </td>
                         </tr>
-                      ))}
+                      )))}
                     </tbody>
                   </table>
                 </div>
-              )}
+              ))}
             </Card>
-          ))}
+          )))}
         </div>
-      )}
+      ))}
 
       <Modal
         open={registerOpen}
         size="lg"
-        title="注册模型"
+        title={t("注册模型")}
         onClose={() => setRegisterOpen(false)}
         footer={
           <>
             <Button variant="secondary" onClick={() => setRegisterOpen(false)}>
-              取消
-            </Button>
+              {t("取消")}</Button>
             <Button loading={saving} onClick={submitRegister}>
-              注册
-            </Button>
+              {t("注册")}</Button>
           </>
         }
       >
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="模型 key" required hint="唯一标识，例如 resnet18-patch">
+            <Field label={t("模型 key")} required hint="唯一标识，例如 resnet18-patch">
               <Input
                 value={modelForm.key}
                 onChange={(event) =>
@@ -330,7 +328,7 @@ export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
                 }
               />
             </Field>
-            <Field label="名称" required>
+            <Field label={t("名称")} required>
               <Input
                 value={modelForm.name}
                 onChange={(event) =>
@@ -340,21 +338,21 @@ export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
             </Field>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="任务类型">
+            <Field label={t("任务类型")}>
               <Select
                 value={modelForm.task}
                 onChange={(event) =>
                   setModelForm((prev) => ({ ...prev, task: event.target.value }))
                 }
               >
-                {MODEL_TASKS.map((task) => (
+                {t(MODEL_TASKS.map((task) => (
                   <option key={task} value={task}>
-                    {TASK_LABEL[task] ?? task}
+                    {t(TASK_LABEL[task] ?? task)}
                   </option>
-                ))}
+                )))}
               </Select>
             </Field>
-            <Field label="框架">
+            <Field label={t("框架")}>
               <Input
                 value={modelForm.framework}
                 onChange={(event) =>
@@ -364,16 +362,16 @@ export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
             </Field>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="来源仓库">
+            <Field label={t("来源仓库")}>
               <Input
                 value={modelForm.source_repo}
-                placeholder="例如 facebookresearch/segment-anything"
+                placeholder={t("例如 facebookresearch/segment-anything")}
                 onChange={(event) =>
                   setModelForm((prev) => ({ ...prev, source_repo: event.target.value }))
                 }
               />
             </Field>
-            <Field label="来源链接">
+            <Field label={t("来源链接")}>
               <Input
                 value={modelForm.source_url}
                 onChange={(event) =>
@@ -381,17 +379,17 @@ export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
                 }
               />
             </Field>
-            <Field label="许可证">
+            <Field label={t("许可证")}>
               <Input
                 value={modelForm.license}
-                placeholder="例如 Apache-2.0"
+                placeholder={t("例如 Apache-2.0")}
                 onChange={(event) =>
                   setModelForm((prev) => ({ ...prev, license: event.target.value }))
                 }
               />
             </Field>
           </div>
-          <Field label="描述">
+          <Field label={t("描述")}>
             <Textarea
               value={modelForm.description}
               onChange={(event) =>
@@ -410,8 +408,8 @@ export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
                 className="mt-0.5 h-4 w-4 accent-pine-600"
               />
               <span>
-                <span className="block text-sm text-ink">预训练模型</span>
-                <span className="block text-xs text-ink-400">来自开源权重</span>
+                <span className="block text-sm text-ink">{t("预训练模型")}</span>
+                <span className="block text-xs text-ink-400">{t("来自开源权重")}</span>
               </span>
             </label>
             <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-sand-300/70 bg-white px-3 py-2">
@@ -424,8 +422,8 @@ export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
                 className="mt-0.5 h-4 w-4 accent-pine-600"
               />
               <span>
-                <span className="block text-sm text-ink">可在训练台训练</span>
-                <span className="block text-xs text-ink-400">训练台只列出可训练模型</span>
+                <span className="block text-sm text-ink">{t("可在训练台训练")}</span>
+                <span className="block text-xs text-ink-400">{t("训练台只列出可训练模型")}</span>
               </span>
             </label>
           </div>
@@ -435,43 +433,41 @@ export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
       <Modal
         open={Boolean(versionTarget)}
         size="lg"
-        title={versionTarget ? `登记版本 · ${versionTarget.name}` : '登记版本'}
+        title={t(versionTarget ? `登记版本 · ${versionTarget.name}` : '登记版本')}
         onClose={() => setVersionTarget(null)}
         footer={
           <>
             <Button variant="secondary" onClick={() => setVersionTarget(null)}>
-              取消
-            </Button>
+              {t("取消")}</Button>
             <Button loading={saving} onClick={submitVersion}>
-              登记
-            </Button>
+              {t("登记")}</Button>
           </>
         }
       >
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="版本号" required hint="同一模型内唯一">
+            <Field label={t("版本号")} required hint="同一模型内唯一">
               <Input
                 value={versionForm.version}
-                placeholder="例如 v1.0.0"
+                placeholder={t("例如 v1.0.0")}
                 onChange={(event) =>
                   setVersionForm((prev) => ({ ...prev, version: event.target.value }))
                 }
               />
             </Field>
-            <Field label="来源">
+            <Field label={t("来源")}>
               <Select
                 value={versionForm.source}
                 onChange={(event) =>
                   setVersionForm((prev) => ({ ...prev, source: event.target.value }))
                 }
               >
-                <option value="pretrained">预训练</option>
-                <option value="trained">训练产出</option>
+                <option value="pretrained">{t("预训练")}</option>
+                <option value="trained">{t("训练产出")}</option>
               </Select>
             </Field>
           </div>
-          <Field label="权重路径" hint="服务端可访问的权重文件路径，可留空">
+          <Field label={t("权重路径")} hint="服务端可访问的权重文件路径，可留空">
             <Input
               value={versionForm.weights_path}
               onChange={(event) =>
@@ -480,7 +476,7 @@ export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
             />
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="参数 JSON" hint='例如 {"arch":"resnet18","labels":["a","b"]}'>
+            <Field label={t("参数 JSON")} hint='例如 {"arch":"resnet18","labels":["a","b"]}'>
               <Textarea
                 value={versionForm.params_json}
                 onChange={(event) =>
@@ -488,7 +484,7 @@ export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
                 }
               />
             </Field>
-            <Field label="指标 JSON" hint='例如 {"accuracy":0.92}'>
+            <Field label={t("指标 JSON")} hint='例如 {"accuracy":0.92}'>
               <Textarea
                 value={versionForm.metrics_json}
                 onChange={(event) =>
@@ -497,7 +493,7 @@ export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
               />
             </Field>
           </div>
-          <Field label="备注">
+          <Field label={t("备注")}>
             <Input
               value={versionForm.notes}
               onChange={(event) =>

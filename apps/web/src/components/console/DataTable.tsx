@@ -1,6 +1,9 @@
 /** 后台列表通用件：响应式表格（桌面表格 / 窄屏卡片）、确认弹窗、开关。 */
 import type { ReactNode } from 'react'
 import { Button, Modal } from '../ui'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 export interface DataColumn<T> {
   key: string
@@ -24,7 +27,8 @@ export function DataTable<T>({
   actionsLabel?: string
   empty?: ReactNode
 }) {
-  if (!rows.length) return <>{empty}</>
+  useI18n()
+  if (!rows.length) return <>{t(empty)}</>
 
   return (
     <>
@@ -32,49 +36,49 @@ export function DataTable<T>({
         <table className="w-full min-w-[640px] border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-sand-300/70 text-xs uppercase tracking-wide text-ink-400">
-              {columns.map((column) => (
+              {t(columns.map((column) => (
                 <th key={column.key} scope="col" className={`px-3 py-2.5 font-medium ${column.className ?? ''}`}>
-                  {column.label}
+                  {t(column.label)}
                 </th>
-              ))}
-              {actions ? (
+              )))}
+              {t(actions ? (
                 <th scope="col" className="px-3 py-2.5 text-right font-medium">
-                  {actionsLabel}
+                  {t(actionsLabel)}
                 </th>
-              ) : null}
+              ) : null)}
             </tr>
           </thead>
           <tbody className="divide-y divide-sand-200">
-            {rows.map((row) => (
+            {t(rows.map((row) => (
               <tr key={getRowKey(row)} className="align-top hover:bg-sand-100/60">
-                {columns.map((column) => (
+                {t(columns.map((column) => (
                   <td key={column.key} className={`px-3 py-3 text-ink-500 ${column.className ?? ''}`}>
-                    {column.render(row)}
+                    {t(column.render(row))}
                   </td>
-                ))}
-                {actions ? <td className="px-3 py-3 text-right">{actions(row)}</td> : null}
+                )))}
+                {t(actions ? <td className="px-3 py-3 text-right">{t(actions(row))}</td> : null)}
               </tr>
-            ))}
+            )))}
           </tbody>
         </table>
       </div>
 
       <div className="space-y-3 md:hidden">
-        {rows.map((row) => (
+        {t(rows.map((row) => (
           <div key={getRowKey(row)} className="rounded-xl border border-sand-300/70 bg-white/70 p-4">
             <dl className="space-y-2">
-              {columns.map((column) => (
+              {t(columns.map((column) => (
                 <div key={column.key} className="flex items-start justify-between gap-3">
-                  <dt className="shrink-0 text-xs text-ink-400">{column.label}</dt>
-                  <dd className="min-w-0 text-right text-sm text-ink-500">{column.render(row)}</dd>
+                  <dt className="shrink-0 text-xs text-ink-400">{t(column.label)}</dt>
+                  <dd className="min-w-0 text-right text-sm text-ink-500">{t(column.render(row))}</dd>
                 </div>
-              ))}
+              )))}
             </dl>
-            {actions ? (
-              <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-sand-200 pt-3">{actions(row)}</div>
-            ) : null}
+            {t(actions ? (
+              <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-sand-200 pt-3">{t(actions(row))}</div>
+            ) : null)}
           </div>
-        ))}
+        )))}
       </div>
     </>
   )
@@ -97,24 +101,24 @@ export function ConfirmDialog({
   onConfirm: () => void
   onClose: () => void
 }) {
+  useI18n()
   return (
     <Modal
       open={open}
-      title={title}
+      title={t(title)}
       onClose={onClose}
       size="sm"
       footer={
         <>
           <Button variant="secondary" size="sm" onClick={onClose} disabled={loading}>
-            取消
-          </Button>
+            {t("取消")}</Button>
           <Button variant="danger" size="sm" loading={loading} onClick={onConfirm}>
-            {confirmLabel}
+            {t(confirmLabel)}
           </Button>
         </>
       }
     >
-      <div className="space-y-2 text-sm leading-relaxed text-ink-500">{description}</div>
+      <div className="space-y-2 text-sm leading-relaxed text-ink-500">{t(description)}</div>
     </Modal>
   )
 }
@@ -130,12 +134,13 @@ export function Switch({
   disabled?: boolean
   label: string
 }) {
+  useI18n()
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
-      aria-label={label}
+      aria-label={t(label)}
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${

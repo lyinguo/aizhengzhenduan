@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { PanelRightOpen } from 'lucide-react'
 import { api, ApiError } from '../../lib/api'
-import { EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
+import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
 import InfoBar from '../../viewer/InfoBar'
 import ModelTabs from '../../viewer/ModelTabs'
 import RightPanel from '../../viewer/RightPanel'
@@ -16,6 +16,9 @@ import Toolbar from '../../viewer/Toolbar'
 import ViewerCanvas from '../../viewer/ViewerCanvas'
 import { createDemoSource, createProjectSource } from '../../viewer/sources'
 import { useVectorData, useViewerData } from '../../viewer/useSlideData'
+import { scopeForRoi, useScopedStatistics } from '../../viewer/useScopedStatistics'
+import { TOUR_PHASES, useViewerTour } from '../../viewer/useViewerTour'
+import SlidePicker from '../../viewer/SlidePicker'
 import type {
   Interpretation,
   JobBrief,
@@ -26,6 +29,9 @@ import type {
   ViewerApi,
   ViewMode,
 } from '../../viewer/types'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message
@@ -33,6 +39,7 @@ function errorMessage(error: unknown): string {
 }
 
 export default function ViewerPage() {
+  useI18n()
   const params = useParams<{ slideId?: string }>()
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
@@ -113,6 +120,10 @@ export default function ViewerPage() {
   const [drawerOpen, setDrawerOpen] = useState(false)
 
   const apiRef = useRef<ViewerApi | null>(null)
+  const interpretationRequest = useRef(0)
+  const statistics = useScopedStatistics(source, results, roi)
+  const panelResult = result ? { ...result, summary: statistics.summaries[result.job_id] || (roi ? null : result.summary) } : null
+  const tour = useViewerTour(models, results, slide, roi, apiRef, handleModelSelect, setViewMode)
 
   const { vector, loading: vectorLoading } = useVectorData(
     source,
@@ -135,9 +146,17 @@ export default function ViewerPage() {
   const [interpretation, setInterpretation] = useState<Interpretation | null>(null)
   const [interpreting, setInterpreting] = useState(false)
   const [interpretationError, setInterpretationError] = useState<unknown>(null)
+  const scopeKey = JSON.stringify(scopeForRoi(roi))
+  useEffect(() => {
+    interpretationRequest.current += 1
+    setInterpretation(null)
+    setInterpretationError(null)
+    setInterpreting(false)
+  }, [source, scopeKey])
 
   const handleInterpret = useCallback(async () => {
     if (!source) return
+    const requestId = ++interpretationRequest.current
     setInterpreting(true)
     setInterpretationError(null)
     setPanelTab('ai')
@@ -158,12 +177,12 @@ export default function ViewerPage() {
             }
           : { type: 'whole_slide' },
       })
-      setInterpretation(data)
+      if (requestId === interpretationRequest.current) setInterpretation(data)
     } catch (err) {
-      setInterpretationError(err)
+      if (requestId === interpretationRequest.current) setInterpretationError(err)
       pushToast(`解读失败：${errorMessage(err)}`, 'error')
     } finally {
-      setInterpreting(false)
+      if (requestId === interpretationRequest.current) setInterpreting(false)
     }
   }, [source, results, roi])
 
@@ -176,9 +195,10 @@ export default function ViewerPage() {
     setSaving(true)
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
     const safeName = slide.name.replace(/[^\w\u4e00-\u9fa5-]+/g, '_')
-    const ok = await viewer.exportPng(`${safeName}-${stamp}.png`)
-    setSaving(false)
-    if (ok) pushToast('已导出当前视图 PNG', 'success')
+    try {
+      const ok = await viewer.exportPng(`${safeName}-${stamp}.png`)
+      if (ok) pushToast('已导出当前视图 PNG', 'success')
+    } finally { setSaving(false) }
   }, [slide])
 
   // ---------------------------------------------------------------- 项目模式：发起分析与轮询
@@ -354,7 +374,7 @@ export default function ViewerPage() {
       return (
         <div className="flex h-full items-center justify-center bg-canvas">
           <div className="rounded-xl bg-sand-50 px-6">
-            <Spinner label="正在加载切片与结果…" />
+            <Spinner label={t("正在加载切片与结果…")} />
           </div>
         </div>
       )
@@ -364,9 +384,9 @@ export default function ViewerPage() {
         <div className="flex h-full items-center justify-center bg-canvas p-6">
           <div className="w-full max-w-md rounded-2xl bg-sand-50 p-4">
             <ErrorNotice error={error} onRetry={reload} />
-            {error instanceof ApiError && error.status === 401 ? (
-              <p className="mt-3 text-xs text-ink-500">项目模式需要登录，请先前往工作台登录。</p>
-            ) : null}
+            {t(error instanceof ApiError && error.status === 401 ? (
+              <p className="mt-3 text-xs text-ink-500">{t("项目模式需要登录，请先前往工作台登录。")}</p>
+            ) : null)}
           </div>
         </div>
       )
@@ -375,7 +395,7 @@ export default function ViewerPage() {
       return (
         <div className="flex h-full items-center justify-center bg-canvas p-6">
           <div className="w-full max-w-md rounded-2xl bg-sand-50 p-4">
-            <EmptyState title="没有可用的切片" description="请从首页进入演示切片，或在项目中选择切片。" />
+            <EmptyState title={t("没有可用的切片")} description={t("请从首页进入演示切片，或在项目中选择切片。")} />
           </div>
         </div>
       )
@@ -403,13 +423,16 @@ export default function ViewerPage() {
 
   const panel = (
     <RightPanel
+      source={source}
+      statsLoading={statistics.loading}
+      statsError={statistics.error}
       tab={panelTab}
       onTabChange={setPanelTab}
       mode={isProject ? 'project' : 'demo'}
       slide={slide as NonNullable<typeof slide>}
       model={activeModel}
       results={results}
-      result={result}
+      result={panelResult}
       overlay={result?.overlay ?? null}
       visibleClasses={visibleClasses}
       onToggleClass={handleToggleClass}
@@ -457,8 +480,17 @@ export default function ViewerPage() {
         models={models}
         activeKey={activeModel?.key || ''}
         availableKinds={results.map((item) => item.kind)}
-        onSelect={handleModelSelect}
+        onSelect={(key) => { tour.stop(); handleModelSelect(key) }}
       />
+
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-sand-300 bg-sand-50 px-3 py-2">
+        {t(!isProject ? <SlidePicker onSelect={(id) => { tour.stop(); handleSlideChange(id) }} /> : null)}
+        <Button size="sm" disabled={!tour.available} onClick={tour.start}>{t("自动演示")}</Button>
+        <Button size="sm" disabled={!tour.available} onClick={tour.toggle}>{t(tour.running ? '暂停演示' : '继续演示')}</Button>
+        <Button size="sm" onClick={tour.stop}>{t("停止演示")}</Button>
+        {t(TOUR_PHASES.map((phase, index) => <Button key={phase} size="sm" variant="ghost" disabled={!tour.available} onClick={() => tour.seek(index)}>{t(phase)}</Button>))}
+        <span aria-live="polite" className="text-xs text-ink-500">{t(tour.running ? tour.label : '')}</span>
+      </div>
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <Toolbar
@@ -475,30 +507,29 @@ export default function ViewerPage() {
           disabled={!slide}
         />
 
-        <div className="relative min-h-0 min-w-0 flex-1">
-          {canvas()}
-          {!panelOpen ? (
+        <div className="relative min-h-0 min-w-0 flex-1" onPointerDown={tour.stop}>
+          {t(canvas())}
+          {t(!panelOpen ? (
             <button
               type="button"
               onClick={() => setPanelOpen(true)}
-              aria-label="展开结果面板"
+              aria-label={t("展开结果面板")}
               className="absolute right-3 top-3 z-20 hidden items-center gap-1 rounded-xl border border-sand-300/40 bg-canvas/85 px-2.5 py-1.5 text-xs text-sand-100 shadow-panel hover:bg-canvas lg:inline-flex"
             >
               <PanelRightOpen className="h-3.5 w-3.5" />
-              结果面板
-            </button>
-          ) : null}
+              {t("结果面板")}</button>
+          ) : null)}
         </div>
 
-        {panelOpen && slide ? <div className="hidden w-[340px] shrink-0 lg:block">{panel}</div> : null}
+        {t(panelOpen && slide ? <div className="hidden w-[340px] shrink-0 lg:block">{t(panel)}</div> : null)}
       </div>
 
-      {drawerOpen && slide ? (
-        <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true" aria-label="结果面板">
+      {t(drawerOpen && slide ? (
+        <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true" aria-label={t("结果面板")}>
           <div className="fixed inset-0 bg-ink/50" onClick={() => setDrawerOpen(false)} />
-          <div className="relative z-10 ml-auto h-full w-[340px] max-w-[90vw] shadow-panel">{panel}</div>
+          <div className="relative z-10 ml-auto h-full w-[340px] max-w-[90vw] shadow-panel">{t(panel)}</div>
         </div>
-      ) : null}
+      ) : null)}
     </div>
   )
 }

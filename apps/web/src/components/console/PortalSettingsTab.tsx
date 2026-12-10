@@ -6,6 +6,9 @@ import { Button, Card, EmptyState, ErrorNotice, Field, Input, Modal, Spinner, Te
 import { DataTable } from './DataTable'
 import type { SiteSettingItem } from './types'
 import { errorMessage } from './utils'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 function preview(value: unknown): string {
   const text = JSON.stringify(value)
@@ -14,6 +17,7 @@ function preview(value: unknown): string {
 }
 
 export function PortalSettingsTab({ onChanged }: { onChanged: () => void | Promise<void> }) {
+  useI18n()
   const formId = useId()
   const [items, setItems] = useState<SiteSettingItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -102,18 +106,16 @@ export function PortalSettingsTab({ onChanged }: { onChanged: () => void | Promi
     <Card className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-ink">站点设置</h2>
+          <h2 className="text-base font-semibold text-ink">{t("站点设置")}</h2>
           <p className="mt-1 text-xs leading-relaxed text-ink-400">
-            品牌、导航、首屏与页脚等结构化配置，按标识覆盖更新，暂不支持删除设置项。
-          </p>
+            {t("品牌、导航、首屏与页脚等结构化配置，按标识覆盖更新，暂不支持删除设置项。")}</p>
         </div>
         <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={openCreate}>
-          新建
-        </Button>
+          {t("新建")}</Button>
       </div>
 
-      {loading ? (
-        <Spinner label="正在加载站点设置" />
+      {t(loading ? (
+        <Spinner label={t("正在加载站点设置")} />
       ) : error ? (
         <ErrorNotice error={error} onRetry={() => void load()} />
       ) : (
@@ -123,17 +125,17 @@ export function PortalSettingsTab({ onChanged }: { onChanged: () => void | Promi
               key: 'key',
               label: '标识',
               className: 'w-40',
-              render: (row) => <span className="font-mono text-xs text-ink">{row.key}</span>,
+              render: (row) => <span className="font-mono text-xs text-ink">{t(row.key)}</span>,
             },
             {
               key: 'value',
               label: '内容（JSON）',
-              render: (row) => <p className="max-w-xl truncate font-mono text-xs text-ink-400">{preview(row.value)}</p>,
+              render: (row) => <p className="max-w-xl truncate font-mono text-xs text-ink-400">{t(preview(row.value))}</p>,
             },
           ]}
           rows={items}
           getRowKey={(row) => row.key}
-          empty={<EmptyState title="暂无站点设置" description="点击右上角「新建」添加第一个设置项。" />}
+          empty={<EmptyState title={t("暂无站点设置")} description={t("点击右上角「新建」添加第一个设置项。")} />}
           actions={(row) => (
             <Button
               variant="ghost"
@@ -141,15 +143,14 @@ export function PortalSettingsTab({ onChanged }: { onChanged: () => void | Promi
               icon={<Pencil className="h-3.5 w-3.5" />}
               onClick={() => openEdit(row)}
             >
-              编辑
-            </Button>
+              {t("编辑")}</Button>
           )}
         />
-      )}
+      ))}
 
       <Modal
         open={modalOpen}
-        title={editingKey ? `编辑设置项：${editingKey}` : '新建设置项'}
+        title={t(editingKey ? `编辑设置项：${editingKey}` : '新建设置项')}
         onClose={() => {
           if (!saving) setModalOpen(false)
         }}
@@ -163,16 +164,14 @@ export function PortalSettingsTab({ onChanged }: { onChanged: () => void | Promi
               }}
               disabled={saving}
             >
-              取消
-            </Button>
+              {t("取消")}</Button>
             <Button type="submit" form={formId} loading={saving}>
-              保存
-            </Button>
+              {t("保存")}</Button>
           </>
         }
       >
         <form id={formId} onSubmit={handleSubmit} className="space-y-4">
-          <Field label="设置项标识" required hint={editingKey ? '创建后不可修改' : '如 brand、nav、hero、footer'}>
+          <Field label={t("设置项标识")} required hint={editingKey ? '创建后不可修改' : '如 brand、nav、hero、footer'}>
             <Input
               value={keyText}
               disabled={saving || Boolean(editingKey)}
@@ -180,7 +179,7 @@ export function PortalSettingsTab({ onChanged }: { onChanged: () => void | Promi
               onChange={(event) => setKeyText(event.target.value)}
             />
           </Field>
-          <Field label="内容（JSON）" required>
+          <Field label={t("内容（JSON）")} required>
             <Textarea
               value={jsonText}
               disabled={saving}
@@ -189,17 +188,17 @@ export function PortalSettingsTab({ onChanged }: { onChanged: () => void | Promi
               className="min-h-[220px] font-mono text-xs leading-relaxed"
             />
             <span className={`mt-1 block text-xs ${jsonHint ? 'text-coral-600' : 'text-ink-300'}`}>
-              {jsonHint ?? 'JSON 可解析'}
+              {t(jsonHint ?? 'JSON 可解析')}
             </span>
           </Field>
-          {formError ? (
+          {t(formError ? (
             <p
               role="alert"
               className="rounded-xl border border-coral-500/30 bg-coral-100/60 px-3 py-2 text-sm text-coral-600"
             >
-              {formError}
+              {t(formError)}
             </p>
-          ) : null}
+          ) : null)}
         </form>
       </Modal>
     </Card>

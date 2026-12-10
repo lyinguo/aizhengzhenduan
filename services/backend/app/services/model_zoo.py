@@ -277,7 +277,8 @@ def load_classifier(
         cached = _CACHE.get(key)
         if cached is not None:
             return cached  # type: ignore[return-value]
-        download_torchvision_weights()
+        if weights_path is None:
+            download_torchvision_weights()
         model = build_classifier(arch, len(labels), pretrained=weights_path is None)
         if weights_path:
             payload = torch.load(weights_path, map_location="cpu", weights_only=False)

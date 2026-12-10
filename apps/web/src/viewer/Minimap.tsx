@@ -2,6 +2,9 @@
 import { useRef } from 'react'
 import { clamp } from './format'
 import type { ViewerSlide, ViewportInfo } from './types'
+// localized-interface-v1
+import { t, useI18n } from "../lib/i18n"
+
 
 const MAX_WIDTH = 176
 const MAX_HEIGHT = 132
@@ -14,6 +17,7 @@ interface MinimapProps {
 }
 
 export default function Minimap({ info, slide, thumbnailUrl, onJump }: MinimapProps) {
+  useI18n()
   const boxRef = useRef<HTMLDivElement>(null)
   const dragging = useRef(false)
 
@@ -47,7 +51,7 @@ export default function Minimap({ info, slide, thumbnailUrl, onJump }: MinimapPr
         ref={boxRef}
         role="button"
         tabIndex={0}
-        aria-label="缩略导航图，点击跳转到对应位置"
+        aria-label={t("缩略导航图，点击跳转到对应位置")}
         onPointerDown={(event) => {
           dragging.current = true
           event.currentTarget.setPointerCapture(event.pointerId)
@@ -78,11 +82,11 @@ export default function Minimap({ info, slide, thumbnailUrl, onJump }: MinimapPr
       >
         <img
           src={thumbnailUrl}
-          alt="切片缩略图"
+          alt={t("切片缩略图")}
           className="h-full w-full select-none object-cover"
           draggable={false}
         />
-        {viewportRect ? (
+        {t(viewportRect ? (
           <div
             className="pointer-events-none absolute border-2 border-amber-400 bg-amber-400/10"
             style={{
@@ -92,7 +96,7 @@ export default function Minimap({ info, slide, thumbnailUrl, onJump }: MinimapPr
               height: viewportRect.height,
             }}
           />
-        ) : null}
+        ) : null)}
       </div>
     </div>
   )

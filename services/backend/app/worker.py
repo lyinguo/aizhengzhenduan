@@ -26,6 +26,7 @@ from app.core.db import SessionLocal
 from app.core.security import new_token, sha256_file
 from app.models.entities import (
     ArtifactSet,
+    AnalysisReport,
     DatasetItem,
     Job,
     JobAttempt,
@@ -483,6 +484,13 @@ class WorkerLoop:
         last_heartbeat = time.monotonic()
         while not self.stop:
             try:
+                with SessionLocal() as db:
+                    report_id = db.scalar(select(AnalysisReport.id).where(AnalysisReport.state == "queued")
+                                          .order_by(AnalysisReport.created_at).limit(1))
+                if report_id:
+                    from app.services.reports import process_report
+                    process_report(report_id)
+                    continue
                 with SessionLocal() as db:
                     job = self.claim_job(db)
                     if job:

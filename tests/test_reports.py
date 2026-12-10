@@ -1,0 +1,155 @@
+"""API regressions for report ownership, scope, persistence and export formats."""
+from datetime import timedelta
+import json
+from uuid import uuid4
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+import numpy as np
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+import tifffile
+
+from app.core.db import Base, get_db
+from app.core.errors import install_error_handlers
+from app.models.entities import AnalysisReport, DemoSlide, Job, Project, Slide, utcnow
+from app.routers import portal, reports as report_routes
+from app.services import reports as report_service
+from app.services.analysis.base import OverlayWriter
+from app.core.config import get_settings
+
+
+@pytest.fixture
+def report_app(tmp_path, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "data_root", tmp_path)
+    monkeypatch.setattr(settings, "report_llm_base_url", "")
+    monkeypatch.setattr(settings, "report_llm_model", "")
+    engine = create_engine("sqlite+pysqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine, expire_on_commit=False)
+    monkeypatch.setattr(report_service, "SessionLocal", sessions)
+    slide_id, project_id, job_id = [str(uuid4()) for _ in range(3)]
+    image = np.full((20, 40, 3), [210, 140, 180], dtype=np.uint8)
+    image[:, 20:] = [140, 150, 210]
+    path = tmp_path / "sample.tiff"
+    tifffile.imwrite(path, image, photometric="rgb")
+    artifact = tmp_path / "result"
+    writer = OverlayWriter(artifact, 4, 2, 0)
+    writer.build_from_top(np.array([[1, 1, 2, 2], [1, 1, 2, 2]], dtype=np.uint8))
+    overlay = writer.manifest({"type": "classes", "downsample": 10,
+                               "palette": {"1": "#ff0000", "2": "#0000ff"},
+                               "legend": [{"key": "1", "label": "A", "color": "#ff0000"}, {"key": "2", "label": "B", "color": "#0000ff"}]})
+    (artifact / "manifest.json").write_text(json.dumps({"overlay": overlay}))
+    with sessions() as db:
+        db.add(Project(id=project_id, name="test project", is_demo=True))
+        db.add(Slide(id=slide_id, project_id=project_id, name="测试切片", state="ready", width0=40, height0=20,
+                     source_path=str(path), mpp_x=0.25, mpp_y=0.25, tags=[]))
+        db.add(DemoSlide(slide_id=slide_id, title="Demo A", organ_code="lung", visible=True))
+        db.add(Job(id=job_id, project_id=project_id, slide_id=slide_id, kind="tissue_semantic", state="succeeded",
+                   artifact_dir=str(artifact), input_json={}, result_json={"kind": "tissue_semantic"}))
+        db.commit()
+    app = FastAPI()
+    install_error_handlers(app)
+    app.include_router(report_routes.router, prefix="/api/v1")
+    app.include_router(portal.router, prefix="/api/v1")
+    def get_session():
+        with sessions() as db:
+            yield db
+    app.dependency_overrides[get_db] = get_session
+    yield app, sessions, slide_id, job_id
+    engine.dispose()
+
+
+def create(client, slide_id, job_id, **extra):
+    return client.post("/api/v1/reports", json={"slide_id": slide_id, "job_ids": [job_id], **extra})
+
+
+def test_report_queue_evidence_and_all_exports(report_app):
+    app, sessions, slide_id, job_id = report_app
+    client = TestClient(app)
+    scope = {"type": "roi", "geometry": {"min_x": 20, "min_y": 0, "max_x": 40, "max_y": 20}}
+    response = create(client, slide_id, job_id, scope=scope, clinical_context="<script>alert(1)</script> 示例资料")
+    assert response.status_code == 202
+    report_id = response.json()["id"]
+    assert response.json()["state"] == "queued"
+    assert "lamina_report_session" in client.cookies
+    report_service.process_report(report_id)
+    detail = client.get(f"/api/v1/reports/{report_id}").json()
+    assert detail["state"] == "succeeded", detail
+    result = detail["result"]
+    assert result["engine"] == "rule-based-v1"
+    assert result["scope"] == scope
+    assert result["interpretation"]["findings"][0]["detail"].endswith("B 100.0%")
+    assert result["evidence"][0]["geometry"] == scope["geometry"]
+    evidence = client.get(f"/api/v1/reports/{report_id}/evidence/0.png")
+    assert evidence.status_code == 200 and evidence.content.startswith(b"\x89PNG")
+    for extension, magic in (("pdf", b"%PDF"), ("html", b"<!doctype html>"), ("md", "# 科研辅助分析报告".encode())):
+        exported = client.get(f"/api/v1/reports/{report_id}/export", params={"format": extension})
+        assert exported.status_code == 200
+        assert exported.content.startswith(magic)
+        assert f".{extension}" in exported.headers["content-disposition"]
+        if extension == "html":
+            assert b"<script>alert(1)</script>" not in exported.content
+            assert b"&lt;script&gt;" in exported.content
+            assert b"data:image/png;base64," in exported.content
+    assert client.get("/api/v1/reports", params={"slide_id": slide_id}).json()["items"][0]["id"] == report_id
+    with sessions() as db:
+        assert db.get(AnalysisReport, report_id).state == "succeeded"
+
+
+def test_other_browser_cannot_read_or_export_reports(report_app):
+    app, _, slide_id, job_id = report_app
+    first, second = TestClient(app), TestClient(app)
+    report_id = create(first, slide_id, job_id).json()["id"]
+    report_service.process_report(report_id)
+    assert second.get(f"/api/v1/reports/{report_id}").status_code == 404
+    assert second.get(f"/api/v1/reports/{report_id}/export").status_code == 404
+    assert second.get(f"/api/v1/reports/{report_id}/evidence/0.png").status_code == 404
+    assert second.get("/api/v1/reports", params={"slide_id": slide_id}).json()["items"] == []
+
+
+def test_report_expiration_is_enforced_for_all_paths(report_app):
+    app, sessions, slide_id, job_id = report_app
+    client = TestClient(app)
+    report_id = create(client, slide_id, job_id).json()["id"]
+    with sessions() as db:
+        row = db.get(AnalysisReport, report_id)
+        row.expires_at = utcnow() - timedelta(seconds=1)
+        db.commit()
+    assert client.get(f"/api/v1/reports/{report_id}").status_code == 404
+    assert client.get(f"/api/v1/reports/{report_id}/export").status_code == 404
+    assert client.get("/api/v1/reports", params={"slide_id": slide_id}).json()["items"] == []
+
+
+def test_unpublished_slide_loses_public_report_access(report_app):
+    app, sessions, slide_id, job_id = report_app
+    client = TestClient(app)
+    report_id = create(client, slide_id, job_id).json()["id"]
+    with sessions() as db:
+        demo = db.query(DemoSlide).filter_by(slide_id=slide_id).one()
+        demo.visible = False
+        db.commit()
+    assert client.get(f"/api/v1/reports/{report_id}").status_code in (401, 404)
+
+
+def test_invalid_foreign_results_and_scopes_are_rejected(report_app):
+    app, _, slide_id, job_id = report_app
+    client = TestClient(app)
+    assert create(client, slide_id, str(uuid4())).status_code == 404
+    assert create(client, slide_id, job_id, scope={"type": "roi", "geometry": {}}).status_code == 422
+    assert client.post(f"/api/v1/portal/demo/slides/{slide_id}/statistics", json={"job_ids": [str(uuid4())]}).status_code == 404
+
+
+def test_catalog_search_organ_filter_and_roi_statistics_api(report_app):
+    app, _, slide_id, job_id = report_app
+    client = TestClient(app)
+    assert client.get("/api/v1/portal/demo/slides", params={"q": "DEMO", "organ": "lung"}).json()["total"] == 1
+    assert client.get("/api/v1/portal/demo/slides", params={"q": "missing"}).json()["total"] == 0
+    assert client.get("/api/v1/portal/demo/slides", params={"organ": "breast"}).json()["total"] == 0
+    response = client.post(f"/api/v1/portal/demo/slides/{slide_id}/statistics", json={"job_ids": [job_id],
+        "scope": {"type": "roi", "geometry": {"min_x": 0, "min_y": 0, "max_x": 20, "max_y": 20}}})
+    assert response.status_code == 200
+    assert response.json()["items"][0]["distribution"][0]["label"] == "A"

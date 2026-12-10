@@ -13,6 +13,9 @@ import {
   type VectorPayload,
   type ViewportInfo,
 } from './types'
+// localized-interface-v1
+import { t, useI18n } from "../lib/i18n"
+
 
 /** 细胞核实例绘制上限（与后端 MAX_INSTANCES 一致）。 */
 export const MAX_NUCLEI = 3000
@@ -28,6 +31,7 @@ interface VectorLayerProps {
 }
 
 const NucleiGeometry = memo(function NucleiGeometry({ vector }: { vector: NucleiVector }) {
+  useI18n()
   const colorByType = useMemo(() => {
     const map = new Map<string, string>()
     vector.types.forEach((type) => map.set(type.key, type.color))
@@ -46,7 +50,7 @@ const NucleiGeometry = memo(function NucleiGeometry({ vector }: { vector: Nuclei
 
   return (
     <g>
-      {polygons.map((polygon) => (
+      {t(polygons.map((polygon) => (
         <polygon
           key={polygon.key}
           points={polygon.points}
@@ -56,7 +60,7 @@ const NucleiGeometry = memo(function NucleiGeometry({ vector }: { vector: Nuclei
           strokeWidth={1.1}
           vectorEffect="non-scaling-stroke"
         />
-      ))}
+      )))}
     </g>
   )
 })
@@ -69,11 +73,12 @@ interface SimilarGeometryProps {
 }
 
 function SimilarGeometry({ vector, scale, query, onSelectMatch }: SimilarGeometryProps) {
+  useI18n()
   const unit = 1 / scale
   const labelHeight = 16 * unit
   return (
     <g>
-      {query ? (
+      {t(query ? (
         <rect
           x={query.x}
           y={query.y}
@@ -86,8 +91,8 @@ function SimilarGeometry({ vector, scale, query, onSelectMatch }: SimilarGeometr
           strokeDasharray="6 4"
           vectorEffect="non-scaling-stroke"
         />
-      ) : null}
-      {query ? (
+      ) : null)}
+      {t(query ? (
         <g transform={`translate(${query.x}, ${query.y})`}>
           <rect x={0} y={-labelHeight} width={86 * unit} height={labelHeight} fill="#D9603F" />
           <text
@@ -97,11 +102,10 @@ function SimilarGeometry({ vector, scale, query, onSelectMatch }: SimilarGeometr
             fontFamily="JetBrains Mono, Menlo, Consolas, monospace"
             fill="#FBFAF6"
           >
-            查询 ROI
-          </text>
+            {t("查询 ROI")}</text>
         </g>
-      ) : null}
-      {vector.matches.map((match, index) => {
+      ) : null)}
+      {t(vector.matches.map((match, index) => {
         const label = match.similarity.toFixed(3)
         const labelWidth = (label.length * 7 + 10) * unit
         return (
@@ -129,12 +133,12 @@ function SimilarGeometry({ vector, scale, query, onSelectMatch }: SimilarGeometr
                 fontFamily="JetBrains Mono, Menlo, Consolas, monospace"
                 fill="#FBFAF6"
               >
-                {label}
+                {t(label)}
               </text>
             </g>
           </g>
         )
-      })}
+      }))}
     </g>
   )
 }
@@ -147,6 +151,7 @@ export default function VectorLayer({
   query,
   onSelectMatch,
 }: VectorLayerProps) {
+  useI18n()
   if (!info || !visible || !vector) return null
   const { bounds, pxPerLevel0, width, height } = info
   const nuclei = isNucleiVector(vector) ? vector : null
@@ -163,10 +168,10 @@ export default function VectorLayer({
       preserveAspectRatio="none"
       aria-hidden="true"
     >
-      {nuclei ? <NucleiGeometry vector={nuclei} /> : null}
-      {similar ? (
+      {t(nuclei ? <NucleiGeometry vector={nuclei} /> : null)}
+      {t(similar ? (
         <SimilarGeometry vector={similar} scale={pxPerLevel0} query={query} onSelectMatch={onSelectMatch} />
-      ) : null}
+      ) : null)}
     </svg>
   )
 }

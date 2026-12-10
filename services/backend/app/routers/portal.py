@@ -15,12 +15,13 @@ from app.services import tiles
 from app.services.interpretation import generate
 from app.services.jobview import job_result, read_vector
 from app.services.portal import demo_slide_results, portal_payload
+from app.services.scoped_results import normalize_scope, scoped_summaries
 
 router = APIRouter(prefix="/portal", tags=["portal"])
 
 
 class InterpretRequest(BaseModel):
-    job_ids: list[str] = Field(default_factory=list)
+    job_ids: list[str] = Field(default_factory=list, max_length=64)
     scope: dict | None = None
 
 
@@ -49,6 +50,31 @@ def _demo_job(db: Session, job_id: str) -> Job:
 @router.get("")
 def get_portal(db: Annotated[Session, Depends(get_db)]) -> dict:
     return portal_payload(db)
+
+
+@router.get("/demo/slides")
+def demo_catalog(db: Annotated[Session, Depends(get_db)],
+                 q: Annotated[str, Query(max_length=120)] = "",
+                 organ: Annotated[str, Query(max_length=64)] = "") -> dict:
+    rows = db.execute(select(DemoSlide, Slide).join(Slide, Slide.id == DemoSlide.slide_id)
+                      .where(DemoSlide.visible.is_(True), Slide.state == "ready")
+                      .order_by(DemoSlide.order_index, DemoSlide.id)).all()
+    organs = sorted({demo.organ_code for demo, _ in rows if demo.organ_code})
+    ids = [slide.id for _, slide in rows]
+    capabilities: dict[str, set] = {slide_id: set() for slide_id in ids}
+    if ids:
+        for slide_id, kind in db.execute(select(Job.slide_id, Job.kind).where(Job.slide_id.in_(ids), Job.state == "succeeded")):
+            if kind != "patch_index":
+                capabilities[slide_id].add(kind)
+    items = []
+    for demo, slide in rows:
+        text = " ".join(str(value or "") for value in (demo.title, demo.description, demo.organ_code, slide.name, " ".join(slide.tags or [])))
+        if (organ and demo.organ_code != organ) or (q.strip() and q.strip().casefold() not in text.casefold()):
+            continue
+        items.append({"id": slide.id, "slide_id": slide.id, "title": demo.title, "name": slide.name,
+                      "description": demo.description, "organ_code": demo.organ_code,
+                      "width": slide.width0, "height": slide.height0, "kinds": sorted(capabilities[slide.id])})
+    return {"items": items, "organs": organs, "total": len(items)}
 
 
 @router.get("/demo/slides/{slide_id}")
@@ -159,7 +185,8 @@ def demo_interpret(
     if payload.job_ids:
         wanted = set(payload.job_ids)
         jobs = [job for job in jobs if job.id in wanted]
-    summaries = [job.result_json for job in jobs if job.result_json]
+    scope = normalize_scope(payload.scope, slide.width0, slide.height0)
+    summaries = scoped_summaries(jobs, slide, scope)
     return generate(
         {
             "id": slide.id,
@@ -168,5 +195,18 @@ def demo_interpret(
             "height": slide.height0,
         },
         summaries,
-        payload.scope,
+        scope,
     )
+
+
+@router.post("/demo/slides/{slide_id}/statistics")
+def demo_statistics(slide_id: str, payload: InterpretRequest, db: Annotated[Session, Depends(get_db)]) -> dict:
+    slide = _demo_slide(db, slide_id)
+    jobs = _demo_jobs(db, slide_id)
+    if payload.job_ids:
+        wanted = set(payload.job_ids)
+        jobs = [job for job in jobs if job.id in wanted]
+        if {job.id for job in jobs} != wanted:
+            raise AppError("NOT_FOUND", "所选结果不属于当前演示切片", 404)
+    scope = normalize_scope(payload.scope, slide.width0, slide.height0)
+    return {"scope": scope, "items": scoped_summaries(jobs, slide, scope)}

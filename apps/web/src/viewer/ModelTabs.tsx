@@ -1,5 +1,8 @@
 /** 模型切换页签：5 个 showcase 模型；切换时保持当前视野不变（只替换叠加层）。 */
 import type { ShowcaseModel } from './types'
+// localized-interface-v1
+import { t, useI18n } from "../lib/i18n"
+
 
 interface ModelTabsProps {
   models: ShowcaseModel[]
@@ -9,13 +12,14 @@ interface ModelTabsProps {
 }
 
 export default function ModelTabs({ models, activeKey, availableKinds, onSelect }: ModelTabsProps) {
+  useI18n()
   return (
     <div
       role="tablist"
-      aria-label="模型结果切换"
+      aria-label={t("模型结果切换")}
       className="flex shrink-0 gap-1 overflow-x-auto border-b border-white/10 bg-canvas px-2 py-1.5"
     >
-      {models.map((model) => {
+      {t(models.map((model) => {
         const active = model.key === activeKey
         const available = availableKinds.includes(model.kind)
         return (
@@ -38,15 +42,15 @@ export default function ModelTabs({ models, activeKey, availableKinds, onSelect 
                 }`}
                 aria-hidden="true"
               />
-              <span className="text-xs font-medium">{model.title}</span>
+              <span className="text-xs font-medium">{t(model.title)}</span>
             </span>
             <span className="font-mono text-[10px] uppercase tracking-wider text-sand-400">
-              {model.badge || model.kind}
-              {available ? '' : ' · 无结果'}
+              {t(model.badge || model.kind)}
+              {t(available ? '' : ' · 无结果')}
             </span>
           </button>
         )
-      })}
+      }))}
     </div>
   )
 }

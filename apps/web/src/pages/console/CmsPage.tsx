@@ -17,6 +17,9 @@ import {
   type CmsContext,
 } from '../../components/console/cmsConfig'
 import type { Capabilities, PortalPayload } from '../../components/console/types'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 const TABS = [
   { key: 'settings', label: '站点设置' },
@@ -31,6 +34,7 @@ const TABS = [
 ]
 
 export default function CmsPage() {
+  useI18n()
   const [data, setData] = useState<PortalPayload | null>(null)
   const [kinds, setKinds] = useState<{ kind: string; label: string }[]>([])
   const [loading, setLoading] = useState(true)
@@ -118,11 +122,10 @@ export default function CmsPage() {
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">门户内容</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink">门户内容管理</h1>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">{t("门户内容")}</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink">{t("门户内容管理")}</h1>
           <p className="mt-1 text-sm text-ink-400">
-            管理前端门户的全部内容：站点设置、区块、统计卡、器官与癌种、标注、模型展示、演示切片与流程步骤。
-          </p>
+            {t("管理前端门户的全部内容：站点设置、区块、统计卡、器官与癌种、标注、模型展示、演示切片与流程步骤。")}</p>
         </div>
         <Button
           variant="secondary"
@@ -131,21 +134,20 @@ export default function CmsPage() {
           icon={<RefreshCw className="h-4 w-4" />}
           onClick={() => void load(true)}
         >
-          刷新
-        </Button>
+          {t("刷新")}</Button>
       </header>
 
       <Tabs items={tabItems} value={tab} onChange={setTab} />
 
-      {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
+      {t(error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null)}
 
-      {loading && !data ? (
-        <Spinner label="正在加载门户内容" />
+      {t(loading && !data ? (
+        <Spinner label={t("正在加载门户内容")} />
       ) : data ? (
         renderTab()
       ) : error ? null : (
-        <EmptyState title="暂无门户内容" description="未能读取 /admin/portal，请稍后重试。" />
-      )}
+        <EmptyState title={t("暂无门户内容")} description={t("未能读取 /admin/portal，请稍后重试。")} />
+      ))}
     </div>
   )
 }

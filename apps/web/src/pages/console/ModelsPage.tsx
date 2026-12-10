@@ -7,10 +7,14 @@ import ModelRegistry from '../../components/console/model-Registry'
 import OpenSourceWeights from '../../components/console/model-OpenSourceWeights'
 import TrainingBench from '../../components/console/model-TrainingBench'
 import Deployments from '../../components/console/model-Deployments'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 type TabKey = 'registry' | 'training' | 'deployments'
 
 export default function ModelsPage() {
+  useI18n()
   const [tab, setTab] = useState<TabKey>('registry')
   const isAdmin = Boolean(userStore.get()?.is_superuser)
 
@@ -18,8 +22,8 @@ export default function ModelsPage() {
     <div className="space-y-6">
       <SectionTitle
         eyebrow="Models"
-        title="模型与训练台"
-        description="注册模型与版本、在训练台提交并观察训练、部署为推理服务并在线试用。"
+        title={t("模型与训练台")}
+        description={t("注册模型与版本、在训练台提交并观察训练、部署为推理服务并在线试用。")}
       />
 
       <Tabs
@@ -32,14 +36,14 @@ export default function ModelsPage() {
         onChange={(key) => setTab(key as TabKey)}
       />
 
-      {tab === 'registry' ? (
+      {t(tab === 'registry' ? (
         <div className="space-y-6">
           <ModelRegistry isAdmin={isAdmin} />
           <OpenSourceWeights isAdmin={isAdmin} />
         </div>
-      ) : null}
-      {tab === 'training' ? <TrainingBench onDeployed={() => setTab('deployments')} /> : null}
-      {tab === 'deployments' ? <Deployments /> : null}
+      ) : null)}
+      {t(tab === 'training' ? <TrainingBench onDeployed={() => setTab('deployments')} /> : null)}
+      {t(tab === 'deployments' ? <Deployments /> : null)}
     </div>
   )
 }

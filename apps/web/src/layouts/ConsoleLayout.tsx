@@ -14,6 +14,10 @@ import {
 } from 'lucide-react'
 import { api, logout, tokenStore, userStore, type AuthUser } from '../lib/api'
 import { Button } from '../components/ui'
+import { LanguageToggle } from '../lib/i18n'
+// localized-interface-v1
+import { t, useI18n } from "../lib/i18n"
+
 
 const NAV = [
   { to: '/console', label: '总览', icon: LayoutDashboard, end: true },
@@ -27,6 +31,7 @@ const NAV = [
 
 /** 管理后台外壳：登录守卫 + 侧边导航。 */
 export default function ConsoleLayout() {
+  useI18n()
   const navigate = useNavigate()
   const [user, setUser] = useState<AuthUser | null>(userStore.get())
   const [checking, setChecking] = useState(true)
@@ -53,8 +58,7 @@ export default function ConsoleLayout() {
   if (checking) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-sand-100 text-sm text-ink-400">
-        正在验证登录状态…
-      </div>
+        {t("正在验证登录状态…")}</div>
     )
   }
 
@@ -75,11 +79,11 @@ export default function ConsoleLayout() {
             <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-pine-600 text-xs font-semibold text-white">
               L
             </span>
-            <span className="text-sm font-semibold text-ink">管理后台</span>
+            <span className="text-sm font-semibold text-ink">{t("管理后台")}</span>
           </Link>
           <button
             type="button"
-            aria-label="收起侧栏"
+            aria-label={t("收起侧栏")}
             className="rounded-lg p-1 text-ink-400 hover:bg-sand-200 lg:hidden"
             onClick={() => setSidebarOpen(false)}
           >
@@ -88,7 +92,7 @@ export default function ConsoleLayout() {
         </div>
 
         <nav className="flex flex-col gap-1 p-3">
-          {NAV.map((item) => {
+          {t(NAV.map((item) => {
             const Icon = item.icon
             return (
               <NavLink
@@ -103,16 +107,17 @@ export default function ConsoleLayout() {
                 }
               >
                 <Icon className="h-4 w-4" />
-                {item.label}
+                {t(item.label)}
               </NavLink>
             )
-          })}
+          }))}
         </nav>
 
         <div className="absolute inset-x-0 bottom-0 border-t border-sand-300/60 p-4">
-          <p className="truncate text-xs font-medium text-ink">{user?.username}</p>
+          <LanguageToggle />
+          <p className="truncate text-xs font-medium text-ink">{t(user?.username)}</p>
           <p className="truncate text-[11px] text-ink-400">
-            {user?.is_superuser ? '超级管理员' : '成员'}
+            {t(user?.is_superuser ? '超级管理员' : '成员')}
           </p>
           <Button
             variant="ghost"
@@ -121,8 +126,7 @@ export default function ConsoleLayout() {
             icon={<LogOut className="h-4 w-4" />}
             onClick={handleLogout}
           >
-            退出登录
-          </Button>
+            {t("退出登录")}</Button>
         </div>
       </aside>
 
@@ -130,13 +134,13 @@ export default function ConsoleLayout() {
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-sand-300/60 bg-sand-100/90 px-4 backdrop-blur lg:hidden">
           <button
             type="button"
-            aria-label="展开侧栏"
+            aria-label={t("展开侧栏")}
             className="rounded-lg p-2 text-ink-500 hover:bg-sand-200"
             onClick={() => setSidebarOpen(true)}
           >
             <Menu className="h-5 w-5" />
           </button>
-          <span className="text-sm font-medium text-ink">管理后台</span>
+          <span className="text-sm font-medium text-ink">{t("管理后台")}</span>
         </header>
 
         <main className="lamina-scroll flex-1 overflow-x-hidden p-4 sm:p-6 lg:p-8">

@@ -500,3 +500,23 @@ class PortalStep(Base):
     description: Mapped[str | None] = mapped_column(String(512), nullable=True)
     order_index: Mapped[int] = mapped_column(Integer, default=0)
     visible: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class AnalysisReport(Base):
+    __tablename__ = "analysis_reports"
+    __table_args__ = (Index("ix_report_owner_created", "owner_key", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner_key: Mapped[str] = mapped_column(String(64), index=True)
+    slide_id: Mapped[str] = mapped_column(String(36), index=True)
+    project_id: Mapped[str] = mapped_column(String(36), index=True)
+    state: Mapped[str] = mapped_column(String(20), default="queued", index=True)
+    scope_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    job_ids_json: Mapped[list] = mapped_column(JSON, default=list)
+    clinical_context: Mapped[str] = mapped_column(Text, default="")
+    result_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)

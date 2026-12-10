@@ -1,5 +1,8 @@
 import React, { useMemo, useState } from 'react'
 import { formatCount, formatPercent, pickColor } from './types'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 export interface DonutDatum {
   key: string
@@ -82,6 +85,7 @@ export function DonutChart({
   centerValue,
   centerHint,
 }: DonutChartProps) {
+  useI18n()
   const [focusKey, setFocusKey] = useState<string | null>(null)
 
   const { segments, total } = useMemo(() => {
@@ -112,10 +116,10 @@ export function DonutChart({
     <svg
       viewBox={`0 0 ${VIEW} ${VIEW}`}
       role="group"
-      aria-label={ariaLabel}
+      aria-label={t(ariaLabel)}
       className="h-auto w-full max-w-[320px] select-none"
     >
-      <title>{ariaLabel}</title>
+      <title>{t(ariaLabel)}</title>
       <circle
         cx={CENTER}
         cy={CENTER}
@@ -125,7 +129,7 @@ export function DonutChart({
         strokeWidth={1}
         strokeDasharray="2 5"
       />
-      {segments.map((segment) => {
+      {t(segments.map((segment) => {
         const d = annularPath(segment.start, segment.end)
         if (!d) return null
         const key = segment.item.key
@@ -148,7 +152,7 @@ export function DonutChart({
               role="button"
               tabIndex={0}
               aria-pressed={isSelected}
-              aria-label={`${segment.item.label}：${formatCount(segment.value)}（${percent}）`}
+              aria-label={t(`${segment.item.label}：${formatCount(segment.value)}（${percent}）`)}
               className="cursor-pointer outline-none transition-opacity duration-150"
               onClick={() => onSelect?.(isSelected ? null : key)}
               onKeyDown={(event: React.KeyboardEvent<SVGPathElement>) => {
@@ -170,14 +174,14 @@ export function DonutChart({
             />
           </g>
         )
-      })}
+      }))}
       <text
         x={CENTER}
         y={CENTER - 16}
         textAnchor="middle"
         className="fill-ink-400 text-[11px]"
       >
-        {truncate(active ? active.item.label : centerLabel || '', 12)}
+        {t(truncate(active ? active.item.label : centerLabel || '', 12))}
       </text>
       <text
         x={CENTER}
@@ -186,10 +190,10 @@ export function DonutChart({
         className="fill-ink text-[28px] font-semibold"
         style={{ fontVariantNumeric: 'tabular-nums' }}
       >
-        {active ? formatCount(active.value) : centerValue || formatCount(total)}
+        {t(active ? formatCount(active.value) : centerValue || formatCount(total))}
       </text>
       <text x={CENTER} y={CENTER + 32} textAnchor="middle" className="fill-ink-300 text-[11px]">
-        {active ? formatPercent(active.fraction * 100) : centerHint || ''}
+        {t(active ? formatPercent(active.fraction * 100) : centerHint || '')}
       </text>
     </svg>
   )

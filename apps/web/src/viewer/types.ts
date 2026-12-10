@@ -20,6 +20,8 @@ export interface SlideOption {
   id: string
   title: string
   subtitle?: string | null
+  organ_code?: string | null
+  kinds?: string[]
 }
 
 /** 金字塔信息：与后端 tiles.slide_levels() 一致。 */
@@ -254,6 +256,7 @@ export interface ViewerSource {
   getResults(): Promise<JobResult[]>
   getVector(jobId: string): Promise<VectorPayload | null>
   interpret(body: InterpretRequest): Promise<Interpretation>
+  statistics(body: InterpretRequest): Promise<{ scope: unknown; items: ResultSummary[] }>
 
   tileUrl(z: number, x: number, y: number): string
   thumbnailUrl(): string

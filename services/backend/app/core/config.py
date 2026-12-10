@@ -53,6 +53,13 @@ class Settings(BaseSettings):
     phikon_repo: str = "owkin/phikon-v2"
     enable_heavy_models: bool = True
 
+    # Optional OpenAI-compatible service. Empty URL keeps reports explicitly rule-based.
+    report_llm_base_url: str = ""
+    report_llm_api_key: str = ""
+    report_llm_model: str = ""
+    report_retention_hours: int = 24
+    report_max_per_hour: int = 10
+
     # 演示与样例数据
     seed_on_startup: bool = True
     precompute_demo_results: bool = True

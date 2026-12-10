@@ -6,6 +6,9 @@ import { DataTable } from '../../components/console/DataTable'
 import { JobResultModal } from '../../components/console/JobResultModal'
 import type { JobBrief, JobKindItem, JobListResponse, ProjectItem } from '../../components/console/types'
 import { downloadWithAuth, errorMessage, formatDateTime, jobElapsed, shortId } from '../../components/console/utils'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 const PAGE_SIZE = 25
 const POLL_MS = 5000
@@ -27,6 +30,7 @@ const ROLE_LABELS: Record<string, string> = {
 }
 
 function StateBadge({ state }: { state: string }) {
+  useI18n()
   const meta: Record<
     string,
     { label: string; tone: 'neutral' | 'pine' | 'coral' | 'warn'; className?: string }
@@ -41,13 +45,14 @@ function StateBadge({ state }: { state: string }) {
   const item = meta[state] ?? { label: state, tone: 'neutral' as const }
   return (
     <Badge tone={item.tone} className={item.className}>
-      {state === 'running' ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-pine-600" /> : null}
-      {item.label}
+      {t(state === 'running' ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-pine-600" /> : null)}
+      {t(item.label)}
     </Badge>
   )
 }
 
 function ProgressBar({ job }: { job: JobBrief }) {
+  useI18n()
   const total = job.total_units ?? 0
   const done = job.done_units ?? 0
   if (!total) return <span className="text-xs text-ink-300">—</span>
@@ -62,13 +67,14 @@ function ProgressBar({ job }: { job: JobBrief }) {
         />
       </div>
       <p className="mt-1 text-[11px] tabular-nums text-ink-400">
-        {done}/{total} · {percent}%
+        {t(done)}/{t(total)} · {t(percent)}%
       </p>
     </div>
   )
 }
 
 export default function JobsPage() {
+  useI18n()
   const [projects, setProjects] = useState<ProjectItem[]>([])
   const [projectId, setProjectId] = useState('')
   const [kinds, setKinds] = useState<JobKindItem[]>([])
@@ -201,12 +207,12 @@ export default function JobsPage() {
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">任务中心</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink">分析任务</h1>
-          <p className="mt-1 text-sm text-ink-400">查看项目内分析任务的进度、结果与导出包。</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">{t("任务中心")}</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink">{t("分析任务")}</h1>
+          <p className="mt-1 text-sm text-ink-400">{t("查看项目内分析任务的进度、结果与导出包。")}</p>
         </div>
         <div className="flex items-center gap-2">
-          {hasActive ? <span className="text-xs text-ink-400">每 5 秒自动刷新</span> : null}
+          {t(hasActive ? <span className="text-xs text-ink-400">{t("每 5 秒自动刷新")}</span> : null)}
           <Button
             variant="secondary"
             size="sm"
@@ -214,14 +220,13 @@ export default function JobsPage() {
             icon={<RefreshCw className="h-4 w-4" />}
             onClick={() => void fetchJobs(true)}
           >
-            刷新
-          </Button>
+            {t("刷新")}</Button>
         </div>
       </header>
 
       <Card className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label="项目">
+          <Field label={t("项目")}>
             <Select
               value={projectId}
               onChange={(event) => {
@@ -231,14 +236,14 @@ export default function JobsPage() {
                 setOffset(0)
               }}
             >
-              {projects.map((project) => (
+              {t(projects.map((project) => (
                 <option key={project.id} value={project.id}>
-                  {project.name}（{ROLE_LABELS[project.role] ?? project.role}）
+                  {t(project.name)}（{t(ROLE_LABELS[project.role] ?? project.role)}）
                 </option>
-              ))}
+              )))}
             </Select>
           </Field>
-          <Field label="任务类型">
+          <Field label={t("任务类型")}>
             <Select
               value={kind}
               onChange={(event) => {
@@ -246,15 +251,15 @@ export default function JobsPage() {
                 setOffset(0)
               }}
             >
-              <option value="">全部类型</option>
-              {kinds.map((item) => (
+              <option value="">{t("全部类型")}</option>
+              {t(kinds.map((item) => (
                 <option key={item.kind} value={item.kind}>
-                  {item.label}
+                  {t(item.label)}
                 </option>
-              ))}
+              )))}
             </Select>
           </Field>
-          <Field label="状态">
+          <Field label={t("状态")}>
             <Select
               value={state}
               onChange={(event) => {
@@ -262,27 +267,26 @@ export default function JobsPage() {
                 setOffset(0)
               }}
             >
-              <option value="">全部状态</option>
-              {STATE_OPTIONS.map((option) => (
+              <option value="">{t("全部状态")}</option>
+              {t(STATE_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
-                  {option.label}
+                  {t(option.label)}
                 </option>
-              ))}
+              )))}
             </Select>
           </Field>
           <div className="flex items-end gap-2">
             <Button variant="ghost" size="md" onClick={resetFilters} disabled={!kind && !state}>
-              重置筛选
-            </Button>
+              {t("重置筛选")}</Button>
           </div>
         </div>
 
-        {error ? <ErrorNotice error={error} onRetry={() => void fetchJobs()} /> : null}
+        {t(error ? <ErrorNotice error={error} onRetry={() => void fetchJobs()} /> : null)}
 
-        {!projects.length && !loading && !error ? (
-          <EmptyState title="暂无项目" description="当前账号没有可访问的项目，无法查看任务。" />
+        {t(!projects.length && !loading && !error ? (
+          <EmptyState title={t("暂无项目")} description={t("当前账号没有可访问的项目，无法查看任务。")} />
         ) : loading && !jobs.length ? (
-          <Spinner label="正在加载任务列表" />
+          <Spinner label={t("正在加载任务列表")} />
         ) : (
           <>
             <DataTable
@@ -292,9 +296,9 @@ export default function JobsPage() {
                   label: '类型',
                   render: (row) => (
                     <div>
-                      <p className="font-medium text-ink">{row.kind_label ?? row.kind}</p>
+                      <p className="font-medium text-ink">{t(row.kind_label ?? row.kind)}</p>
                       <p className="font-mono text-[11px] text-ink-300">
-                        {shortId(row.id)} · {row.kind}
+                        {t(shortId(row.id))} · {t(row.kind)}
                       </p>
                     </div>
                   ),
@@ -306,9 +310,9 @@ export default function JobsPage() {
                   render: (row) => (
                     <div className="space-y-1">
                       <StateBadge state={row.state} />
-                      {row.error_message ? (
-                        <p className="max-w-[220px] text-xs leading-relaxed text-coral-600">{row.error_message}</p>
-                      ) : null}
+                      {t(row.error_message ? (
+                        <p className="max-w-[220px] text-xs leading-relaxed text-coral-600">{t(row.error_message)}</p>
+                      ) : null)}
                     </div>
                   ),
                 },
@@ -324,7 +328,7 @@ export default function JobsPage() {
                   className: 'w-24',
                   render: (row) => (
                     <span className="font-mono text-xs uppercase text-ink-500">
-                      {row.actual_device?.type ?? `请求 ${row.requested_device}`}
+                      {t(row.actual_device?.type ?? `请求 ${row.requested_device}`)}
                     </span>
                   ),
                 },
@@ -332,29 +336,29 @@ export default function JobsPage() {
                   key: 'algorithm',
                   label: '算法版本',
                   className: 'w-28',
-                  render: (row) => <span className="font-mono text-xs text-ink-400">{row.algorithm_version}</span>,
+                  render: (row) => <span className="font-mono text-xs text-ink-400">{t(row.algorithm_version)}</span>,
                 },
                 {
                   key: 'created_at',
                   label: '创建时间',
                   className: 'w-40',
                   render: (row) => (
-                    <span className="font-mono text-xs text-ink-400">{formatDateTime(row.created_at)}</span>
+                    <span className="font-mono text-xs text-ink-400">{t(formatDateTime(row.created_at))}</span>
                   ),
                 },
                 {
                   key: 'elapsed',
                   label: '耗时',
                   className: 'w-32',
-                  render: (row) => <span className="tabular-nums text-xs text-ink-500">{jobElapsed(row)}</span>,
+                  render: (row) => <span className="tabular-nums text-xs text-ink-500">{t(jobElapsed(row))}</span>,
                 },
               ]}
               rows={jobs}
               getRowKey={(row) => row.id}
               empty={
                 <EmptyState
-                  title="暂无任务"
-                  description={kind || state ? '当前筛选条件下没有任务。' : '该项目还没有提交过分析任务。'}
+                  title={t("暂无任务")}
+                  description={t(kind || state ? '当前筛选条件下没有任务。' : '该项目还没有提交过分析任务。')}
                 />
               }
               actions={(row) => {
@@ -367,7 +371,7 @@ export default function JobsPage() {
                 }
                 return (
                   <div className="flex flex-wrap items-center justify-end gap-1">
-                    {canCancel ? (
+                    {t(canCancel ? (
                       <Button
                         variant="ghost"
                         size="sm"
@@ -375,10 +379,9 @@ export default function JobsPage() {
                         icon={<XCircle className="h-3.5 w-3.5" />}
                         onClick={() => void runAction(row, 'cancel')}
                       >
-                        取消
-                      </Button>
-                    ) : null}
-                    {canRetry ? (
+                        {t("取消")}</Button>
+                    ) : null)}
+                    {t(canRetry ? (
                       <Button
                         variant="ghost"
                         size="sm"
@@ -386,10 +389,9 @@ export default function JobsPage() {
                         icon={<RotateCcw className="h-3.5 w-3.5" />}
                         onClick={() => void runAction(row, 'retry')}
                       >
-                        重试
-                      </Button>
-                    ) : null}
-                    {succeeded ? (
+                        {t("重试")}</Button>
+                    ) : null)}
+                    {t(succeeded ? (
                       <>
                         <Button
                           variant="ghost"
@@ -397,8 +399,7 @@ export default function JobsPage() {
                           icon={<Eye className="h-3.5 w-3.5" />}
                           onClick={() => setResultJob(row)}
                         >
-                          查看结果
-                        </Button>
+                          {t("查看结果")}</Button>
                         <Button
                           variant="ghost"
                           size="sm"
@@ -406,10 +407,9 @@ export default function JobsPage() {
                           icon={<Download className="h-3.5 w-3.5" />}
                           onClick={() => void handleExport(row)}
                         >
-                          导出
-                        </Button>
+                          {t("导出")}</Button>
                       </>
-                    ) : null}
+                    ) : null)}
                   </div>
                 )
               }}
@@ -417,7 +417,7 @@ export default function JobsPage() {
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-sand-200 pt-3">
               <p className="text-xs tabular-nums text-ink-400">
-                共 {total} 个任务 · 当前 {rangeStart}-{rangeEnd}
+                {t("共")}{t(total)} {t("个任务 · 当前")}{t(rangeStart)}-{t(rangeEnd)}
               </p>
               <div className="flex items-center gap-2">
                 <Button
@@ -427,8 +427,7 @@ export default function JobsPage() {
                   icon={<ChevronLeft className="h-4 w-4" />}
                   onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
                 >
-                  上一页
-                </Button>
+                  {t("上一页")}</Button>
                 <Button
                   variant="secondary"
                   size="sm"
@@ -436,12 +435,11 @@ export default function JobsPage() {
                   icon={<ChevronRight className="h-4 w-4" />}
                   onClick={() => setOffset(offset + PAGE_SIZE)}
                 >
-                  下一页
-                </Button>
+                  {t("下一页")}</Button>
               </div>
             </div>
           </>
-        )}
+        ))}
       </Card>
 
       <JobResultModal projectId={projectId} job={resultJob} onClose={() => setResultJob(null)} />

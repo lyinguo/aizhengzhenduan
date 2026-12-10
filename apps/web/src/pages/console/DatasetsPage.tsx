@@ -24,6 +24,9 @@ import {
   type DatasetSummary,
   type ProjectItem,
 } from '../../components/console/data-types'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 const TASK_OPTIONS = ['classification', 'segmentation', 'embedding']
 
@@ -42,6 +45,7 @@ const EMPTY_FORM: DatasetForm = {
 }
 
 export default function DatasetsPage() {
+  useI18n()
   const [projects, setProjects] = useState<ProjectItem[]>([])
   const [projectFilter, setProjectFilter] = useState('')
   const [taskFilter, setTaskFilter] = useState('')
@@ -176,8 +180,8 @@ export default function DatasetsPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <SectionTitle
           eyebrow="Datasets"
-          title="数据集"
-          description="管理图块数据集：上传样本、生成样例、重新划分与导出清单。"
+          title={t("数据集")}
+          description={t("管理图块数据集：上传样本、生成样例、重新划分与导出清单。")}
         />
         <div className="flex flex-wrap gap-2">
           <Button
@@ -185,41 +189,39 @@ export default function DatasetsPage() {
             icon={<RefreshCw className="h-4 w-4" />}
             onClick={() => void loadDatasets()}
           >
-            刷新
-          </Button>
+            {t("刷新")}</Button>
           <Button icon={<Plus className="h-4 w-4" />} onClick={() => setCreateOpen(true)}>
-            新建数据集
-          </Button>
+            {t("新建数据集")}</Button>
         </div>
       </div>
 
       <Card className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.6fr]">
-          <Field label="项目">
+          <Field label={t("项目")}>
             <Select value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}>
-              <option value="">全部项目</option>
-              {projects.map((project) => (
+              <option value="">{t("全部项目")}</option>
+              {t(projects.map((project) => (
                 <option key={project.id} value={project.id}>
-                  {project.name}
+                  {t(project.name)}
                 </option>
-              ))}
+              )))}
             </Select>
           </Field>
-          <Field label="任务类型">
+          <Field label={t("任务类型")}>
             <Select value={taskFilter} onChange={(event) => setTaskFilter(event.target.value)}>
-              <option value="">全部类型</option>
-              {TASK_OPTIONS.map((task) => (
+              <option value="">{t("全部类型")}</option>
+              {t(TASK_OPTIONS.map((task) => (
                 <option key={task} value={task}>
-                  {TASK_TYPE_LABEL[task] ?? task}
+                  {t(TASK_TYPE_LABEL[task] ?? task)}
                 </option>
-              ))}
+              )))}
             </Select>
           </Field>
-          <Field label="搜索">
+          <Field label={t("搜索")}>
             <div className="flex gap-2">
               <Input
                 value={keyword}
-                placeholder="按数据集名称搜索"
+                placeholder={t("按数据集名称搜索")}
                 onChange={(event) => setKeyword(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') setAppliedKeyword(keyword.trim())
@@ -230,24 +232,22 @@ export default function DatasetsPage() {
                 icon={<Search className="h-4 w-4" />}
                 onClick={() => setAppliedKeyword(keyword.trim())}
               >
-                搜索
-              </Button>
+                {t("搜索")}</Button>
             </div>
           </Field>
         </div>
 
-        {loading ? (
-          <Spinner label="正在加载数据集…" />
+        {t(loading ? (
+          <Spinner label={t("正在加载数据集…")} />
         ) : error ? (
           <ErrorNotice error={error} onRetry={() => void loadDatasets()} />
         ) : datasets.length === 0 ? (
           <EmptyState
-            title="还没有数据集"
-            description="新建一个数据集，然后上传样本或生成样例数据。"
+            title={t("还没有数据集")}
+            description={t("新建一个数据集，然后上传样本或生成样例数据。")}
             action={
               <Button size="sm" onClick={() => setCreateOpen(true)}>
-                新建数据集
-              </Button>
+                {t("新建数据集")}</Button>
             }
           />
         ) : (
@@ -262,7 +262,7 @@ export default function DatasetsPage() {
             }}
             onDelete={(dataset) => setDeleteTarget(dataset)}
           />
-        )}
+        ))}
       </Card>
 
       <DatasetDetail
@@ -274,62 +274,60 @@ export default function DatasetsPage() {
 
       <Modal
         open={createOpen}
-        title="新建数据集"
+        title={t("新建数据集")}
         onClose={() => setCreateOpen(false)}
         footer={
           <>
             <Button variant="secondary" onClick={() => setCreateOpen(false)}>
-              取消
-            </Button>
+              {t("取消")}</Button>
             <Button loading={saving} onClick={submitCreate}>
-              创建
-            </Button>
+              {t("创建")}</Button>
           </>
         }
       >
         <div className="space-y-4">
-          <Field label="名称" required>
+          <Field label={t("名称")} required>
             <Input
               value={createForm.name}
-              placeholder="例如 肺腺癌图块分类"
+              placeholder={t("例如 肺腺癌图块分类")}
               onChange={(event) =>
                 setCreateForm((prev) => ({ ...prev, name: event.target.value }))
               }
             />
           </Field>
-          <Field label="任务类型">
+          <Field label={t("任务类型")}>
             <Select
               value={createForm.task_type}
               onChange={(event) =>
                 setCreateForm((prev) => ({ ...prev, task_type: event.target.value }))
               }
             >
-              {TASK_OPTIONS.map((task) => (
+              {t(TASK_OPTIONS.map((task) => (
                 <option key={task} value={task}>
-                  {TASK_TYPE_LABEL[task] ?? task}
+                  {t(TASK_TYPE_LABEL[task] ?? task)}
                 </option>
-              ))}
+              )))}
             </Select>
           </Field>
-          <Field label="归属项目" hint="留空表示不归属任何项目，所有登录用户可见">
+          <Field label={t("归属项目")} hint="留空表示不归属任何项目，所有登录用户可见">
             <Select
               value={createForm.project_id}
               onChange={(event) =>
                 setCreateForm((prev) => ({ ...prev, project_id: event.target.value }))
               }
             >
-              <option value="">不归属项目</option>
-              {writableProjects.map((project) => (
+              <option value="">{t("不归属项目")}</option>
+              {t(writableProjects.map((project) => (
                 <option key={project.id} value={project.id}>
-                  {project.name}
+                  {t(project.name)}
                 </option>
-              ))}
+              )))}
             </Select>
           </Field>
-          <Field label="描述">
+          <Field label={t("描述")}>
             <Textarea
               value={createForm.description}
-              placeholder="可选：数据来源、标注方式等"
+              placeholder={t("可选：数据来源、标注方式等")}
               onChange={(event) =>
                 setCreateForm((prev) => ({ ...prev, description: event.target.value }))
               }
@@ -340,21 +338,19 @@ export default function DatasetsPage() {
 
       <Modal
         open={Boolean(editTarget)}
-        title="编辑数据集"
+        title={t("编辑数据集")}
         onClose={() => setEditTarget(null)}
         footer={
           <>
             <Button variant="secondary" onClick={() => setEditTarget(null)}>
-              取消
-            </Button>
+              {t("取消")}</Button>
             <Button loading={saving} onClick={submitEdit}>
-              保存
-            </Button>
+              {t("保存")}</Button>
           </>
         }
       >
         <div className="space-y-4">
-          <Field label="名称" required>
+          <Field label={t("名称")} required>
             <Input
               value={editForm.name}
               onChange={(event) =>
@@ -362,7 +358,7 @@ export default function DatasetsPage() {
               }
             />
           </Field>
-          <Field label="描述">
+          <Field label={t("描述")}>
             <Textarea
               value={editForm.description}
               onChange={(event) =>
@@ -375,24 +371,21 @@ export default function DatasetsPage() {
 
       <Modal
         open={Boolean(deleteTarget)}
-        title="确认删除数据集"
+        title={t("确认删除数据集")}
         onClose={() => setDeleteTarget(null)}
         footer={
           <>
             <Button variant="secondary" onClick={() => setDeleteTarget(null)}>
-              取消
-            </Button>
+              {t("取消")}</Button>
             <Button variant="danger" loading={saving} onClick={confirmDelete}>
-              确认删除
-            </Button>
+              {t("确认删除")}</Button>
           </>
         }
       >
         <p className="text-sm leading-relaxed text-ink-500">
-          将删除数据集「{deleteTarget?.name}」及其全部{' '}
-          <span className="font-mono tabular-nums">{deleteTarget?.item_count ?? 0}</span>{' '}
-          个样本，磁盘上的样本文件也会一并清理，且无法恢复。
-        </p>
+          {t("将删除数据集「")}{t(deleteTarget?.name)}{t("」及其全部")}{t(' ')}
+          <span className="font-mono tabular-nums">{t(deleteTarget?.item_count ?? 0)}</span>{t(' ')}
+          {t("个样本，磁盘上的样本文件也会一并清理，且无法恢复。")}</p>
       </Modal>
     </div>
   )

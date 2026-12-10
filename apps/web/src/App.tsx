@@ -12,10 +12,15 @@ import DatasetsPage from './pages/console/DatasetsPage'
 import ModelsPage from './pages/console/ModelsPage'
 import JobsPage from './pages/console/JobsPage'
 import UsersPage from './pages/console/UsersPage'
+import { I18nProvider } from './lib/i18n'
+// localized-interface-v1
+import { t, useI18n } from "./lib/i18n"
+
 
 export default function App() {
+  useI18n()
   return (
-    <>
+    <I18nProvider>
       <Routes>
         <Route element={<PortalLayout />}>
           <Route path="/" element={<HomePage />} />
@@ -35,6 +40,6 @@ export default function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <ToastHost />
-    </>
+    </I18nProvider>
   )
 }

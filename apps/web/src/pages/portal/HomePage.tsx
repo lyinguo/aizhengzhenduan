@@ -14,6 +14,9 @@ import {
   PortalStat,
   findSection,
 } from '../../components/portal/types'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 /** 部署要点为静态说明（接口未提供该粒度内容）。 */
 const DEPLOY_POINTS = [
@@ -32,6 +35,7 @@ const DEPLOY_POINTS = [
 ]
 
 function StatsBand({ section, stats }: { section?: PortalSection; stats: PortalStat[] }) {
+  useI18n()
   if (!stats.length) return null
   const columns =
     stats.length >= 5
@@ -45,37 +49,37 @@ function StatsBand({ section, stats }: { section?: PortalSection; stats: PortalS
   return (
     <section className="border-b border-sand-300/70 bg-sand-50/70">
       <div className="lamina-container py-14">
-        {section?.title ? (
+        {t(section?.title ? (
           <h2 className="text-sm font-semibold uppercase tracking-[0.18em] text-ink-400">
-            {section.title}
+            {t(section.title)}
           </h2>
-        ) : null}
-        {section?.subtitle ? (
-          <p className="mt-2 max-w-2xl text-sm text-ink-500">{section.subtitle}</p>
-        ) : null}
+        ) : null)}
+        {t(section?.subtitle ? (
+          <p className="mt-2 max-w-2xl text-sm text-ink-500">{t(section.subtitle)}</p>
+        ) : null)}
 
         <dl
           className={`mt-8 grid gap-px overflow-hidden rounded-2xl border border-sand-300/70 bg-sand-300/70 ${columns}`}
         >
-          {stats.map((stat, i) => (
+          {t(stats.map((stat, i) => (
             <div key={`${stat.label}-${i}`} className="bg-sand-50 p-6">
               <dt className="flex items-baseline justify-between gap-2">
                 <span className="text-xs font-medium uppercase tracking-wide text-ink-400">
-                  {stat.label}
+                  {t(stat.label)}
                 </span>
                 <span className="font-mono text-[11px] tabular-nums text-ink-300">
-                  {String(i + 1).padStart(2, '0')}
+                  {t(String(i + 1).padStart(2, '0'))}
                 </span>
               </dt>
               <dd className="mt-3">
                 <p className="flex items-baseline gap-1">
-                  <span className="text-4xl font-semibold tabular-nums text-ink">{stat.value}</span>
-                  {stat.unit ? <span className="text-sm text-ink-400">{stat.unit}</span> : null}
+                  <span className="text-4xl font-semibold tabular-nums text-ink">{t(stat.value)}</span>
+                  {t(stat.unit ? <span className="text-sm text-ink-400">{t(stat.unit)}</span> : null)}
                 </p>
-                {stat.note ? <p className="mt-2 text-xs text-ink-400">{stat.note}</p> : null}
+                {t(stat.note ? <p className="mt-2 text-xs text-ink-400">{t(stat.note)}</p> : null)}
               </dd>
             </div>
-          ))}
+          )))}
         </dl>
       </div>
     </section>
@@ -83,6 +87,7 @@ function StatsBand({ section, stats }: { section?: PortalSection; stats: PortalS
 }
 
 function DeploySection({ section }: { section?: PortalSection }) {
+  useI18n()
   return (
     <section className="border-b border-sand-300/70">
       <div className="lamina-container py-16 lg:py-24">
@@ -90,34 +95,34 @@ function DeploySection({ section }: { section?: PortalSection }) {
           <div className="lg:col-span-5">
             <p className="font-mono text-xs tracking-[0.2em] text-ink-300">05</p>
             <h2 className="mt-3 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-              {section?.title || '私有化部署'}
+              {t(section?.title || '私有化部署')}
             </h2>
-            {section?.subtitle ? (
+            {t(section?.subtitle ? (
               <p className="mt-3 text-sm leading-relaxed text-ink-500 sm:text-base">
-                {section.subtitle}
+                {t(section.subtitle)}
               </p>
-            ) : null}
-            {section?.body ? (
+            ) : null)}
+            {t(section?.body ? (
               <p className="mt-4 border-l-2 border-coral-500 pl-4 text-sm leading-relaxed text-ink-500">
-                {section.body}
+                {t(section.body)}
               </p>
-            ) : null}
+            ) : null)}
           </div>
 
           <ol className="grid gap-px overflow-hidden rounded-2xl border border-sand-300/70 bg-sand-300/70 lg:col-span-7">
-            {DEPLOY_POINTS.map((point, i) => (
+            {t(DEPLOY_POINTS.map((point, i) => (
               <li key={point.title} className="flex gap-4 bg-sand-50 p-5">
                 <span className="font-mono text-xs tabular-nums text-ink-300">
-                  {String(i + 1).padStart(2, '0')}
+                  {t(String(i + 1).padStart(2, '0'))}
                 </span>
                 <span>
-                  <span className="block text-sm font-semibold text-ink">{point.title}</span>
+                  <span className="block text-sm font-semibold text-ink">{t(point.title)}</span>
                   <span className="mt-1 block text-sm leading-relaxed text-ink-500">
-                    {point.body}
+                    {t(point.body)}
                   </span>
                 </span>
               </li>
-            ))}
+            )))}
           </ol>
         </div>
       </div>
@@ -126,6 +131,7 @@ function DeploySection({ section }: { section?: PortalSection }) {
 }
 
 function ClosingCta({ section }: { section?: PortalSection }) {
+  useI18n()
   if (!section?.cta_label && !section?.title) return null
   return (
     <section className="bg-ink text-sand-50">
@@ -134,19 +140,19 @@ function ClosingCta({ section }: { section?: PortalSection }) {
           <div className="max-w-2xl">
             <p className="font-mono text-xs tracking-[0.2em] text-sand-400">06</p>
             <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">
-              {section?.title || ''}
+              {t(section?.title || '')}
             </h2>
-            {section?.subtitle ? (
+            {t(section?.subtitle ? (
               <p className="mt-3 text-sm leading-relaxed text-sand-200 sm:text-base">
-                {section.subtitle}
+                {t(section.subtitle)}
               </p>
-            ) : null}
+            ) : null)}
           </div>
           <PortalLink
             href={section?.cta_href || '#workspace'}
             className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-coral-500 px-6 text-base font-medium text-white transition-colors hover:bg-coral-600"
           >
-            {section?.cta_label || '开始体验'}
+            {t(section?.cta_label || '开始体验')}
             <ArrowRight className="h-4 w-4" />
           </PortalLink>
         </div>
@@ -156,6 +162,7 @@ function ClosingCta({ section }: { section?: PortalSection }) {
 }
 
 export default function HomePage() {
+  useI18n()
   const [data, setData] = useState<PortalPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
@@ -189,9 +196,9 @@ export default function HomePage() {
     <>
       <HeroSection hero={data?.settings?.hero} slide={slides[0] || null} />
 
-      {loading ? (
+      {t(loading ? (
         <div className="lamina-container py-16">
-          <Spinner label="正在加载门户内容" />
+          <Spinner label={t("正在加载门户内容")} />
         </div>
       ) : error ? (
         <div className="lamina-container py-16">
@@ -221,7 +228,7 @@ export default function HomePage() {
           <DeploySection section={findSection(data, 'deploy')} />
           <ClosingCta section={modelsSection} />
         </>
-      )}
+      ))}
     </>
   )
 }

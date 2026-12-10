@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { Menu, X } from 'lucide-react'
 import { api } from '../lib/api'
+import { LanguageToggle } from '../lib/i18n'
+// localized-interface-v1
+import { t, useI18n } from "../lib/i18n"
+
 
 interface BrandSetting {
   name_zh?: string
@@ -30,6 +34,7 @@ interface PortalSettings {
 
 /** 门户外壳：顶部导航 + 页脚。导航与页脚内容来自后台 CMS（/portal）。 */
 export default function PortalLayout() {
+  useI18n()
   const location = useLocation()
   const [settings, setSettings] = useState<PortalSettings>({})
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -66,22 +71,23 @@ export default function PortalLayout() {
               L
             </span>
             <span className="text-base font-semibold tracking-tight text-ink">
-              {brand.name_zh || '层析阅片台'}
+              {t(brand.name_zh || '层析阅片台')}
             </span>
             <span className="hidden text-xs uppercase tracking-[0.2em] text-ink-400 sm:inline">
-              {brand.name_en || 'Lamina Workbench'}
+              {t(brand.name_en || 'Lamina Workbench')}
             </span>
           </Link>
 
+          <LanguageToggle />
           <nav className="hidden items-center gap-6 md:flex">
-            {nav.map((item) =>
+            {t(nav.map((item) =>
               isHashLink(item.href) ? (
                 <a
                   key={item.href}
                   href={item.href}
                   className="text-sm text-ink-500 transition-colors hover:text-pine-700"
                 >
-                  {item.label}
+                  {t(item.label)}
                 </a>
               ) : (
                 <Link
@@ -89,45 +95,45 @@ export default function PortalLayout() {
                   to={item.href}
                   className="text-sm text-ink-500 transition-colors hover:text-pine-700"
                 >
-                  {item.label}
+                  {t(item.label)}
                 </Link>
               ),
-            )}
-            {brand.status_text ? (
+            ))}
+            {t(brand.status_text ? (
               <span className="hidden items-center gap-1.5 rounded-full bg-pine-100 px-3 py-1 text-xs text-pine-700 lg:inline-flex">
                 <span className="h-1.5 w-1.5 rounded-full bg-pine-600" />
-                {brand.status_text}
+                {t(brand.status_text)}
               </span>
-            ) : null}
+            ) : null)}
           </nav>
 
           <button
             type="button"
-            aria-label="展开导航"
+            aria-label={t("展开导航")}
             className="rounded-lg p-2 text-ink-500 hover:bg-sand-200 md:hidden"
             onClick={() => setMobileOpen((v) => !v)}
           >
-            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            {t(mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />)}
           </button>
         </div>
 
-        {mobileOpen ? (
+        {t(mobileOpen ? (
           <div className="border-t border-sand-300/60 bg-sand-50 px-4 py-3 md:hidden">
             <div className="flex flex-col gap-2">
-              {nav.map((item) =>
+              {t(nav.map((item) =>
                 isHashLink(item.href) ? (
                   <a key={item.href} href={item.href} className="rounded-lg px-2 py-2 text-sm text-ink-500">
-                    {item.label}
+                    {t(item.label)}
                   </a>
                 ) : (
                   <Link key={item.href} to={item.href} className="rounded-lg px-2 py-2 text-sm text-ink-500">
-                    {item.label}
+                    {t(item.label)}
                   </Link>
                 ),
-              )}
+              ))}
             </div>
           </div>
-        ) : null}
+        ) : null)}
       </header>
 
       <main className="flex-1">
@@ -136,11 +142,11 @@ export default function PortalLayout() {
 
       <footer className="border-t border-sand-300/60 bg-sand-50">
         <div className="lamina-container flex flex-col gap-3 py-8 text-xs text-ink-400">
-          <p className="text-sm font-medium text-ink-500">{footer.text || '层析阅片台'}</p>
-          {footer.data_note ? <p className="max-w-3xl leading-relaxed">{footer.data_note}</p> : null}
+          <p className="text-sm font-medium text-ink-500">{t(footer.text || '层析阅片台')}</p>
+          {t(footer.data_note ? <p className="max-w-3xl leading-relaxed">{t(footer.data_note)}</p> : null)}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>{footer.copyright}</span>
-            <span className="text-coral-600">{footer.disclaimer || '仅供科研使用'}</span>
+            <span>{t(footer.copyright)}</span>
+            <span className="text-coral-600">{t(footer.disclaimer || '仅供科研使用')}</span>
           </div>
         </div>
       </footer>

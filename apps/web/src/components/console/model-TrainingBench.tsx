@@ -36,6 +36,9 @@ import {
   type TrainingRunItem,
 } from './model-types'
 import type { DatasetSummary, Paged } from './data-types'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 const LIMIT = 10
 
@@ -90,6 +93,7 @@ function Toggle({
   checked: boolean
   onChange: (value: boolean) => void
 }) {
+  useI18n()
   return (
     <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-sand-300/70 bg-white px-3 py-2">
       <input
@@ -99,39 +103,41 @@ function Toggle({
         className="mt-0.5 h-4 w-4 accent-pine-600"
       />
       <span>
-        <span className="block text-sm text-ink">{label}</span>
-        {hint ? <span className="block text-xs text-ink-400">{hint}</span> : null}
+        <span className="block text-sm text-ink">{t(label)}</span>
+        {t(hint ? <span className="block text-xs text-ink-400">{t(hint)}</span> : null)}
       </span>
     </label>
   )
 }
 
 function MetricBox({ label, value }: { label: string; value: string }) {
+  useI18n()
   return (
     <div className="rounded-xl border border-sand-300/70 bg-white/80 px-3 py-2">
-      <p className="text-[11px] uppercase tracking-wide text-ink-400">{label}</p>
-      <p className="mt-1 font-mono text-sm tabular-nums text-ink">{value}</p>
+      <p className="text-[11px] uppercase tracking-wide text-ink-400">{t(label)}</p>
+      <p className="mt-1 font-mono text-sm tabular-nums text-ink">{t(value)}</p>
     </div>
   )
 }
 
 function ScopeMetrics({ title, metrics }: { title: string; metrics?: EvalMetrics }) {
+  useI18n()
   if (!metrics || metrics.accuracy === undefined) return null
   return (
     <div className="space-y-2">
       <p className="text-xs font-medium text-ink-500">
-        {title}
-        {metrics.samples !== undefined ? (
+        {t(title)}
+        {t(metrics.samples !== undefined ? (
           <span className="ml-2 font-mono text-[11px] text-ink-400">
-            样本 {metrics.samples}
+            {t("样本")}{t(metrics.samples)}
           </span>
-        ) : null}
+        ) : null)}
       </p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-        <MetricBox label="准确率" value={formatMetric(metrics.accuracy)} />
-        <MetricBox label="宏精确率" value={formatMetric(metrics.macro_precision)} />
-        <MetricBox label="宏召回率" value={formatMetric(metrics.macro_recall)} />
-        <MetricBox label="宏 F1" value={formatMetric(metrics.macro_f1)} />
+        <MetricBox label={t("准确率")} value={formatMetric(metrics.accuracy)} />
+        <MetricBox label={t("宏精确率")} value={formatMetric(metrics.macro_precision)} />
+        <MetricBox label={t("宏召回率")} value={formatMetric(metrics.macro_recall)} />
+        <MetricBox label={t("宏 F1")} value={formatMetric(metrics.macro_f1)} />
         <MetricBox label="AUC" value={formatMetric(metrics.auc)} />
       </div>
     </div>
@@ -139,6 +145,7 @@ function ScopeMetrics({ title, metrics }: { title: string; metrics?: EvalMetrics
 }
 
 export default function TrainingBench({ onDeployed }: { onDeployed?: () => void }) {
+  useI18n()
   const [datasets, setDatasets] = useState<DatasetSummary[]>([])
   const [models, setModels] = useState<ModelItem[]>([])
   const [runs, setRuns] = useState<Paged<TrainingRunItem> | null>(null)
@@ -376,13 +383,12 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-ink">训练台</h2>
+          <h2 className="text-lg font-semibold text-ink">{t("训练台")}</h2>
           <p className="mt-1 text-sm text-ink-500">
-            选择数据集与可训练模型，提交训练任务并实时查看曲线、指标与日志。
-          </p>
+            {t("选择数据集与可训练模型，提交训练任务并实时查看曲线、指标与日志。")}</p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
-          <Field label="状态">
+          <Field label={t("状态")}>
             <Select
               value={stateFilter}
               onChange={(event) => {
@@ -390,12 +396,12 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
                 setOffset(0)
               }}
             >
-              <option value="">全部状态</option>
-              {RUN_STATES.map((state) => (
+              <option value="">{t("全部状态")}</option>
+              {t(RUN_STATES.map((state) => (
                 <option key={state} value={state}>
-                  {RUN_STATE_LABEL[state] ?? state}
+                  {t(RUN_STATE_LABEL[state] ?? state)}
                 </option>
-              ))}
+              )))}
             </Select>
           </Field>
           <Button
@@ -403,32 +409,30 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
             icon={<RefreshCw className="h-4 w-4" />}
             onClick={() => void loadRuns()}
           >
-            刷新
-          </Button>
+            {t("刷新")}</Button>
           <Button icon={<Plus className="h-4 w-4" />} onClick={() => setCreateOpen(true)}>
-            新建训练
-          </Button>
+            {t("新建训练")}</Button>
         </div>
       </div>
 
       <div className="grid gap-5 xl:grid-cols-12">
         <Card className="space-y-3 xl:col-span-5">
           <div className="flex items-center justify-between">
-            <p className="text-sm font-medium text-ink">训练任务</p>
-            <span className="font-mono text-xs tabular-nums text-ink-400">共 {total} 条</span>
+            <p className="text-sm font-medium text-ink">{t("训练任务")}</p>
+            <span className="font-mono text-xs tabular-nums text-ink-400">{t("共")}{t(total)} {t("条")}</span>
           </div>
-          {listLoading ? (
-            <Spinner label="正在加载训练任务…" />
+          {t(listLoading ? (
+            <Spinner label={t("正在加载训练任务…")} />
           ) : listError ? (
             <ErrorNotice error={listError} onRetry={() => void loadRuns()} />
           ) : !runs || runs.items.length === 0 ? (
             <EmptyState
-              title="还没有训练任务"
-              description="点击「新建训练」提交第一个训练任务。"
+              title={t("还没有训练任务")}
+              description={t("点击「新建训练」提交第一个训练任务。")}
             />
           ) : (
             <div className="space-y-2">
-              {runs.items.map((run) => {
+              {t(runs.items.map((run) => {
                 const selected = run.id === selectedId
                 return (
                   <button
@@ -443,9 +447,9 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-ink">{run.name}</p>
+                        <p className="truncate text-sm font-medium text-ink">{t(run.name)}</p>
                         <p className="mt-0.5 truncate text-xs text-ink-400">
-                          {run.dataset_name ?? '—'} · {run.model_name ?? '—'}
+                          {t(run.dataset_name ?? '—')} · {t(run.model_name ?? '—')}
                         </p>
                       </div>
                       <StateBadge state={run.state} />
@@ -458,21 +462,20 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
                     </div>
                     <div className="mt-2 flex items-center justify-between font-mono text-[11px] tabular-nums text-ink-400">
                       <span>
-                        epoch {run.epoch}/{run.total_epochs} ·{' '}
-                        {Math.round((run.progress ?? 0) * 100)}%
+                        epoch {t(run.epoch)}/{t(run.total_epochs)} ·{t(' ')}
+                        {t(Math.round((run.progress ?? 0) * 100))}%
                       </span>
-                      <span>{formatDateTime(run.created_at)}</span>
+                      <span>{t(formatDateTime(run.created_at))}</span>
                     </div>
                   </button>
                 )
-              })}
+              }))}
             </div>
-          )}
+          ))}
 
           <div className="flex items-center justify-between border-t border-sand-200 pt-3 text-xs text-ink-400">
             <span className="tabular-nums">
-              第 {page}/{pageCount} 页
-            </span>
+              {t("第")}{t(page)}/{t(pageCount)} {t("页")}</span>
             <div className="flex gap-2">
               <Button
                 size="sm"
@@ -481,8 +484,7 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
                 icon={<ChevronLeft className="h-3.5 w-3.5" />}
                 onClick={() => setOffset(Math.max(0, offset - LIMIT))}
               >
-                上一页
-              </Button>
+                {t("上一页")}</Button>
               <Button
                 size="sm"
                 variant="secondary"
@@ -490,52 +492,50 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
                 icon={<ChevronRight className="h-3.5 w-3.5" />}
                 onClick={() => setOffset(offset + LIMIT)}
               >
-                下一页
-              </Button>
+                {t("下一页")}</Button>
             </div>
           </div>
         </Card>
 
         <Card className="space-y-5 xl:col-span-7">
-          {!selectedId ? (
+          {t(!selectedId ? (
             <EmptyState
-              title="未选择训练任务"
-              description="在左侧选择一条任务，查看进度、曲线、指标与日志。"
+              title={t("未选择训练任务")}
+              description={t("在左侧选择一条任务，查看进度、曲线、指标与日志。")}
             />
           ) : detailLoading && !detail ? (
-            <Spinner label="正在加载训练详情…" />
+            <Spinner label={t("正在加载训练详情…")} />
           ) : detailError ? (
             <ErrorNotice error={detailError} onRetry={() => void loadDetail(selectedId)} />
           ) : !detail ? (
-            <EmptyState title="未找到训练任务" />
+            <EmptyState title={t("未找到训练任务")} />
           ) : (
             <>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-base font-semibold text-ink">{detail.name}</h3>
+                    <h3 className="text-base font-semibold text-ink">{t(detail.name)}</h3>
                     <StateBadge state={detail.state} />
-                    {detail.cancel_requested && detail.state !== 'canceled' ? (
-                      <Badge tone="warn">取消中</Badge>
-                    ) : null}
+                    {t(detail.cancel_requested && detail.state !== 'canceled' ? (
+                      <Badge tone="warn">{t("取消中")}</Badge>
+                    ) : null)}
                   </div>
-                  <p className="mt-1 font-mono text-xs text-ink-400">{detail.id}</p>
+                  <p className="mt-1 font-mono text-xs text-ink-400">{t(detail.id)}</p>
                   <p className="mt-1 text-xs text-ink-500">
-                    数据集 {detail.dataset_name ?? '—'} · 模型 {detail.model_name ?? '—'}
+                    {t("数据集")}{t(detail.dataset_name ?? '—')} {t("· 模型")}{t(detail.model_name ?? '—')}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {detail.state === 'queued' || detail.state === 'running' ? (
+                  {t(detail.state === 'queued' || detail.state === 'running' ? (
                     <Button
                       size="sm"
                       variant="accent"
                       icon={<Square className="h-3.5 w-3.5" />}
                       onClick={() => setCancelTarget(detail)}
                     >
-                      取消
-                    </Button>
-                  ) : null}
-                  {detail.state === 'succeeded' && detail.model_version_id ? (
+                      {t("取消")}</Button>
+                  ) : null)}
+                  {t(detail.state === 'succeeded' && detail.model_version_id ? (
                     <Button
                       size="sm"
                       icon={<Rocket className="h-3.5 w-3.5" />}
@@ -545,10 +545,9 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
                         setDeployDevice('cpu')
                       }}
                     >
-                      部署为推理服务
-                    </Button>
-                  ) : null}
-                  {detail.state !== 'running' ? (
+                      {t("部署为推理服务")}</Button>
+                  ) : null)}
+                  {t(detail.state !== 'running' ? (
                     <Button
                       size="sm"
                       variant="ghost"
@@ -556,20 +555,19 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
                       icon={<Trash2 className="h-3.5 w-3.5" />}
                       onClick={() => setDeleteTarget(detail)}
                     >
-                      删除
-                    </Button>
-                  ) : null}
+                      {t("删除")}</Button>
+                  ) : null)}
                 </div>
               </div>
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs text-ink-500">
                   <span>
-                    进度 · epoch {detail.epoch}/{detail.total_epochs}
-                    {detail.phase ? ` · ${detail.phase}` : ''}
+                    {t("进度 · epoch")}{t(detail.epoch)}/{t(detail.total_epochs)}
+                    {t(detail.phase ? ` · ${detail.phase}` : '')}
                   </span>
                   <span className="font-mono tabular-nums">
-                    {Math.round((detail.progress ?? 0) * 100)}%
+                    {t(Math.round((detail.progress ?? 0) * 100))}%
                   </span>
                 </div>
                 <div className="h-2 w-full overflow-hidden rounded-full bg-sand-200">
@@ -579,29 +577,29 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
                   />
                 </div>
                 <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] tabular-nums text-ink-400">
-                  <span>创建 {formatDateTime(detail.created_at)}</span>
-                  <span>开始 {formatDateTime(detail.started_at)}</span>
-                  <span>结束 {formatDateTime(detail.finished_at)}</span>
+                  <span>{t("创建")}{t(formatDateTime(detail.created_at))}</span>
+                  <span>{t("开始")}{t(formatDateTime(detail.started_at))}</span>
+                  <span>{t("结束")}{t(formatDateTime(detail.finished_at))}</span>
                 </div>
               </div>
 
-              {detail.error_message ? (
+              {t(detail.error_message ? (
                 <div className="rounded-xl border border-coral-500/30 bg-coral-100/60 px-4 py-3 text-sm text-coral-600">
-                  失败原因：{detail.error_message}
+                  {t("失败原因：")}{t(detail.error_message)}
                 </div>
-              ) : null}
+              ) : null)}
 
               <div className="flex flex-wrap gap-2">
-                {Object.entries(detail.config ?? {}).map(([key, value]) => (
+                {t(Object.entries(detail.config ?? {}).map(([key, value]) => (
                   <Badge key={key} tone="neutral">
-                    {key}={String(value)}
+                    {t(key)}={t(String(value))}
                   </Badge>
-                ))}
+                )))}
               </div>
 
               <div className="grid gap-4 lg:grid-cols-2">
                 <div className="rounded-2xl border border-sand-300/70 bg-white/70 p-4">
-                  <p className="mb-2 text-sm font-medium text-ink">训练损失</p>
+                  <p className="mb-2 text-sm font-medium text-ink">{t("训练损失")}</p>
                   <LineChart
                     xLabels={xLabels}
                     yFormat={(value) => value.toFixed(3)}
@@ -616,7 +614,7 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
                   />
                 </div>
                 <div className="rounded-2xl border border-sand-300/70 bg-white/70 p-4">
-                  <p className="mb-2 text-sm font-medium text-ink">准确率与宏 F1</p>
+                  <p className="mb-2 text-sm font-medium text-ink">{t("准确率与宏 F1")}</p>
                   <LineChart
                     xLabels={xLabels}
                     yFormat={(value) => value.toFixed(2)}
@@ -644,132 +642,129 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
                 </div>
               </div>
 
-              {metrics.val || metrics.test ? (
+              {t(metrics.val || metrics.test ? (
                 <div className="space-y-4 rounded-2xl border border-sand-300/70 bg-white/70 p-4">
-                  <p className="text-sm font-medium text-ink">评估指标</p>
-                  <ScopeMetrics title="验证集" metrics={metrics.val} />
-                  <ScopeMetrics title="测试集" metrics={metrics.test} />
+                  <p className="text-sm font-medium text-ink">{t("评估指标")}</p>
+                  <ScopeMetrics title={t("验证集")} metrics={metrics.val} />
+                  <ScopeMetrics title={t("测试集")} metrics={metrics.test} />
                   <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] tabular-nums text-ink-400">
-                    {metrics.best_val_accuracy !== undefined ? (
-                      <span>最佳验证准确率 {formatMetric(metrics.best_val_accuracy)}</span>
-                    ) : null}
-                    {metrics.train_samples !== undefined ? (
-                      <span>训练样本 {metrics.train_samples}</span>
-                    ) : null}
-                    {metrics.elapsed_seconds !== undefined ? (
-                      <span>耗时 {metrics.elapsed_seconds}s</span>
-                    ) : null}
+                    {t(metrics.best_val_accuracy !== undefined ? (
+                      <span>{t("最佳验证准确率")}{t(formatMetric(metrics.best_val_accuracy))}</span>
+                    ) : null)}
+                    {t(metrics.train_samples !== undefined ? (
+                      <span>{t("训练样本")}{t(metrics.train_samples)}</span>
+                    ) : null)}
+                    {t(metrics.elapsed_seconds !== undefined ? (
+                      <span>{t("耗时")}{t(metrics.elapsed_seconds)}s</span>
+                    ) : null)}
                   </div>
                 </div>
-              ) : null}
+              ) : null)}
 
-              {evalScope?.per_class?.length ? (
+              {t(evalScope?.per_class?.length ? (
                 <div className="space-y-3 rounded-2xl border border-sand-300/70 bg-white/70 p-4">
-                  <p className="text-sm font-medium text-ink">逐类指标</p>
+                  <p className="text-sm font-medium text-ink">{t("逐类指标")}</p>
                   <PerClassTable rows={evalScope.per_class} />
                 </div>
-              ) : null}
+              ) : null)}
 
-              {evalScope?.confusion_matrix?.length ? (
+              {t(evalScope?.confusion_matrix?.length ? (
                 <div className="space-y-3 rounded-2xl border border-sand-300/70 bg-white/70 p-4">
-                  <p className="text-sm font-medium text-ink">混淆矩阵</p>
+                  <p className="text-sm font-medium text-ink">{t("混淆矩阵")}</p>
                   <ConfusionMatrix
                     matrix={evalScope.confusion_matrix}
                     labels={evalLabels}
                   />
                 </div>
-              ) : null}
+              ) : null)}
 
               <div className="space-y-2">
-                <p className="text-sm font-medium text-ink">训练日志</p>
+                <p className="text-sm font-medium text-ink">{t("训练日志")}</p>
                 <pre
                   ref={logRef}
                   className="lamina-scroll max-h-64 overflow-auto rounded-xl border border-sand-300/70 bg-ink p-4 font-mono text-xs leading-relaxed text-sand-100"
                 >
-                  {detail.logs?.length ? detail.logs.join('\n') : '暂无日志'}
+                  {t(detail.logs?.length ? detail.logs.join('\n') : '暂无日志')}
                 </pre>
               </div>
             </>
-          )}
+          ))}
         </Card>
       </div>
 
       <Modal
         open={createOpen}
         size="lg"
-        title="新建训练"
+        title={t("新建训练")}
         onClose={() => setCreateOpen(false)}
         footer={
           <>
             <Button variant="secondary" onClick={() => setCreateOpen(false)}>
-              取消
-            </Button>
+              {t("取消")}</Button>
             <Button
               loading={creating}
               icon={<FlaskConical className="h-4 w-4" />}
               onClick={submitCreate}
             >
-              提交训练
-            </Button>
+              {t("提交训练")}</Button>
           </>
         }
       >
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="数据集" required hint="需至少两个类别且包含样本">
+            <Field label={t("数据集")} required hint="需至少两个类别且包含样本">
               <Select
                 value={form.dataset_id}
                 onChange={(event) =>
                   setForm((prev) => ({ ...prev, dataset_id: event.target.value }))
                 }
               >
-                <option value="">请选择数据集</option>
-                {datasets.map((dataset) => (
+                <option value="">{t("请选择数据集")}</option>
+                {t(datasets.map((dataset) => (
                   <option key={dataset.id} value={dataset.id}>
-                    {dataset.name}（{dataset.item_count} 样本 · {dataset.labels?.length ?? 0} 类）
-                  </option>
-                ))}
+                    {t(dataset.name)}（{t(dataset.item_count)} {t("样本 ·")}{t(dataset.labels?.length ?? 0)} {t("类）")}</option>
+                )))}
               </Select>
             </Field>
-            <Field label="模型" required hint="仅列出可训练模型">
+            <Field label={t("模型")} required hint="仅列出可训练模型">
               <Select
                 value={form.model_id}
                 onChange={(event) =>
                   setForm((prev) => ({ ...prev, model_id: event.target.value }))
                 }
               >
-                <option value="">请选择模型</option>
-                {models.map((model) => (
+                <option value="">{t("请选择模型")}</option>
+                {t(models.map((model) => (
                   <option key={model.id} value={model.id}>
-                    {model.name}
+                    {t(model.name)}
                   </option>
-                ))}
+                )))}
               </Select>
             </Field>
           </div>
 
-          <Field label="任务名称" hint="留空将自动生成">
+          <Field label={t("任务名称")} hint="留空将自动生成">
             <Input
               value={form.name}
-              placeholder="例如 肺腺癌分类 v1"
+              placeholder={t("例如 肺腺癌分类 v1")}
               onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))}
             />
           </Field>
 
           <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="骨干网络">
+            <Field label={t("骨干网络")}>
               <Select
                 value={form.arch}
                 onChange={(event) => setForm((prev) => ({ ...prev, arch: event.target.value }))}
               >
-                {ARCH_OPTIONS.map((option) => (
+                {t(ARCH_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>
-                    {option.label}
+                    {t(option.label)}
                   </option>
-                ))}
+                )))}
               </Select>
             </Field>
-            <Field label="训练轮数" hint="1–200">
+            <Field label={t("训练轮数")} hint="1–200">
               <Input
                 type="number"
                 min={1}
@@ -780,7 +775,7 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
                 }
               />
             </Field>
-            <Field label="批大小" hint="1–128">
+            <Field label={t("批大小")} hint="1–128">
               <Input
                 type="number"
                 min={1}
@@ -794,7 +789,7 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
           </div>
 
           <div className="grid gap-3 sm:grid-cols-4">
-            <Field label="学习率">
+            <Field label={t("学习率")}>
               <Input
                 type="number"
                 step="0.0001"
@@ -809,7 +804,7 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
                 }
               />
             </Field>
-            <Field label="权重衰减">
+            <Field label={t("权重衰减")}>
               <Input
                 type="number"
                 step="0.0001"
@@ -823,7 +818,7 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
                 }
               />
             </Field>
-            <Field label="输入尺寸">
+            <Field label={t("输入尺寸")}>
               <Input
                 type="number"
                 min={32}
@@ -837,7 +832,7 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
                 }
               />
             </Field>
-            <Field label="设备">
+            <Field label={t("设备")}>
               <Select
                 value={form.device}
                 onChange={(event) =>
@@ -855,19 +850,19 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
 
           <div className="grid gap-3 sm:grid-cols-3">
             <Toggle
-              label="使用预训练权重"
+              label={t("使用预训练权重")}
               hint="ImageNet 初始化"
               checked={form.pretrained}
               onChange={(value) => setForm((prev) => ({ ...prev, pretrained: value }))}
             />
             <Toggle
-              label="冻结骨干网络"
+              label={t("冻结骨干网络")}
               hint="只训练分类头"
               checked={form.freeze_backbone}
               onChange={(value) => setForm((prev) => ({ ...prev, freeze_backbone: value }))}
             />
             <Toggle
-              label="数据增强"
+              label={t("数据增强")}
               hint="随机翻转"
               checked={form.augment}
               onChange={(value) => setForm((prev) => ({ ...prev, augment: value }))}
@@ -878,78 +873,68 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
 
       <Modal
         open={Boolean(cancelTarget)}
-        title="确认取消训练"
+        title={t("确认取消训练")}
         onClose={() => setCancelTarget(null)}
         footer={
           <>
             <Button variant="secondary" onClick={() => setCancelTarget(null)}>
-              返回
-            </Button>
+              {t("返回")}</Button>
             <Button variant="danger" loading={busy} onClick={confirmCancel}>
-              确认取消
-            </Button>
+              {t("确认取消")}</Button>
           </>
         }
       >
         <p className="text-sm leading-relaxed text-ink-500">
-          将请求取消训练任务「{cancelTarget?.name}」，当前轮次结束后停止，已产出的权重会被丢弃。
-        </p>
+          {t("将请求取消训练任务「")}{t(cancelTarget?.name)}{t("」，当前轮次结束后停止，已产出的权重会被丢弃。")}</p>
       </Modal>
 
       <Modal
         open={Boolean(deleteTarget)}
-        title="确认删除训练记录"
+        title={t("确认删除训练记录")}
         onClose={() => setDeleteTarget(null)}
         footer={
           <>
             <Button variant="secondary" onClick={() => setDeleteTarget(null)}>
-              取消
-            </Button>
+              {t("取消")}</Button>
             <Button variant="danger" loading={busy} onClick={confirmDelete}>
-              确认删除
-            </Button>
+              {t("确认删除")}</Button>
           </>
         }
       >
         <p className="text-sm leading-relaxed text-ink-500">
-          将删除训练记录「{deleteTarget?.name}」及其历史指标与日志，删除后无法恢复。
-        </p>
+          {t("将删除训练记录「")}{t(deleteTarget?.name)}{t("」及其历史指标与日志，删除后无法恢复。")}</p>
       </Modal>
 
       <Modal
         open={Boolean(deployTarget)}
-        title="部署为推理服务"
+        title={t("部署为推理服务")}
         onClose={() => setDeployTarget(null)}
         footer={
           <>
             <Button variant="secondary" onClick={() => setDeployTarget(null)}>
-              取消
-            </Button>
+              {t("取消")}</Button>
             <Button
               loading={busy}
               icon={<Rocket className="h-4 w-4" />}
               onClick={confirmDeploy}
             >
-              部署
-            </Button>
+              {t("部署")}</Button>
           </>
         }
       >
         <div className="space-y-4">
           <p className="text-sm text-ink-500">
-            将使用训练产出的模型版本
-            <span className="mx-1 font-mono text-ink">
-              {deployTarget?.model_version?.version ?? '—'}
+            {t("将使用训练产出的模型版本")}<span className="mx-1 font-mono text-ink">
+              {t(deployTarget?.model_version?.version ?? '—')}
             </span>
-            创建推理服务。
-          </p>
-          <Field label="服务名称">
+            {t("创建推理服务。")}</p>
+          <Field label={t("服务名称")}>
             <Input
               value={deployName}
               onChange={(event) => setDeployName(event.target.value)}
             />
           </Field>
-          <Field label="设备">
+          <Field label={t("设备")}>
             <Select
               value={deployDevice}
               onChange={(event) => setDeployDevice(event.target.value as 'cpu' | 'cuda')}

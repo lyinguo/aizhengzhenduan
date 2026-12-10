@@ -34,10 +34,14 @@ import {
   type Paged,
   type SplitName,
 } from './data-types'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 const ITEM_LIMIT = 12
 
 function ItemThumb({ datasetId, item }: { datasetId: string; item: DatasetItemRow }) {
+  useI18n()
   const [broken, setBroken] = useState(false)
   if (broken) {
     return (
@@ -49,7 +53,7 @@ function ItemThumb({ datasetId, item }: { datasetId: string; item: DatasetItemRo
   return (
     <img
       src={withToken(apiUrl(`/datasets/${datasetId}/items/${item.id}/image`))}
-      alt={item.label}
+      alt={t(item.label)}
       loading="lazy"
       onError={() => setBroken(true)}
       className="aspect-square w-full bg-sand-200 object-cover"
@@ -68,6 +72,7 @@ export default function DatasetDetail({
   onClose: () => void
   onChanged: () => void
 }) {
+  useI18n()
   const [tab, setTab] = useState<'items' | 'overview'>('items')
   const [detail, setDetail] = useState<DatasetDetailData | null>(null)
   const [loading, setLoading] = useState(false)
@@ -267,37 +272,37 @@ export default function DatasetDetail({
     <Modal
       open={open}
       size="xl"
-      title={detail ? `数据集 · ${detail.name}` : '数据集详情'}
+      title={t(detail ? `数据集 · ${detail.name}` : '数据集详情')}
       onClose={onClose}
     >
-      {loading && !detail ? (
-        <Spinner label="正在加载数据集…" />
+      {t(loading && !detail ? (
+        <Spinner label={t("正在加载数据集…")} />
       ) : error ? (
         <ErrorNotice error={error} onRetry={() => void loadDetail()} />
       ) : !detail ? (
-        <EmptyState title="未找到数据集" />
+        <EmptyState title={t("未找到数据集")} />
       ) : (
         <div className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-4">
             <div className="rounded-xl border border-sand-300/70 bg-white/80 px-4 py-3">
-              <p className="text-xs text-ink-400">样本总数</p>
-              <p className="mt-1 text-2xl font-semibold tabular-nums text-ink">{total}</p>
+              <p className="text-xs text-ink-400">{t("样本总数")}</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums text-ink">{t(total)}</p>
             </div>
             <div className="rounded-xl border border-sand-300/70 bg-white/80 px-4 py-3">
-              <p className="text-xs text-ink-400">类别数</p>
+              <p className="text-xs text-ink-400">{t("类别数")}</p>
               <p className="mt-1 text-2xl font-semibold tabular-nums text-ink">
-                {counts.length}
+                {t(counts.length)}
               </p>
             </div>
             <div className="rounded-xl border border-sand-300/70 bg-white/80 px-4 py-3">
-              <p className="text-xs text-ink-400">划分</p>
+              <p className="text-xs text-ink-400">{t("划分")}</p>
               <p className="mt-1 font-mono text-xs tabular-nums text-ink-500">
-                {SPLITS.map((name) => `${SPLIT_LABEL[name]} ${detail.split?.[name] ?? 0}`).join(' · ')}
+                {t(SPLITS.map((name) => `${SPLIT_LABEL[name]} ${detail.split?.[name] ?? 0}`).join(' · '))}
               </p>
             </div>
             <div className="rounded-xl border border-sand-300/70 bg-white/80 px-4 py-3">
-              <p className="text-xs text-ink-400">来源</p>
-              <p className="mt-1 text-sm text-ink-500">{detail.source || '手动上传'}</p>
+              <p className="text-xs text-ink-400">{t("来源")}</p>
+              <p className="mt-1 text-sm text-ink-500">{t(detail.source || '手动上传')}</p>
             </div>
           </div>
 
@@ -310,10 +315,10 @@ export default function DatasetDetail({
             onChange={(key) => setTab(key as 'items' | 'overview')}
           />
 
-          {tab === 'items' ? (
+          {t(tab === 'items' ? (
             <div className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-3">
-                <Field label="按类别筛选">
+                <Field label={t("按类别筛选")}>
                   <Select
                     value={labelFilter}
                     onChange={(event) => {
@@ -321,15 +326,15 @@ export default function DatasetDetail({
                       setOffset(0)
                     }}
                   >
-                    <option value="">全部类别</option>
-                    {counts.map((entry) => (
+                    <option value="">{t("全部类别")}</option>
+                    {t(counts.map((entry) => (
                       <option key={entry.label} value={entry.label}>
-                        {entry.label}（{entry.count}）
+                        {t(entry.label)}（{t(entry.count)}）
                       </option>
-                    ))}
+                    )))}
                   </Select>
                 </Field>
-                <Field label="按划分筛选">
+                <Field label={t("按划分筛选")}>
                   <Select
                     value={splitFilter}
                     onChange={(event) => {
@@ -337,12 +342,12 @@ export default function DatasetDetail({
                       setOffset(0)
                     }}
                   >
-                    <option value="">全部分划</option>
-                    {SPLITS.map((name) => (
+                    <option value="">{t("全部分划")}</option>
+                    {t(SPLITS.map((name) => (
                       <option key={name} value={name}>
-                        {SPLIT_LABEL[name]}
+                        {t(SPLIT_LABEL[name])}
                       </option>
-                    ))}
+                    )))}
                   </Select>
                 </Field>
                 <div className="flex items-end">
@@ -356,23 +361,22 @@ export default function DatasetDetail({
                       setOffset(0)
                     }}
                   >
-                    重置筛选
-                  </Button>
+                    {t("重置筛选")}</Button>
                 </div>
               </div>
 
-              {itemsLoading ? (
-                <Spinner label="正在加载样本…" />
+              {t(itemsLoading ? (
+                <Spinner label={t("正在加载样本…")} />
               ) : itemsError ? (
                 <ErrorNotice error={itemsError} onRetry={() => void loadItems()} />
               ) : !items || items.items.length === 0 ? (
                 <EmptyState
-                  title="暂无样本"
-                  description="可以在下方上传图片，或在「类别分布与工具」中生成样例数据。"
+                  title={t("暂无样本")}
+                  description={t("可以在下方上传图片，或在「类别分布与工具」中生成样例数据。")}
                 />
               ) : (
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                  {items.items.map((item) => (
+                  {t(items.items.map((item) => (
                     <div
                       key={item.id}
                       className="overflow-hidden rounded-xl border border-sand-300/70 bg-white"
@@ -380,15 +384,15 @@ export default function DatasetDetail({
                       <ItemThumb datasetId={detail.id} item={item} />
                       <div className="space-y-2 p-3">
                         <div className="flex flex-wrap items-center gap-1">
-                          <Badge tone="pine">{item.label}</Badge>
+                          <Badge tone="pine">{t(item.label)}</Badge>
                           <Badge tone="neutral">
-                            {SPLIT_LABEL[item.split] ?? item.split}
+                            {t(SPLIT_LABEL[item.split] ?? item.split)}
                           </Badge>
                         </div>
                         <p className="font-mono text-[11px] tabular-nums text-ink-400">
-                          {item.patch_x === null || item.patch_x === undefined
+                          {t(item.patch_x === null || item.patch_x === undefined
                             ? '上传图片'
-                            : `x=${item.patch_x} y=${item.patch_y} · ${item.patch_size}px`}
+                            : `x=${item.patch_x} y=${item.patch_y} · ${item.patch_size}px`)}
                         </p>
                         <div className="flex justify-end">
                           <Button
@@ -398,19 +402,17 @@ export default function DatasetDetail({
                             icon={<Trash2 className="h-3.5 w-3.5" />}
                             onClick={() => setPendingDelete(item)}
                           >
-                            删除
-                          </Button>
+                            {t("删除")}</Button>
                         </div>
                       </div>
                     </div>
-                  ))}
+                  )))}
                 </div>
-              )}
+              ))}
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-sand-200 pt-3 text-xs text-ink-400">
                 <span className="tabular-nums">
-                  共 {itemTotal} 个样本 · 第 {page}/{pageCount} 页
-                </span>
+                  {t("共")}{t(itemTotal)} {t("个样本 · 第")}{t(page)}/{t(pageCount)} {t("页")}</span>
                 <div className="flex gap-2">
                   <Button
                     size="sm"
@@ -419,8 +421,7 @@ export default function DatasetDetail({
                     icon={<ChevronLeft className="h-3.5 w-3.5" />}
                     onClick={() => setOffset(Math.max(0, offset - ITEM_LIMIT))}
                   >
-                    上一页
-                  </Button>
+                    {t("上一页")}</Button>
                   <Button
                     size="sm"
                     variant="secondary"
@@ -428,34 +429,33 @@ export default function DatasetDetail({
                     icon={<ChevronRight className="h-3.5 w-3.5" />}
                     onClick={() => setOffset(offset + ITEM_LIMIT)}
                   >
-                    下一页
-                  </Button>
+                    {t("下一页")}</Button>
                 </div>
               </div>
 
               <div className="space-y-3 rounded-2xl border border-sand-300/70 bg-white/70 p-4">
-                <p className="text-sm font-medium text-ink">上传样本</p>
+                <p className="text-sm font-medium text-ink">{t("上传样本")}</p>
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <Field label="类别" required>
+                  <Field label={t("类别")} required>
                     <Input
                       value={uploadLabel}
-                      placeholder="例如 tumor"
+                      placeholder={t("例如 tumor")}
                       onChange={(event) => setUploadLabel(event.target.value)}
                     />
                   </Field>
-                  <Field label="划分">
+                  <Field label={t("划分")}>
                     <Select
                       value={uploadSplit}
                       onChange={(event) => setUploadSplit(event.target.value as SplitName)}
                     >
-                      {SPLITS.map((name) => (
+                      {t(SPLITS.map((name) => (
                         <option key={name} value={name}>
-                          {SPLIT_LABEL[name]}
+                          {t(SPLIT_LABEL[name])}
                         </option>
-                      ))}
+                      )))}
                     </Select>
                   </Field>
-                  <Field label="图片（可多选）" hint="支持 png/jpg/webp/bmp/tif">
+                  <Field label={t("图片（可多选）")} hint="支持 png/jpg/webp/bmp/tif">
                     <input
                       ref={fileInputRef}
                       type="file"
@@ -468,33 +468,31 @@ export default function DatasetDetail({
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs text-ink-400">
-                    已选择 {uploadFiles.length} 个文件
-                  </span>
+                    {t("已选择")}{t(uploadFiles.length)} {t("个文件")}</span>
                   <Button
                     size="sm"
                     icon={<Upload className="h-4 w-4" />}
                     loading={uploading}
                     onClick={submitUpload}
                   >
-                    上传样本
-                  </Button>
+                    {t("上传样本")}</Button>
                 </div>
               </div>
             </div>
           ) : (
             <div className="space-y-5">
               <div className="space-y-3 rounded-2xl border border-sand-300/70 bg-white/70 p-4">
-                <p className="text-sm font-medium text-ink">类别分布</p>
-                {counts.length === 0 ? (
-                  <p className="text-xs text-ink-400">暂无类别数据。</p>
+                <p className="text-sm font-medium text-ink">{t("类别分布")}</p>
+                {t(counts.length === 0 ? (
+                  <p className="text-xs text-ink-400">{t("暂无类别数据。")}</p>
                 ) : (
                   <div className="space-y-3">
-                    {counts.map((entry) => (
+                    {t(counts.map((entry) => (
                       <div key={entry.label} className="space-y-1">
                         <div className="flex items-center justify-between text-xs">
-                          <span className="font-medium text-ink">{entry.label}</span>
+                          <span className="font-medium text-ink">{t(entry.label)}</span>
                           <span className="font-mono tabular-nums text-ink-400">
-                            {entry.count} · {formatPercent(total ? entry.count / total : 0)}
+                            {t(entry.count)} · {t(formatPercent(total ? entry.count / total : 0))}
                           </span>
                         </div>
                         <div className="h-2 w-full overflow-hidden rounded-full bg-sand-200">
@@ -506,19 +504,18 @@ export default function DatasetDetail({
                           />
                         </div>
                       </div>
-                    ))}
+                    )))}
                   </div>
-                )}
+                ))}
               </div>
 
               <div className="grid gap-4 lg:grid-cols-2">
                 <div className="space-y-3 rounded-2xl border border-sand-300/70 bg-white/70 p-4">
-                  <p className="text-sm font-medium text-ink">生成样例数据</p>
+                  <p className="text-sm font-medium text-ink">{t("生成样例数据")}</p>
                   <p className="text-xs leading-relaxed text-ink-400">
-                    会生成一张合成切片并按类别采样图块，耗时数秒到数十秒。
-                  </p>
+                    {t("会生成一张合成切片并按类别采样图块，耗时数秒到数十秒。")}</p>
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="每类样本数" hint="1–500">
+                    <Field label={t("每类样本数")} hint="1–500">
                       <Input
                         type="number"
                         min={1}
@@ -527,7 +524,7 @@ export default function DatasetDetail({
                         onChange={(event) => setPerClass(Number(event.target.value) || 1)}
                       />
                     </Field>
-                    <Field label="图块尺寸" hint="32–2048 px">
+                    <Field label={t("图块尺寸")} hint="32–2048 px">
                       <Input
                         type="number"
                         min={32}
@@ -544,19 +541,18 @@ export default function DatasetDetail({
                       loading={generating}
                       onClick={generateSample}
                     >
-                      {generating ? '生成中…' : '生成样例数据'}
+                      {t(generating ? '生成中…' : '生成样例数据')}
                     </Button>
                   </div>
                 </div>
 
                 <div className="space-y-3 rounded-2xl border border-sand-300/70 bg-white/70 p-4">
-                  <p className="text-sm font-medium text-ink">重新划分</p>
+                  <p className="text-sm font-medium text-ink">{t("重新划分")}</p>
                   <p className="text-xs leading-relaxed text-ink-400">
-                    按样本顺序重新分配 train/val/test，比例之和必须为 1。
-                  </p>
+                    {t("按样本顺序重新分配 train/val/test，比例之和必须为 1。")}</p>
                   <div className="grid gap-3 sm:grid-cols-3">
-                    {SPLITS.map((name) => (
-                      <Field key={name} label={SPLIT_LABEL[name]}>
+                    {t(SPLITS.map((name) => (
+                      <Field key={name} label={t(SPLIT_LABEL[name])}>
                         <Input
                           type="number"
                           min={0}
@@ -571,11 +567,11 @@ export default function DatasetDetail({
                           }
                         />
                       </Field>
-                    ))}
+                    )))}
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-xs tabular-nums text-ink-400">
-                      合计 {(ratios.train + ratios.val + ratios.test).toFixed(2)}
+                      {t("合计")}{t((ratios.train + ratios.val + ratios.test).toFixed(2))}
                     </span>
                     <Button
                       size="sm"
@@ -584,18 +580,16 @@ export default function DatasetDetail({
                       loading={splitting}
                       onClick={resplit}
                     >
-                      应用划分
-                    </Button>
+                      {t("应用划分")}</Button>
                   </div>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sand-300/70 bg-white/70 p-4">
                 <div>
-                  <p className="text-sm font-medium text-ink">导出清单</p>
+                  <p className="text-sm font-medium text-ink">{t("导出清单")}</p>
                   <p className="text-xs text-ink-400">
-                    导出数据集元信息与全部样本的标签、划分、相对路径与图块坐标。
-                  </p>
+                    {t("导出数据集元信息与全部样本的标签、划分、相对路径与图块坐标。")}</p>
                 </div>
                 <Button
                   size="sm"
@@ -604,32 +598,28 @@ export default function DatasetDetail({
                   loading={exporting}
                   onClick={exportManifest}
                 >
-                  下载 JSON
-                </Button>
+                  {t("下载 JSON")}</Button>
               </div>
             </div>
-          )}
+          ))}
         </div>
-      )}
+      ))}
 
       <Modal
         open={Boolean(pendingDelete)}
-        title="确认删除样本"
+        title={t("确认删除样本")}
         onClose={() => setPendingDelete(null)}
         footer={
           <>
             <Button variant="secondary" onClick={() => setPendingDelete(null)}>
-              取消
-            </Button>
+              {t("取消")}</Button>
             <Button variant="danger" loading={deleting} onClick={confirmDeleteItem}>
-              确认删除
-            </Button>
+              {t("确认删除")}</Button>
           </>
         }
       >
         <p className="text-sm leading-relaxed text-ink-500">
-          将删除类别为「{pendingDelete?.label}」的样本记录，删除后无法恢复。
-        </p>
+          {t("将删除类别为「")}{t(pendingDelete?.label)}{t("」的样本记录，删除后无法恢复。")}</p>
       </Modal>
     </Modal>
   )

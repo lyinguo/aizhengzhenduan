@@ -32,6 +32,7 @@ from app.services import tiles
 from app.services.interpretation import generate
 from app.services.jobview import job_brief, job_result, read_vector
 from app.services.slide_io import dzi_max_level
+from app.services.scoped_results import normalize_scope, scoped_summaries
 
 settings = get_settings()
 router = APIRouter(prefix="/projects/{project_id}", tags=["jobs"])
@@ -57,7 +58,7 @@ class JobCreate(BaseModel):
 
 
 class InterpretRequest(BaseModel):
-    job_ids: list[str] = Field(default_factory=list)
+    job_ids: list[str] = Field(default_factory=list, max_length=64)
     scope: dict | None = None
 
 
@@ -533,11 +534,29 @@ def interpret_slide(
     if payload.job_ids:
         stmt = stmt.where(Job.id.in_(payload.job_ids))
     jobs = list(db.scalars(stmt.order_by(Job.created_at)))
+    scope = normalize_scope(payload.scope, slide.width0, slide.height0)
     return generate(
         {"id": slide.id, "name": slide.name, "width": slide.width0, "height": slide.height0},
-        [job.result_json for job in jobs if job.result_json],
-        payload.scope,
+        scoped_summaries(jobs, slide, scope),
+        scope,
     )
+
+
+@router.post("/slides/{slide_id}/statistics")
+def slide_statistics(project_id: str, slide_id: str, payload: InterpretRequest,
+                     db: Annotated[Session, Depends(get_db)], user: Annotated[User, Depends(get_current_user)]) -> dict:
+    require_project_access(project_id, db, user)
+    slide = db.get(Slide, slide_id)
+    if not slide or slide.project_id != project_id:
+        raise AppError("NOT_FOUND", "切片不存在", 404)
+    jobs = list(db.scalars(select(Job).where(Job.slide_id == slide_id, Job.state == "succeeded")))
+    if payload.job_ids:
+        wanted = set(payload.job_ids)
+        jobs = [job for job in jobs if job.id in wanted]
+        if {job.id for job in jobs} != wanted:
+            raise AppError("NOT_FOUND", "所选结果不属于当前切片", 404)
+    scope = normalize_scope(payload.scope, slide.width0, slide.height0)
+    return {"scope": scope, "items": scoped_summaries(jobs, slide, scope)}
 
 
 @router.get("/kinds")

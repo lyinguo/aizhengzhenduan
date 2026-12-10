@@ -4,6 +4,9 @@
  */
 import React, { useEffect, useState } from 'react'
 import { Loader2, X } from 'lucide-react'
+// localized-interface-v1
+import { t, useI18n } from "../lib/i18n"
+
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'accent'
 type ButtonSize = 'sm' | 'md' | 'lg'
@@ -39,14 +42,15 @@ export function Button({
   disabled,
   ...rest
 }: ButtonProps) {
+  useI18n()
   return (
     <button
       className={`inline-flex items-center justify-center gap-2 rounded-xl font-medium transition-colors disabled:cursor-not-allowed ${variantClass[variant]} ${sizeClass[size]} ${className}`}
       disabled={disabled || loading}
       {...rest}
     >
-      {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : icon}
-      {children}
+      {t(loading ? <Loader2 className="h-4 w-4 animate-spin" /> : icon)}
+      {t(children)}
     </button>
   )
 }
@@ -56,9 +60,10 @@ export function Card({
   className = '',
   ...rest
 }: React.HTMLAttributes<HTMLDivElement>) {
+  useI18n()
   return (
     <div className={`lamina-card p-5 ${className}`} {...rest}>
-      {children}
+      {t(children)}
     </div>
   )
 }
@@ -74,14 +79,15 @@ export function SectionTitle({
   description?: string | null
   align?: 'left' | 'center'
 }) {
+  useI18n()
   const alignClass = align === 'center' ? 'text-center mx-auto max-w-2xl' : 'max-w-2xl'
   return (
     <div className={alignClass}>
-      {eyebrow ? (
-        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">{eyebrow}</p>
-      ) : null}
-      <h2 className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{title}</h2>
-      {description ? <p className="mt-3 text-sm leading-relaxed text-ink-500 sm:text-base">{description}</p> : null}
+      {t(eyebrow ? (
+        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">{t(eyebrow)}</p>
+      ) : null)}
+      <h2 className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{t(title)}</h2>
+      {t(description ? <p className="mt-3 text-sm leading-relaxed text-ink-500 sm:text-base">{t(description)}</p> : null)}
     </div>
   )
 }
@@ -95,6 +101,7 @@ export function Badge({
   tone?: 'neutral' | 'pine' | 'coral' | 'teal' | 'warn'
   className?: string
 }) {
+  useI18n()
   const tones: Record<string, string> = {
     neutral: 'bg-sand-200 text-ink-500',
     pine: 'bg-pine-100 text-pine-700',
@@ -106,16 +113,17 @@ export function Badge({
     <span
       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${tones[tone]} ${className}`}
     >
-      {children}
+      {t(children)}
     </span>
   )
 }
 
 export function Spinner({ label = '加载中' }: { label?: string }) {
+  useI18n()
   return (
     <div className="flex items-center justify-center gap-2 py-8 text-sm text-ink-400">
       <Loader2 className="h-4 w-4 animate-spin" />
-      <span>{label}</span>
+      <span>{t(label)}</span>
     </div>
   )
 }
@@ -129,25 +137,26 @@ export function EmptyState({
   description?: string
   action?: React.ReactNode
 }) {
+  useI18n()
   return (
     <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-sand-300 px-6 py-12 text-center">
-      <p className="text-sm font-medium text-ink">{title}</p>
-      {description ? <p className="max-w-md text-xs leading-relaxed text-ink-400">{description}</p> : null}
-      {action}
+      <p className="text-sm font-medium text-ink">{t(title)}</p>
+      {t(description ? <p className="max-w-md text-xs leading-relaxed text-ink-400">{t(description)}</p> : null)}
+      {t(action)}
     </div>
   )
 }
 
 export function ErrorNotice({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+  useI18n()
   const message = error instanceof Error ? error.message : String(error ?? '未知错误')
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-coral-500/30 bg-coral-100/60 px-4 py-3 text-sm text-coral-600">
-      <span>{message}</span>
-      {onRetry ? (
+      <span>{t(message)}</span>
+      {t(onRetry ? (
         <Button size="sm" variant="accent" onClick={onRetry}>
-          重试
-        </Button>
-      ) : null}
+          {t("重试")}</Button>
+      ) : null)}
     </div>
   )
 }
@@ -163,33 +172,37 @@ export function Field({
   children: React.ReactNode
   required?: boolean
 }) {
+  useI18n()
   return (
     <label className="block">
       <span className="lamina-label">
-        {label}
-        {required ? <span className="ml-1 text-coral-500">*</span> : null}
+        {t(label)}
+        {t(required ? <span className="ml-1 text-coral-500">*</span> : null)}
       </span>
-      {children}
-      {hint ? <span className="mt-1 block text-xs text-ink-300">{hint}</span> : null}
+      {t(children)}
+      {t(hint ? <span className="mt-1 block text-xs text-ink-300">{t(hint)}</span> : null)}
     </label>
   )
 }
 
 export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
+  useI18n()
   const { className = '', ...rest } = props
   return <input className={`lamina-input ${className}`} {...rest} />
 }
 
 export function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  useI18n()
   const { className = '', ...rest } = props
   return <textarea className={`lamina-input min-h-[96px] ${className}`} {...rest} />
 }
 
 export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  useI18n()
   const { className = '', children, ...rest } = props
   return (
     <select className={`lamina-input ${className}`} {...rest}>
-      {children}
+      {t(children)}
     </select>
   )
 }
@@ -209,6 +222,7 @@ export function Modal({
   footer?: React.ReactNode
   size?: 'sm' | 'md' | 'lg' | 'xl'
 }) {
+  useI18n()
   useEffect(() => {
     if (!open) return
     const handler = (event: KeyboardEvent) => {
@@ -228,20 +242,20 @@ export function Modal({
         className={`w-full ${widths[size]} max-h-[90vh] overflow-hidden rounded-2xl bg-sand-50 shadow-panel`}
       >
         <div className="flex items-center justify-between border-b border-sand-300/70 px-5 py-4">
-          <h3 className="text-base font-semibold text-ink">{title}</h3>
+          <h3 className="text-base font-semibold text-ink">{t(title)}</h3>
           <button
             type="button"
             onClick={onClose}
-            aria-label="关闭"
+            aria-label={t("关闭")}
             className="rounded-lg p-1 text-ink-400 hover:bg-sand-200 hover:text-ink"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="lamina-scroll max-h-[70vh] overflow-y-auto px-5 py-4">{children}</div>
-        {footer ? (
-          <div className="flex items-center justify-end gap-2 border-t border-sand-300/70 px-5 py-3">{footer}</div>
-        ) : null}
+        <div className="lamina-scroll max-h-[70vh] overflow-y-auto px-5 py-4">{t(children)}</div>
+        {t(footer ? (
+          <div className="flex items-center justify-end gap-2 border-t border-sand-300/70 px-5 py-3">{t(footer)}</div>
+        ) : null)}
       </div>
     </div>
   )
@@ -265,9 +279,10 @@ export function Tabs({
   onChange: (key: string) => void
   className?: string
 }) {
+  useI18n()
   return (
     <div role="tablist" className={`flex flex-wrap gap-1 ${className}`}>
-      {items.map((item) => {
+      {t(items.map((item) => {
         const active = item.key === value
         return (
           <button
@@ -280,20 +295,20 @@ export function Tabs({
               active ? 'bg-pine-600 text-white' : 'text-ink-500 hover:bg-sand-200 hover:text-ink'
             }`}
           >
-            {item.icon}
-            {item.label}
-            {item.badge !== undefined ? (
+            {t(item.icon)}
+            {t(item.label)}
+            {t(item.badge !== undefined ? (
               <span
                 className={`rounded-full px-1.5 py-0.5 text-[10px] ${
                   active ? 'bg-white/20 text-white' : 'bg-sand-200 text-ink-500'
                 }`}
               >
-                {item.badge}
+                {t(item.badge)}
               </span>
-            ) : null}
+            ) : null)}
           </button>
         )
-      })}
+      }))}
     </div>
   )
 }
@@ -321,6 +336,7 @@ export function pushToast(text: string, tone: ToastTone = 'info') {
 }
 
 export function ToastHost() {
+  useI18n()
   const [items, setItems] = useState<ToastMessage[]>([])
   useEffect(() => {
     listeners.add(setItems)
@@ -336,14 +352,14 @@ export function ToastHost() {
   }
   return (
     <div className="fixed bottom-5 right-5 z-[60] flex flex-col gap-2">
-      {items.map((item) => (
+      {t(items.map((item) => (
         <div
           key={item.id}
           className={`max-w-sm rounded-xl border px-4 py-3 text-sm shadow-panel ${tones[item.tone]}`}
         >
-          {item.text}
+          {t(item.text)}
         </div>
-      ))}
+      )))}
     </div>
   )
 }
@@ -359,14 +375,15 @@ export function StatCard({
   unit?: string | null
   note?: string | null
 }) {
+  useI18n()
   return (
     <div className="lamina-card p-5">
-      <p className="text-xs font-medium uppercase tracking-wide text-ink-400">{label}</p>
+      <p className="text-xs font-medium uppercase tracking-wide text-ink-400">{t(label)}</p>
       <p className="mt-2 flex items-baseline gap-1">
-        <span className="text-3xl font-semibold tabular-nums text-ink">{value}</span>
-        {unit ? <span className="text-sm text-ink-400">{unit}</span> : null}
+        <span className="text-3xl font-semibold tabular-nums text-ink">{t(value)}</span>
+        {t(unit ? <span className="text-sm text-ink-400">{t(unit)}</span> : null)}
       </p>
-      {note ? <p className="mt-2 text-xs text-ink-400">{note}</p> : null}
+      {t(note ? <p className="mt-2 text-xs text-ink-400">{t(note)}</p> : null)}
     </div>
   )
 }

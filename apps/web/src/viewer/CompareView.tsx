@@ -6,6 +6,9 @@
 import { useRef } from 'react'
 import { MoveHorizontal } from 'lucide-react'
 import { clamp } from './format'
+// localized-interface-v1
+import { t, useI18n } from "../lib/i18n"
+
 
 interface CompareDividerProps {
   split: number
@@ -14,6 +17,7 @@ interface CompareDividerProps {
 }
 
 export default function CompareDivider({ split, onSplitChange, stageRef }: CompareDividerProps) {
+  useI18n()
   const dragging = useRef(false)
 
   const updateFromClientX = (clientX: number) => {
@@ -29,15 +33,13 @@ export default function CompareDivider({ split, onSplitChange, stageRef }: Compa
     <div className="pointer-events-none absolute inset-y-0 z-20" style={{ left: `${split}%` }}>
       <div className="h-full w-px -translate-x-1/2 bg-sand-100/90" />
       <span className="absolute left-0 top-3 -translate-x-full pr-2 font-mono text-[11px] uppercase tracking-wider text-sand-100/80">
-        原图
-      </span>
+        {t("原图")}</span>
       <span className="absolute left-0 top-3 pl-2 font-mono text-[11px] uppercase tracking-wider text-teal">
-        结果
-      </span>
+        {t("结果")}</span>
       <button
         type="button"
         role="slider"
-        aria-label="滑动对比分割线"
+        aria-label={t("滑动对比分割线")}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(split)}

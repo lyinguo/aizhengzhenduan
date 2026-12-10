@@ -103,12 +103,6 @@ async function loadShowcaseModels(): Promise<ShowcaseModel[]> {
 export function createDemoSource(slideId: string): ViewerSource {
   const base = `/portal/demo/slides/${slideId}`
   let detail: Promise<SlideDetailPayload> | null = null
-  let portal: Promise<PortalPayload> | null = null
-
-  const loadPortal = () => {
-    if (!portal) portal = api.get<PortalPayload>('/portal')
-    return portal
-  }
   const loadDetail = () => {
     if (!detail) detail = api.get<SlideDetailPayload>(base)
     return detail
@@ -119,17 +113,20 @@ export function createDemoSource(slideId: string): ViewerSource {
     slideId,
     invalidate() {
       detail = null
-      portal = null
     },
     async getModels() {
-      return loadShowcaseModels()
+      const [models, data] = await Promise.all([loadShowcaseModels(), loadDetail()])
+      const kinds = new Set((data.results || []).map((item) => item.kind))
+      return models.filter((model) => kinds.has(model.kind))
     },
     async getSlideOptions() {
-      const data = await loadPortal()
-      return (data.demo_slides || []).map<SlideOption>((item) => ({
-        id: item.slide_id,
-        title: item.title || item.name || item.slide_id,
+      const data = await api.get<{ items: Array<{ id: string; title: string; name: string; organ_code: string; kinds: string[] }> }>('/portal/demo/slides')
+      return data.items.map<SlideOption>((item) => ({
+        id: item.id,
+        title: item.title || item.name || item.id,
         subtitle: item.name,
+        organ_code: item.organ_code,
+        kinds: item.kinds,
       }))
     },
     async getSlide() {
@@ -138,15 +135,25 @@ export function createDemoSource(slideId: string): ViewerSource {
     },
     async getResults() {
       const data = await loadDetail()
-      return (data.results || [])
-        .filter((item) => SHOWCASE_KINDS.includes(String(item.kind)))
-        .map(normalizeResult)
+      const newest = new Map<string, JobResult>()
+      for (const item of data.results || []) {
+        if (!SHOWCASE_KINDS.includes(String(item.kind))) continue
+        const current = normalizeResult(item)
+        const previous = newest.get(current.kind)
+        const whole = !current.summary?.scope || current.summary.scope.type === 'whole_slide'
+        const previousWhole = previous && (!previous.summary?.scope || previous.summary.scope.type === 'whole_slide')
+        if (!previous || whole || !previousWhole) newest.set(current.kind, current)
+      }
+      return Array.from(newest.values())
     },
     async getVector(jobId) {
       return api.get<VectorPayload>(`/portal/demo/jobs/${jobId}/vector`)
     },
     async interpret(body: InterpretRequest) {
       return api.post(`${base}/interpret`, body)
+    },
+    async statistics(body: InterpretRequest) {
+      return api.post(`${base}/statistics`, body)
     },
     tileUrl(z, x, y) {
       return withToken(apiUrl(`${base}/tiles/${z}/${x}_${y}.jpg`))
@@ -225,6 +232,9 @@ export function createProjectSource(projectId: string, slideId: string): ViewerS
     },
     async interpret(body: InterpretRequest) {
       return api.post(`${slideBase}/interpret`, body)
+    },
+    async statistics(body: InterpretRequest) {
+      return api.post(`${slideBase}/statistics`, body)
     },
     tileUrl(z, x, y) {
       return withToken(apiUrl(`${slideBase}/tiles/${z}/${x}_${y}.jpg`))

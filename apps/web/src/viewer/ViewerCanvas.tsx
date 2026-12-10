@@ -6,6 +6,7 @@
 import OpenSeadragon from 'openseadragon'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { pushToast } from '../components/ui'
+import { downloadBlob } from '../lib/download'
 import AnnotationLayer from './AnnotationLayer'
 import CompareDivider from './CompareView'
 import Minimap from './Minimap'
@@ -26,6 +27,9 @@ import type {
   ViewerSource,
   ViewportInfo,
 } from './types'
+// localized-interface-v1
+import { t, useI18n } from "../lib/i18n"
+
 
 interface ViewerCanvasProps {
   source: ViewerSource
@@ -48,16 +52,22 @@ interface ViewerCanvasProps {
 function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image()
-    image.onload = () => resolve(image)
-    image.onerror = () => reject(new Error('图片解码失败'))
+    const timer = window.setTimeout(() => reject(new Error('图片解码超时')), 8000)
+    image.onload = () => { window.clearTimeout(timer); resolve(image) }
+    image.onerror = () => { window.clearTimeout(timer); reject(new Error('图片解码失败')) }
     image.src = url
   })
 }
 
 async function drawSvg(ctx: CanvasRenderingContext2D, svg: SVGSVGElement, width: number, height: number) {
-  const xml = new XMLSerializer().serializeToString(svg)
-  const image = await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`)
-  ctx.drawImage(image, 0, 0, width, height)
+  const clone = svg.cloneNode(true) as SVGSVGElement
+  clone.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns', 'http://www.w3.org/2000/svg')
+  clone.setAttribute('width', String(width))
+  clone.setAttribute('height', String(height))
+  const xml = new XMLSerializer().serializeToString(clone)
+  const url = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml;charset=utf-8' }))
+  try { ctx.drawImage(await loadImage(url), 0, 0, width, height) }
+  finally { URL.revokeObjectURL(url) }
 }
 
 export default function ViewerCanvas({
@@ -77,6 +87,7 @@ export default function ViewerCanvas({
   onRoiChange,
   apiRef,
 }: ViewerCanvasProps) {
+  useI18n()
   const stageRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const vectorSvgRef = useRef<SVGSVGElement>(null)
@@ -107,6 +118,7 @@ export default function ViewerCanvas({
     if (!element) return
     const instance = OpenSeadragon({
       element,
+      drawer: 'canvas',
       showNavigationControl: false,
       showNavigator: false,
       animationTime: 0.8,
@@ -221,6 +233,15 @@ export default function ViewerCanvas({
     if (!overlayItem) return
     overlayItem.setOpacity(overlayOpacity)
   }, [overlayItem, overlayOpacity])
+
+  // Clip in the overlay's own pixel coordinates, after mapping from the base image.
+  useEffect(() => {
+    if (!overlayItem) return
+    const base = baseItemRef.current
+    if (!roi || !base) { overlayItem.setClip(null as unknown as OpenSeadragon.Rect); return }
+    const rect = base.imageToViewportRectangle(roi.x, roi.y, roi.width, roi.height)
+    overlayItem.setClip(overlayItem.viewportToImageRectangle(rect))
+  }, [overlayItem, roi])
 
   // ---------------------------------------------------------------- 滑动对比（左侧原图）
   // 分割线按舞台（屏幕）宽度百分比定位，而 TiledImage.setClip 接收的是图像像素坐标，
@@ -391,24 +412,37 @@ export default function ViewerCanvas({
       return false
     }
     try {
-      const baseUrl = canvas.toDataURL('image/png')
       const width = canvas.width
       const height = canvas.height
+      if (!width || !height) throw new Error('切片图像尚未加载')
       const output = document.createElement('canvas')
       output.width = width
       output.height = height
       const ctx = output.getContext('2d')
       if (!ctx) throw new Error('无法创建导出画布')
-      ctx.drawImage(await loadImage(baseUrl), 0, 0, width, height)
+      ctx.drawImage(canvas, 0, 0, width, height)
       for (const svg of [annotationSvgRef.current, vectorSvgRef.current, roiSvgRef.current]) {
-        if (svg) await drawSvg(ctx, svg, width, height)
+        if (!svg) continue
+        ctx.save()
+        if (svg === vectorSvgRef.current) {
+          if (compare) { ctx.beginPath(); ctx.rect(width * split / 100, 0, width * (1 - split / 100), height); ctx.clip() }
+          if (roi && stageRef.current) {
+            const p = toScreen(roi.x, roi.y)
+            const q = toScreen(roi.x + roi.width, roi.y + roi.height)
+            if (p && q) {
+              const sx = width / stageRef.current.clientWidth, sy = height / stageRef.current.clientHeight
+              ctx.beginPath(); ctx.rect(p.x * sx, p.y * sy, (q.x - p.x) * sx, (q.y - p.y) * sy); ctx.clip()
+            }
+          }
+        }
+        await drawSvg(ctx, svg, width, height)
+        ctx.restore()
       }
-      const link = document.createElement('a')
-      link.href = output.toDataURL('image/png')
-      link.download = filename
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        const timer = window.setTimeout(() => reject(new Error('图像编码超时')), 8000)
+        output.toBlob((value) => { window.clearTimeout(timer); value ? resolve(value) : reject(new Error('图像编码失败')) }, 'image/png')
+      })
+      downloadBlob(blob, filename)
       return true
     } catch (error) {
       pushToast(
@@ -419,7 +453,7 @@ export default function ViewerCanvas({
       )
       return false
     }
-  }, [])
+  }, [roi, compare, split, toScreen])
 
   useEffect(() => {
     const api: ViewerApi = {
@@ -443,6 +477,7 @@ export default function ViewerCanvas({
   const query = (result?.summary?.query as { x: number; y: number; size: number } | undefined) ?? null
   const nucleiTruncated = isNucleiVector(vector) && vector.instances.length > MAX_NUCLEI
   const showVector = overlayVisible && !!vector
+  const roiClip = roi && info ? `inset(${Math.max(0, (roi.y - info.bounds.y) * info.pxPerLevel0)}px ${Math.max(0, info.width - (roi.x + roi.width - info.bounds.x) * info.pxPerLevel0)}px ${Math.max(0, info.height - (roi.y + roi.height - info.bounds.y) * info.pxPerLevel0)}px ${Math.max(0, (roi.x - info.bounds.x) * info.pxPerLevel0)}px)` : undefined
 
   const handleSelectMatch = (match: SimilarMatch) => {
     fitRect({ x: match.x, y: match.y, width: match.size, height: match.size })
@@ -458,6 +493,7 @@ export default function ViewerCanvas({
         className="pointer-events-none absolute inset-0"
         style={compare ? { clipPath: `inset(0 0 0 ${split}%)` } : undefined}
       >
+        <div className="absolute inset-0" style={{ clipPath: roiClip }}>
         <VectorLayer
           svgRef={vectorSvgRef}
           info={info}
@@ -466,6 +502,7 @@ export default function ViewerCanvas({
           query={isSimilarVector(vector) ? query : null}
           onSelectMatch={handleSelectMatch}
         />
+        </div>
       </div>
 
       <RoiLayer
@@ -478,24 +515,23 @@ export default function ViewerCanvas({
         onRoiChange={onRoiChange}
       />
 
-      {compare ? <CompareDivider split={split} onSplitChange={onSplitChange} stageRef={stageRef} /> : null}
+      {t(compare ? <CompareDivider split={split} onSplitChange={onSplitChange} stageRef={stageRef} /> : null)}
 
-      {info ? (
+      {t(info ? (
         <div className="pointer-events-none absolute bottom-14 left-3 z-10 rounded-lg bg-canvas/85 px-2.5 py-1 font-mono text-[11px] text-sand-100">
-          <span className="tabular-nums">{info.pxPerLevel0.toFixed(info.pxPerLevel0 < 1 ? 2 : 1)}×</span>
-          {slide.mpp_x ? (
+          <span className="tabular-nums">{t(info.pxPerLevel0.toFixed(info.pxPerLevel0 < 1 ? 2 : 1))}×</span>
+          {t(slide.mpp_x ? (
             <span className="ml-2 text-sand-300">
-              {(slide.mpp_x / info.pxPerLevel0).toFixed(3)} µm/px
+              {t((slide.mpp_x / info.pxPerLevel0).toFixed(3))} µm/px
             </span>
-          ) : null}
+          ) : null)}
         </div>
-      ) : null}
+      ) : null)}
 
-      {nucleiTruncated ? (
+      {t(nucleiTruncated ? (
         <div className="pointer-events-none absolute left-3 top-12 z-10 rounded-lg border border-amber-400/40 bg-canvas/85 px-2.5 py-1 text-[11px] text-amber-200">
-          细胞核实例超过 {MAX_NUCLEI} 个，仅绘制置信度最高的 {MAX_NUCLEI} 个
-        </div>
-      ) : null}
+          {t("细胞核实例超过")}{t(MAX_NUCLEI)} {t("个，仅绘制置信度最高的")}{t(MAX_NUCLEI)} {t("个")}</div>
+      ) : null)}
 
       <ScaleBar info={info} mpp={slide.mpp_x} />
       <Minimap info={info} slide={slide} thumbnailUrl={source.thumbnailUrl()} onJump={panToImage} />

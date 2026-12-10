@@ -5,6 +5,9 @@ import { api, apiUrl, withToken } from '../../lib/api'
 import { Badge, Button, ErrorNotice, Modal, Spinner, pushToast } from '../ui'
 import type { JobBrief, JobResultPayload, OverlayManifest } from './types'
 import { downloadWithAuth, errorMessage, formatMetric } from './utils'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 const SUMMARY_LABELS: Record<string, string> = {
   kind: '任务类型',
@@ -78,29 +81,31 @@ function cellText(value: unknown): string {
 }
 
 function ScalarGrid({ entries }: { entries: [string, unknown][] }) {
-  if (!entries.length) return <p className="text-xs text-ink-400">该结果没有可展示的标量指标。</p>
+  useI18n()
+  if (!entries.length) return <p className="text-xs text-ink-400">{t("该结果没有可展示的标量指标。")}</p>
   return (
     <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {entries.map(([key, value]) => (
+      {t(entries.map(([key, value]) => (
         <div key={key} className="rounded-xl border border-sand-300/70 bg-white/70 px-3 py-2.5">
-          <dt className="text-xs text-ink-400">{labelOf(key)}</dt>
-          <dd className="mt-1 break-words text-sm font-medium tabular-nums text-ink">{cellText(value)}</dd>
+          <dt className="text-xs text-ink-400">{t(labelOf(key))}</dt>
+          <dd className="mt-1 break-words text-sm font-medium tabular-nums text-ink">{t(cellText(value))}</dd>
         </div>
-      ))}
+      )))}
     </dl>
   )
 }
 
 function ArrayBlock({ items }: { items: unknown[] }) {
-  if (!items.length) return <p className="text-xs text-ink-400">空列表</p>
+  useI18n()
+  if (!items.length) return <p className="text-xs text-ink-400">{t("空列表")}</p>
   if (items.every((item) => item === null || typeof item !== 'object')) {
     return (
       <div className="flex flex-wrap gap-1.5">
-        {items.map((item, index) => (
+        {t(items.map((item, index) => (
           <Badge key={index} tone="neutral">
-            {cellText(item)}
+            {t(cellText(item))}
           </Badge>
-        ))}
+        )))}
       </div>
     )
   }
@@ -112,17 +117,17 @@ function ArrayBlock({ items }: { items: unknown[] }) {
       <table className="w-full min-w-[420px] border-collapse text-left text-xs">
         <thead>
           <tr className="border-b border-sand-300/70 text-ink-400">
-            {columns.map((column) => (
+            {t(columns.map((column) => (
               <th key={column} scope="col" className="px-2 py-1.5 font-medium">
-                {labelOf(column)}
+                {t(labelOf(column))}
               </th>
-            ))}
+            )))}
           </tr>
         </thead>
         <tbody className="divide-y divide-sand-200">
-          {items.map((item, index) => (
+          {t(items.map((item, index) => (
             <tr key={index}>
-              {columns.map((column) => {
+              {t(columns.map((column) => {
                 const value = (item ?? {}) as Record<string, unknown>
                 const cell = value[column]
                 if (column === 'color' && typeof cell === 'string') {
@@ -133,19 +138,19 @@ function ArrayBlock({ items }: { items: unknown[] }) {
                           className="h-3 w-3 rounded-full border border-sand-300"
                           style={{ backgroundColor: cell }}
                         />
-                        <span className="font-mono text-ink-400">{cell}</span>
+                        <span className="font-mono text-ink-400">{t(cell)}</span>
                       </span>
                     </td>
                   )
                 }
                 return (
                   <td key={column} className="px-2 py-1.5 tabular-nums text-ink-500">
-                    {cellText(cell)}
+                    {t(cellText(cell))}
                   </td>
                 )
-              })}
+              }))}
             </tr>
-          ))}
+          )))}
         </tbody>
       </table>
     </div>
@@ -153,28 +158,30 @@ function ArrayBlock({ items }: { items: unknown[] }) {
 }
 
 function ObjectBlock({ value }: { value: Record<string, unknown> }) {
+  useI18n()
   const entries = Object.entries(value)
-  if (!entries.length) return <p className="text-xs text-ink-400">空对象</p>
+  if (!entries.length) return <p className="text-xs text-ink-400">{t("空对象")}</p>
   return (
     <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
-      {entries.map(([key, item]) => (
+      {t(entries.map(([key, item]) => (
         <div key={key} className="flex items-baseline justify-between gap-3 border-b border-sand-200/70 py-1">
-          <dt className="text-xs text-ink-400">{labelOf(key)}</dt>
-          <dd className="break-all text-right font-mono text-xs text-ink-500">{cellText(item)}</dd>
+          <dt className="text-xs text-ink-400">{t(labelOf(key))}</dt>
+          <dd className="break-all text-right font-mono text-xs text-ink-500">{t(cellText(item))}</dd>
         </div>
-      ))}
+      )))}
     </dl>
   )
 }
 
 function OverlayBlock({ overlay }: { overlay: OverlayManifest | null }) {
+  useI18n()
   return (
     <section className="rounded-xl border border-sand-300/70 bg-white/70 p-4">
-      <h4 className="text-sm font-semibold text-ink">叠加层清单</h4>
-      {overlay ? (
+      <h4 className="text-sm font-semibold text-ink">{t("叠加层清单")}</h4>
+      {t(overlay ? (
         <div className="mt-3 space-y-3">
           <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {[
+            {t([
               ['类型', overlay.type ?? '—'],
               ['尺寸', overlay.width && overlay.height ? `${overlay.width} × ${overlay.height}` : '—'],
               ['最大层级', overlay.max_level ?? '—'],
@@ -184,33 +191,33 @@ function OverlayBlock({ overlay }: { overlay: OverlayManifest | null }) {
               ['降采样', overlay.downsample ?? '—'],
             ].map(([name, value]) => (
               <div key={String(name)}>
-                <dt className="text-xs text-ink-400">{name}</dt>
-                <dd className="mt-0.5 text-sm tabular-nums text-ink">{String(value)}</dd>
+                <dt className="text-xs text-ink-400">{t(name)}</dt>
+                <dd className="mt-0.5 text-sm tabular-nums text-ink">{t(String(value))}</dd>
               </div>
-            ))}
+            )))}
           </dl>
-          {overlay.legend?.length ? (
+          {t(overlay.legend?.length ? (
             <div className="flex flex-wrap gap-2">
-              {overlay.legend.map((item, index) => (
+              {t(overlay.legend.map((item, index) => (
                 <span
                   key={`${item.key ?? index}`}
                   className="inline-flex items-center gap-1.5 rounded-full border border-sand-300 px-2.5 py-1 text-xs text-ink-500"
                 >
-                  {item.color ? (
+                  {t(item.color ? (
                     <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: item.color }} />
-                  ) : null}
-                  {item.label ?? item.key ?? '—'}
+                  ) : null)}
+                  {t(item.label ?? item.key ?? '—')}
                 </span>
-              ))}
+              )))}
             </div>
-          ) : null}
-          {overlay.tile_url_template ? (
-            <p className="font-mono text-[11px] text-ink-400">瓦片模板：{overlay.tile_url_template}</p>
-          ) : null}
+          ) : null)}
+          {t(overlay.tile_url_template ? (
+            <p className="font-mono text-[11px] text-ink-400">{t("瓦片模板：")}{t(overlay.tile_url_template)}</p>
+          ) : null)}
         </div>
       ) : (
-        <p className="mt-2 text-xs text-ink-400">该结果不包含叠加层。</p>
-      )}
+        <p className="mt-2 text-xs text-ink-400">{t("该结果不包含叠加层。")}</p>
+      ))}
     </section>
   )
 }
@@ -224,6 +231,7 @@ export function JobResultModal({
   job: JobBrief | null
   onClose: () => void
 }) {
+  useI18n()
   const [data, setData] = useState<JobResultPayload | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -283,7 +291,7 @@ export function JobResultModal({
   return (
     <Modal
       open={Boolean(job)}
-      title={job ? `任务结果：${job.kind_label ?? job.kind}` : '任务结果'}
+      title={t(job ? `任务结果：${job.kind_label ?? job.kind}` : '任务结果')}
       onClose={onClose}
       size="xl"
       footer={
@@ -296,59 +304,57 @@ export function JobResultModal({
             disabled={!data}
             onClick={() => void handleExport()}
           >
-            导出结果包
-          </Button>
+            {t("导出结果包")}</Button>
           <Button variant="primary" size="sm" onClick={onClose}>
-            关闭
-          </Button>
+            {t("关闭")}</Button>
         </>
       }
     >
-      {loading ? (
-        <Spinner label="正在加载任务结果" />
+      {t(loading ? (
+        <Spinner label={t("正在加载任务结果")} />
       ) : error ? (
         <ErrorNotice error={error} onRetry={() => setReloadKey((value) => value + 1)} />
       ) : data ? (
         <div className="space-y-5">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="pine">{String(summary.result_name ?? data.kind)}</Badge>
+            <Badge tone="pine">{t(String(summary.result_name ?? data.kind))}</Badge>
             <span className="font-mono text-xs text-ink-400">
-              {String(summary.algorithm_version ?? data.algorithm_version)}
+              {t(String(summary.algorithm_version ?? data.algorithm_version))}
             </span>
-            <span className="font-mono text-xs text-ink-400">设备 {data.device?.type ?? '—'}</span>
-            <span className="font-mono text-xs text-ink-400">坐标空间 {data.coordinate_space}</span>
+            <span className="font-mono text-xs text-ink-400">{t("设备")}{t(data.device?.type ?? '—')}</span>
+            <span className="font-mono text-xs text-ink-400">{t("坐标空间")}{t(data.coordinate_space)}</span>
           </div>
 
-          {note ? <p className="rounded-xl bg-sand-200/60 px-3 py-2 text-xs leading-relaxed text-ink-500">{note}</p> : null}
+          {t(note ? <p className="rounded-xl bg-sand-200/60 px-3 py-2 text-xs leading-relaxed text-ink-500">{t(note)}</p> : null)}
 
           <section className="space-y-2">
-            <h4 className="text-sm font-semibold text-ink">关键指标</h4>
+            <h4 className="text-sm font-semibold text-ink">{t("关键指标")}</h4>
             <ScalarGrid entries={scalars} />
           </section>
 
-          {arrays.map(([key, items]) => (
+          {t(arrays.map(([key, items]) => (
             <section key={key} className="space-y-2">
-              <h4 className="text-sm font-semibold text-ink">{labelOf(key)}</h4>
+              <h4 className="text-sm font-semibold text-ink">{t(labelOf(key))}</h4>
               <ArrayBlock items={items} />
             </section>
-          ))}
+          )))}
 
-          {objects.map(([key, value]) => (
+          {t(objects.map(([key, value]) => (
             <section key={key} className="space-y-2">
-              <h4 className="text-sm font-semibold text-ink">{labelOf(key)}</h4>
+              <h4 className="text-sm font-semibold text-ink">{t(labelOf(key))}</h4>
               <ObjectBlock value={value} />
             </section>
-          ))}
+          )))}
 
           <OverlayBlock overlay={data.overlay} />
 
           <section className="rounded-xl border border-sand-300/70 bg-white/70 p-4">
-            <h4 className="text-sm font-semibold text-ink">矢量产物</h4>
-            {data.vector ? (
+            <h4 className="text-sm font-semibold text-ink">{t("矢量产物")}</h4>
+            {t(data.vector ? (
               <div className="mt-2 space-y-2">
                 <p className="text-xs text-ink-500">
-                  文件 <span className="font-mono text-ink">{data.vector}</span> · 坐标空间{' '}
-                  <span className="font-mono text-ink">{data.coordinate_space}</span>
+                  {t("文件")}<span className="font-mono text-ink">{t(data.vector)}</span> {t("· 坐标空间")}{t(' ')}
+                  <span className="font-mono text-ink">{t(data.coordinate_space)}</span>
                 </p>
                 <a
                   href={withToken(apiUrl(`/projects/${projectId}/jobs/${data.job_id}/vector`))}
@@ -356,18 +362,17 @@ export function JobResultModal({
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 text-xs text-pine-700 underline hover:text-pine-600"
                 >
-                  查看矢量 JSON
-                  <ExternalLink className="h-3 w-3" />
+                  {t("查看矢量 JSON")}<ExternalLink className="h-3 w-3" />
                 </a>
               </div>
             ) : (
-              <p className="mt-2 text-xs text-ink-400">该结果不包含矢量产物。</p>
-            )}
+              <p className="mt-2 text-xs text-ink-400">{t("该结果不包含矢量产物。")}</p>
+            ))}
           </section>
         </div>
       ) : (
-        <p className="text-sm text-ink-400">未选择任务。</p>
-      )}
+        <p className="text-sm text-ink-400">{t("未选择任务。")}</p>
+      ))}
     </Modal>
   )
 }

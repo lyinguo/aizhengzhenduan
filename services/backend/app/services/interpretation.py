@@ -22,6 +22,10 @@ def generate(slide: dict, summaries: list[dict], scope: dict | None = None) -> d
     limitations: list[str] = []
 
     for summary in summaries:
+        limitations.extend(summary.get("warnings") or [])
+        if summary.get("statistics_unavailable"):
+            limitations.append(f"{summary.get('result_name') or summary.get('kind')}：当前范围缺少完整结果覆盖，需要重新分析。")
+            continue
         kind = summary.get("kind")
         if kind == "tissue_mask":
             coverage = summary.get("coverage")
@@ -44,15 +48,16 @@ def generate(slide: dict, summaries: list[dict], scope: dict | None = None) -> d
         elif kind in {"tissue_semantic", "tumor_heatmap"}:
             dist = summary.get("distribution") or []
             top = dist[0] if dist else None
-            findings.append(
-                {
-                    "label": summary.get("result_name", "组织语义分割"),
-                    "value": f"{len(dist)} 类",
-                    "detail": (
-                        f"占比最高：{top['label']} {top['percent']}%" if top else "无有效分类结果"
-                    ),
-                }
-            )
+            if dist or kind != "tumor_heatmap":
+                findings.append(
+                    {
+                        "label": summary.get("result_name", "组织语义分割"),
+                        "value": f"{len(dist)} 类",
+                        "detail": (
+                            f"占比最高：{top['label']} {top['percent']}%" if top else "无有效分类结果"
+                        ),
+                    }
+                )
             if top:
                 observations.append(
                     f"分类模型判定占比最高的组织类别为「{top['label']}」（{top['percent']}%）。"
@@ -127,6 +132,6 @@ def generate(slide: dict, summaries: list[dict], scope: dict | None = None) -> d
         "findings": findings,
         "observations": observations,
         "suggestions": suggestions,
-        "limitations": limitations,
+        "limitations": list(dict.fromkeys(limitations)),
         "generated_at": datetime.now(timezone.utc).isoformat(),
     }

@@ -8,6 +8,9 @@ import { ApiError, api, apiUrl, tokenStore } from '../../lib/api'
 import { Button, ErrorNotice, Spinner, pushToast } from '../ui'
 import { formatBytes } from './data-format'
 import type { SlideItem, UploadSession } from './data-types'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 type Phase = 'idle' | 'uploading' | 'processing' | 'done' | 'error'
 
@@ -61,6 +64,7 @@ export default function SlideUploader({
   projectId: string
   onUploaded: (slideId: string) => void
 }) {
+  useI18n()
   const [file, setFile] = useState<File | null>(null)
   const [phase, setPhase] = useState<Phase>('idle')
   const [paused, setPaused] = useState(false)
@@ -249,19 +253,18 @@ export default function SlideUploader({
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-sand-300 bg-white/60 px-4 py-4">
         <FileImage className="h-5 w-5 text-pine-600" />
         <div className="min-w-0 flex-1">
-          {file ? (
+          {t(file ? (
             <>
-              <p className="truncate text-sm font-medium text-ink">{file.name}</p>
+              <p className="truncate text-sm font-medium text-ink">{t(file.name)}</p>
               <p className="text-xs tabular-nums text-ink-400">
-                {formatBytes(file.size)}
-                {chunkBytes ? ` · 分片 ${formatBytes(chunkBytes)}` : ''}
+                {t(formatBytes(file.size))}
+                {t(chunkBytes ? ` · 分片 ${formatBytes(chunkBytes)}` : '')}
               </p>
             </>
           ) : (
             <p className="text-sm text-ink-400">
-              支持 .tif / .tiff / .svs / .ndpi / .mrxs / .scn，单文件不超过 5 GB
-            </p>
-          )}
+              {t("支持 .tif / .tiff / .svs / .ndpi / .mrxs / .scn，单文件不超过 5 GB")}</p>
+          ))}
         </div>
         <input
           ref={inputRef}
@@ -286,24 +289,22 @@ export default function SlideUploader({
           disabled={phase === 'uploading' || phase === 'processing'}
           onClick={() => inputRef.current?.click()}
         >
-          选择文件
-        </Button>
+          {t("选择文件")}</Button>
       </div>
 
-      {phase === 'idle' && file ? (
+      {t(phase === 'idle' && file ? (
         <div className="flex justify-end">
           <Button icon={<Upload className="h-4 w-4" />} loading={starting} onClick={start}>
-            开始上传
-          </Button>
+            {t("开始上传")}</Button>
         </div>
-      ) : null}
+      ) : null)}
 
-      {phase === 'uploading' ? (
+      {t(phase === 'uploading' ? (
         <div className="space-y-2 rounded-2xl border border-sand-300/70 bg-white/80 p-4">
           <div className="flex items-center justify-between text-xs text-ink-500">
-            <span>{paused ? '已暂停，可随时继续' : '正在上传分片…'}</span>
+            <span>{t(paused ? '已暂停，可随时继续' : '正在上传分片…')}</span>
             <span className="font-mono tabular-nums">
-              {formatBytes(uploaded)} / {formatBytes(total)} · {percent}%
+              {t(formatBytes(uploaded))} / {t(formatBytes(total))} · {t(percent)}%
             </span>
           </div>
           <div className="h-2 w-full overflow-hidden rounded-full bg-sand-200">
@@ -313,10 +314,9 @@ export default function SlideUploader({
             />
           </div>
           <div className="flex justify-end">
-            {paused ? (
+            {t(paused ? (
               <Button size="sm" icon={<Play className="h-4 w-4" />} onClick={resume}>
-                继续
-              </Button>
+                {t("继续")}</Button>
             ) : (
               <Button
                 size="sm"
@@ -324,49 +324,45 @@ export default function SlideUploader({
                 icon={<Pause className="h-4 w-4" />}
                 onClick={pause}
               >
-                暂停
-              </Button>
-            )}
+                {t("暂停")}</Button>
+            ))}
           </div>
         </div>
-      ) : null}
+      ) : null)}
 
-      {phase === 'processing' ? (
+      {t(phase === 'processing' ? (
         <div className="rounded-2xl border border-sand-300/70 bg-white/80">
-          <Spinner label={`分片已合并，正在导入切片（${slideState || 'validating'}）…`} />
+          <Spinner label={t(`分片已合并，正在导入切片（${slideState || 'validating'}）…`)} />
         </div>
-      ) : null}
+      ) : null)}
 
-      {phase === 'done' ? (
+      {t(phase === 'done' ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-pine-500/40 bg-pine-50 px-4 py-3 text-sm text-pine-700">
           <span className="inline-flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4" />
-            切片已导入完成
-          </span>
+            {t("切片已导入完成")}</span>
           <Button size="sm" variant="secondary" onClick={reset}>
-            继续上传
-          </Button>
+            {t("继续上传")}</Button>
         </div>
-      ) : null}
+      ) : null)}
 
-      {phase === 'error' && failure ? (
+      {t(phase === 'error' && failure ? (
         <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-coral-500/30 bg-coral-100/60 px-4 py-3 text-sm text-coral-600">
           <span className="inline-flex items-start gap-2">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            导入失败：{failure}
+            {t("导入失败：")}{t(failure)}
           </span>
           <Button size="sm" variant="accent" onClick={reset}>
-            重新选择文件
-          </Button>
+            {t("重新选择文件")}</Button>
         </div>
-      ) : null}
+      ) : null)}
 
-      {phase === 'error' && !failure && error ? (
+      {t(phase === 'error' && !failure && error ? (
         <ErrorNotice
           error={error}
           onRetry={sessionRef.current && file ? resume : file ? start : reset}
         />
-      ) : null}
+      ) : null)}
     </div>
   )
 }

@@ -15,6 +15,9 @@ import type {
   ShowcaseModelRow,
 } from './types'
 import { formatCount, shortId } from './utils'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 export interface CmsContext {
   organs: OrganRow[]
@@ -80,15 +83,15 @@ export function sectionsTab(raw: PortalRaw): CrudTabConfig<PortalSectionRow> {
         key: 'key',
         label: '标识',
         className: 'w-32',
-        render: (row) => <span className="font-mono text-xs text-ink">{row.key}</span>,
+        render: (row) => <span className="font-mono text-xs text-ink">{t(row.key)}</span>,
       },
       {
         key: 'title',
         label: '标题',
         render: (row) => (
           <div>
-            <p className="font-medium text-ink">{row.title}</p>
-            {row.subtitle ? <p className="mt-0.5 text-xs leading-relaxed text-ink-400">{row.subtitle}</p> : null}
+            <p className="font-medium text-ink">{t(row.title)}</p>
+            {t(row.subtitle ? <p className="mt-0.5 text-xs leading-relaxed text-ink-400">{t(row.subtitle)}</p> : null)}
           </div>
         ),
       },
@@ -99,8 +102,8 @@ export function sectionsTab(raw: PortalRaw): CrudTabConfig<PortalSectionRow> {
         render: (row) =>
           row.cta_label ? (
             <div className="text-xs">
-              <p className="text-ink">{row.cta_label}</p>
-              <p className="font-mono text-ink-400">{row.cta_href || '—'}</p>
+              <p className="text-ink">{t(row.cta_label)}</p>
+              <p className="font-mono text-ink-400">{t(row.cta_href || '—')}</p>
             </div>
           ) : (
             <span className="text-xs text-ink-300">—</span>
@@ -141,7 +144,7 @@ export function statsTab(raw: PortalRaw): CrudTabConfig<PortalStatRow> {
       {
         key: 'label',
         label: '标签',
-        render: (row) => <span className="font-medium text-ink">{row.label}</span>,
+        render: (row) => <span className="font-medium text-ink">{t(row.label)}</span>,
       },
       {
         key: 'value',
@@ -149,15 +152,15 @@ export function statsTab(raw: PortalRaw): CrudTabConfig<PortalStatRow> {
         className: 'w-40',
         render: (row) => (
           <span className="tabular-nums text-ink">
-            {row.value}
-            {row.unit ? <span className="ml-1 text-xs text-ink-400">{row.unit}</span> : null}
+            {t(row.value)}
+            {t(row.unit ? <span className="ml-1 text-xs text-ink-400">{t(row.unit)}</span> : null)}
           </span>
         ),
       },
       {
         key: 'note',
         label: '备注',
-        render: (row) => <span className="text-xs text-ink-400">{row.note || '—'}</span>,
+        render: (row) => <span className="text-xs text-ink-400">{t(row.note || '—')}</span>,
       },
     ],
     fields: [
@@ -184,22 +187,22 @@ export function organsTab(raw: PortalRaw): CrudTabConfig<OrganRow> {
         key: 'code',
         label: '代码',
         className: 'w-32',
-        render: (row) => <span className="font-mono text-xs text-ink">{row.code}</span>,
+        render: (row) => <span className="font-mono text-xs text-ink">{t(row.code)}</span>,
       },
       {
         key: 'name',
         label: '名称',
         render: (row) => (
           <div>
-            <p className="font-medium text-ink">{row.name_zh}</p>
-            <p className="text-xs text-ink-400">{row.name_en}</p>
+            <p className="font-medium text-ink">{t(row.name_zh)}</p>
+            <p className="text-xs text-ink-400">{t(row.name_en)}</p>
           </div>
         ),
       },
       {
         key: 'description',
         label: '描述',
-        render: (row) => <span className="text-xs text-ink-400">{row.description || '—'}</span>,
+        render: (row) => <span className="text-xs text-ink-400">{t(row.description || '—')}</span>,
       },
     ],
     fields: [
@@ -224,21 +227,21 @@ export function cancerTypesTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfig<C
       {
         key: 'organ',
         label: '所属器官',
-        render: (row) => <span className="text-ink">{organName(ctx, row.organ_id)}</span>,
+        render: (row) => <span className="text-ink">{t(organName(ctx, row.organ_id))}</span>,
       },
       {
         key: 'code',
         label: '代码',
         className: 'w-28',
-        render: (row) => <span className="font-mono text-xs text-ink">{row.code}</span>,
+        render: (row) => <span className="font-mono text-xs text-ink">{t(row.code)}</span>,
       },
       {
         key: 'name',
         label: '名称',
         render: (row) => (
           <div>
-            <p className="font-medium text-ink">{row.name_zh}</p>
-            {row.name_en ? <p className="text-xs text-ink-400">{row.name_en}</p> : null}
+            <p className="font-medium text-ink">{t(row.name_zh)}</p>
+            {t(row.name_en ? <p className="text-xs text-ink-400">{t(row.name_en)}</p> : null)}
           </div>
         ),
       },
@@ -247,8 +250,8 @@ export function cancerTypesTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfig<C
         label: '队列',
         render: (row) => (
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-xs text-ink-400">{row.cohort || '—'}</span>
-            {row.is_private ? <Badge tone="coral">私有</Badge> : null}
+            <span className="font-mono text-xs text-ink-400">{t(row.cohort || '—')}</span>
+            {t(row.is_private ? <Badge tone="coral">{t("私有")}</Badge> : null)}
           </div>
         ),
       },
@@ -285,21 +288,21 @@ export function annotationCategoriesTab(raw: PortalRaw, ctx: CmsContext): CrudTa
         label: '名称',
         render: (row) => (
           <div>
-            <p className="font-medium text-ink">{row.name}</p>
-            {row.name_en ? <p className="text-xs text-ink-400">{row.name_en}</p> : null}
+            <p className="font-medium text-ink">{t(row.name)}</p>
+            {t(row.name_en ? <p className="text-xs text-ink-400">{t(row.name_en)}</p> : null)}
           </div>
         ),
       },
       {
         key: 'organ',
         label: '器官',
-        render: (row) => <span className="text-xs text-ink-400">{organName(ctx, row.organ_id)}</span>,
+        render: (row) => <span className="text-xs text-ink-400">{t(organName(ctx, row.organ_id))}</span>,
       },
       {
         key: 'instances',
         label: '实例数',
         className: 'w-28 text-right',
-        render: (row) => <span className="tabular-nums text-ink">{formatCount(row.instances)}</span>,
+        render: (row) => <span className="tabular-nums text-ink">{t(formatCount(row.instances))}</span>,
       },
       {
         key: 'color',
@@ -309,7 +312,7 @@ export function annotationCategoriesTab(raw: PortalRaw, ctx: CmsContext): CrudTa
           row.color ? (
             <span className="inline-flex items-center gap-1.5">
               <span className="h-3 w-3 rounded-full border border-sand-300" style={{ backgroundColor: row.color }} />
-              <span className="font-mono text-xs text-ink-400">{row.color}</span>
+              <span className="font-mono text-xs text-ink-400">{t(row.color)}</span>
             </span>
           ) : (
             <span className="text-xs text-ink-300">—</span>
@@ -340,15 +343,15 @@ export function showcaseModelsTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfi
         key: 'key',
         label: '标识',
         className: 'w-28',
-        render: (row) => <span className="font-mono text-xs text-ink">{row.key}</span>,
+        render: (row) => <span className="font-mono text-xs text-ink">{t(row.key)}</span>,
       },
       {
         key: 'title',
         label: '标题',
         render: (row) => (
           <div>
-            <p className="font-medium text-ink">{row.title}</p>
-            {row.subtitle ? <p className="font-mono text-xs text-ink-400">{row.subtitle}</p> : null}
+            <p className="font-medium text-ink">{t(row.title)}</p>
+            {t(row.subtitle ? <p className="font-mono text-xs text-ink-400">{t(row.subtitle)}</p> : null)}
           </div>
         ),
       },
@@ -356,12 +359,12 @@ export function showcaseModelsTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfi
         key: 'kind',
         label: '任务类型',
         className: 'w-44',
-        render: (row) => <Badge tone="pine">{kindLabel(ctx, row.kind)}</Badge>,
+        render: (row) => <Badge tone="pine">{t(kindLabel(ctx, row.kind))}</Badge>,
       },
       {
         key: 'badge',
         label: '徽标',
-        render: (row) => <span className="text-xs uppercase tracking-wide text-ink-400">{row.badge || '—'}</span>,
+        render: (row) => <span className="text-xs uppercase tracking-wide text-ink-400">{t(row.badge || '—')}</span>,
       },
     ],
     fields: [
@@ -405,8 +408,8 @@ export function demoSlidesTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfig<De
         label: '标题',
         render: (row) => (
           <div>
-            <p className="font-medium text-ink">{row.title}</p>
-            {row.description ? <p className="mt-0.5 text-xs leading-relaxed text-ink-400">{row.description}</p> : null}
+            <p className="font-medium text-ink">{t(row.title)}</p>
+            {t(row.description ? <p className="mt-0.5 text-xs leading-relaxed text-ink-400">{t(row.description)}</p> : null)}
           </div>
         ),
       },
@@ -415,8 +418,8 @@ export function demoSlidesTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfig<De
         label: '切片',
         render: (row) => (
           <div>
-            <p className="text-xs text-ink">{slideName(ctx, row.slide_id)}</p>
-            <p className="font-mono text-[11px] text-ink-300">{shortId(row.slide_id)}</p>
+            <p className="text-xs text-ink">{t(slideName(ctx, row.slide_id))}</p>
+            <p className="font-mono text-[11px] text-ink-300">{t(shortId(row.slide_id))}</p>
           </div>
         ),
       },
@@ -424,7 +427,7 @@ export function demoSlidesTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfig<De
         key: 'organ',
         label: '器官代码',
         className: 'w-28',
-        render: (row) => <span className="font-mono text-xs text-ink-400">{row.organ_code || '—'}</span>,
+        render: (row) => <span className="font-mono text-xs text-ink-400">{t(row.organ_code || '—')}</span>,
       },
     ],
     fields: [
@@ -459,17 +462,17 @@ export function stepsTab(raw: PortalRaw): CrudTabConfig<PortalStepRow> {
         key: 'no',
         label: '序号',
         className: 'w-20',
-        render: (row) => <span className="font-mono text-xs text-ink">{row.step_no}</span>,
+        render: (row) => <span className="font-mono text-xs text-ink">{t(row.step_no)}</span>,
       },
       {
         key: 'title',
         label: '标题',
-        render: (row) => <span className="font-medium text-ink">{row.title}</span>,
+        render: (row) => <span className="font-medium text-ink">{t(row.title)}</span>,
       },
       {
         key: 'description',
         label: '描述',
-        render: (row) => <span className="text-xs leading-relaxed text-ink-400">{row.description || '—'}</span>,
+        render: (row) => <span className="text-xs leading-relaxed text-ink-400">{t(row.description || '—')}</span>,
       },
     ],
     fields: [

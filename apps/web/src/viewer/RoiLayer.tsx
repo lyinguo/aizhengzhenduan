@@ -5,6 +5,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { clamp, formatAreaMm2 } from './format'
 import type { RoiRect, ViewerApi, ViewerSlide, ViewportInfo } from './types'
+// localized-interface-v1
+import { t, useI18n } from "../lib/i18n"
+
 
 interface RoiLayerProps {
   svgRef: React.RefObject<SVGSVGElement>
@@ -24,6 +27,7 @@ interface Draft {
 }
 
 export default function RoiLayer({ svgRef, info, roi, roiTool, slide, apiRef, onRoiChange }: RoiLayerProps) {
+  useI18n()
   const surfaceRef = useRef<HTMLDivElement>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
 
@@ -92,7 +96,7 @@ export default function RoiLayer({ svgRef, info, roi, roiTool, slide, apiRef, on
 
   return (
     <>
-      {info && roi ? (
+      {t(info && roi ? (
         <svg
           ref={svgRef}
           xmlns="http://www.w3.org/2000/svg"
@@ -131,22 +135,22 @@ export default function RoiLayer({ svgRef, info, roi, roiTool, slide, apiRef, on
               fontFamily="JetBrains Mono, Menlo, Consolas, monospace"
               fill="#FBFAF6"
             >
-              {`ROI ${Math.round(roi.width)}×${Math.round(roi.height)} px`}
+              {t(`ROI ${Math.round(roi.width)}×${Math.round(roi.height)} px`)}
             </text>
           </g>
         </svg>
-      ) : null}
+      ) : null)}
 
       <div
         ref={surfaceRef}
         role="application"
-        aria-label="框选 ROI 区域"
+        aria-label={t("框选 ROI 区域")}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         className={`absolute inset-0 z-10 ${roiTool ? 'cursor-crosshair' : 'pointer-events-none'}`}
       >
-        {draftRect ? (
+        {t(draftRect ? (
           <div
             className="pointer-events-none absolute border-2 border-dashed border-amber-400 bg-amber-400/10"
             style={{
@@ -156,17 +160,17 @@ export default function RoiLayer({ svgRef, info, roi, roiTool, slide, apiRef, on
               height: draftRect.height,
             }}
           />
-        ) : null}
+        ) : null)}
       </div>
 
-      {roi && info ? (
+      {t(roi && info ? (
         <div className="pointer-events-none absolute left-3 top-3 z-10 rounded-lg bg-canvas/85 px-2.5 py-1 font-mono text-[11px] text-sand-100">
-          {`ROI ${Math.round(roi.width)}×${Math.round(roi.height)} px · ${formatAreaMm2(
+          {t(`ROI ${Math.round(roi.width)}×${Math.round(roi.height)} px · ${formatAreaMm2(
             roi.width * roi.height,
             slide.mpp_x,
-          )}`}
+          )}`)}
         </div>
-      ) : null}
+      ) : null)}
     </>
   )
 }

@@ -1,5 +1,8 @@
 /** 统一状态着色：queued 灰、running 松绿、succeeded 深绿、failed/canceled 珊瑚。 */
 import { Badge } from '../ui'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 interface StateStyle {
   tone: 'neutral' | 'pine' | 'coral' | 'teal' | 'warn'
@@ -35,12 +38,13 @@ export function stateLabel(state?: string | null): string {
 }
 
 export default function StateBadge({ state }: { state?: string | null }) {
+  useI18n()
   if (!state) return <Badge tone="neutral">—</Badge>
   const style = STATE_STYLE[state]
-  if (!style) return <Badge tone="neutral">{state}</Badge>
+  if (!style) return <Badge tone="neutral">{t(state)}</Badge>
   return (
     <Badge tone={style.tone} className={style.className}>
-      {style.label}
+      {t(style.label)}
     </Badge>
   )
 }

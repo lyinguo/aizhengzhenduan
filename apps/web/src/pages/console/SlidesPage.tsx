@@ -20,6 +20,9 @@ import SlideTable from '../../components/console/data-SlideTable'
 import SlideUploader from '../../components/console/data-SlideUploader'
 import { errorText } from '../../components/console/data-format'
 import type { ProjectItem, SlideItem, SlideListResponse } from '../../components/console/data-types'
+// localized-interface-v1
+import { t, useI18n } from "../../lib/i18n"
+
 
 const LIMIT = 12
 
@@ -38,6 +41,7 @@ const ROLE_LABEL: Record<string, string> = {
 }
 
 export default function SlidesPage() {
+  useI18n()
   const navigate = useNavigate()
   const [projects, setProjects] = useState<ProjectItem[]>([])
   const [projectId, setProjectId] = useState('')
@@ -146,8 +150,8 @@ export default function SlidesPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <SectionTitle
           eyebrow="Slides"
-          title="切片库"
-          description="按项目浏览全切片图像，支持分片续传上传、状态筛选与归档。"
+          title={t("切片库")}
+          description={t("按项目浏览全切片图像，支持分片续传上传、状态筛选与归档。")}
         />
         <div className="flex flex-wrap gap-2">
           <Button
@@ -155,23 +159,21 @@ export default function SlidesPage() {
             icon={<RefreshCw className="h-4 w-4" />}
             onClick={() => void loadSlides()}
           >
-            刷新
-          </Button>
+            {t("刷新")}</Button>
           <Button
             icon={<Upload className="h-4 w-4" />}
             disabled={!projectId || !canUpload}
             onClick={() => setUploadOpen(true)}
           >
-            上传切片
-          </Button>
+            {t("上传切片")}</Button>
         </div>
       </div>
 
-      {projectsError ? <ErrorNotice error={projectsError} /> : null}
+      {t(projectsError ? <ErrorNotice error={projectsError} /> : null)}
 
       <Card className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_1.6fr_1fr]">
-          <Field label="项目">
+          <Field label={t("项目")}>
             <Select
               value={projectId}
               onChange={(event) => {
@@ -179,20 +181,19 @@ export default function SlidesPage() {
                 setOffset(0)
               }}
             >
-              {projects.length === 0 ? <option value="">暂无项目</option> : null}
-              {projects.map((project) => (
+              {t(projects.length === 0 ? <option value="">{t("暂无项目")}</option> : null)}
+              {t(projects.map((project) => (
                 <option key={project.id} value={project.id}>
-                  {project.name}（{ROLE_LABEL[project.role] ?? project.role} ·{' '}
-                  {project.slide_count} 张）
-                </option>
-              ))}
+                  {t(project.name)}（{t(ROLE_LABEL[project.role] ?? project.role)} ·{t(' ')}
+                  {t(project.slide_count)} {t("张）")}</option>
+              )))}
             </Select>
           </Field>
-          <Field label="搜索">
+          <Field label={t("搜索")}>
             <div className="flex gap-2">
               <Input
                 value={keyword}
-                placeholder="按切片名称搜索"
+                placeholder={t("按切片名称搜索")}
                 onChange={(event) => setKeyword(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') applySearch()
@@ -203,11 +204,10 @@ export default function SlidesPage() {
                 icon={<Search className="h-4 w-4" />}
                 onClick={applySearch}
               >
-                搜索
-              </Button>
+                {t("搜索")}</Button>
             </div>
           </Field>
-          <Field label="状态">
+          <Field label={t("状态")}>
             <Select
               value={stateFilter}
               onChange={(event) => {
@@ -215,30 +215,29 @@ export default function SlidesPage() {
                 setOffset(0)
               }}
             >
-              {STATE_OPTIONS.map((option) => (
+              {t(STATE_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
-                  {option.label}
+                  {t(option.label)}
                 </option>
-              ))}
+              )))}
             </Select>
           </Field>
         </div>
 
-        {loading ? (
-          <Spinner label="正在加载切片…" />
+        {t(loading ? (
+          <Spinner label={t("正在加载切片…")} />
         ) : error ? (
           <ErrorNotice error={error} onRetry={() => void loadSlides()} />
         ) : !projectId ? (
-          <EmptyState title="暂无项目" description="请先在项目与成员中创建项目。" />
+          <EmptyState title={t("暂无项目")} description={t("请先在项目与成员中创建项目。")} />
         ) : !data || data.items.length === 0 ? (
           <EmptyState
-            title="没有符合条件的切片"
-            description="可以调整搜索词、切换状态，或上传新的切片文件。"
+            title={t("没有符合条件的切片")}
+            description={t("可以调整搜索词、切换状态，或上传新的切片文件。")}
             action={
               canUpload ? (
                 <Button size="sm" onClick={() => setUploadOpen(true)}>
-                  上传切片
-                </Button>
+                  {t("上传切片")}</Button>
               ) : null
             }
           />
@@ -250,12 +249,11 @@ export default function SlidesPage() {
             onOpen={openViewer}
             onArchive={(slide) => setArchiveTarget(slide)}
           />
-        )}
+        ))}
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-sand-200 pt-3 text-xs text-ink-400">
           <span className="tabular-nums">
-            共 {total} 张 · 第 {page}/{pageCount} 页
-          </span>
+            {t("共")}{t(total)} {t("张 · 第")}{t(page)}/{t(pageCount)} {t("页")}</span>
           <div className="flex gap-2">
             <Button
               size="sm"
@@ -264,8 +262,7 @@ export default function SlidesPage() {
               icon={<ChevronLeft className="h-3.5 w-3.5" />}
               onClick={() => setOffset(Math.max(0, offset - LIMIT))}
             >
-              上一页
-            </Button>
+              {t("上一页")}</Button>
             <Button
               size="sm"
               variant="secondary"
@@ -273,14 +270,13 @@ export default function SlidesPage() {
               icon={<ChevronRight className="h-3.5 w-3.5" />}
               onClick={() => setOffset(offset + LIMIT)}
             >
-              下一页
-            </Button>
+              {t("下一页")}</Button>
           </div>
         </div>
       </Card>
 
-      <Modal open={uploadOpen} title="上传切片" onClose={() => setUploadOpen(false)}>
-        {projectId ? (
+      <Modal open={uploadOpen} title={t("上传切片")} onClose={() => setUploadOpen(false)}>
+        {t(projectId ? (
           <SlideUploader
             projectId={projectId}
             onUploaded={() => {
@@ -289,28 +285,25 @@ export default function SlidesPage() {
             }}
           />
         ) : (
-          <p className="text-sm text-ink-400">请先选择项目。</p>
-        )}
+          <p className="text-sm text-ink-400">{t("请先选择项目。")}</p>
+        ))}
       </Modal>
 
       <Modal
         open={Boolean(archiveTarget)}
-        title="确认归档切片"
+        title={t("确认归档切片")}
         onClose={() => setArchiveTarget(null)}
         footer={
           <>
             <Button variant="secondary" onClick={() => setArchiveTarget(null)}>
-              取消
-            </Button>
+              {t("取消")}</Button>
             <Button variant="danger" loading={archiving} onClick={confirmArchive}>
-              确认归档
-            </Button>
+              {t("确认归档")}</Button>
           </>
         }
       >
         <p className="text-sm leading-relaxed text-ink-500">
-          归档后切片「{archiveTarget?.name}」将不再出现在默认列表中，且无法恢复为就绪状态。
-        </p>
+          {t("归档后切片「")}{t(archiveTarget?.name)}{t("」将不再出现在默认列表中，且无法恢复为就绪状态。")}</p>
       </Modal>
     </div>
   )
