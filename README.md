@@ -1,5 +1,7 @@
 # 层析阅片台 · Lamina Workbench
 
+2026-12-10 第二轮已部署正式站：真实SHG/HER2、研究肺癌分割、九类组织/五类细胞、本机Qwen报告、分析依据证据图及动态双语。见[完整16项验收表](docs/parity-round2/status.md)、[启动与实际测试入口](docs/parity-round2/production-deployment.md)、[未完全解决的问题及影响](docs/parity-round2/remaining-blockers.md)。肺癌漏检、跨器官覆盖与模型质量限制如实保留，不能理解为16项效果全部通过。
+
 2026-12-10 功能修复：ROI 统计/裁剪/解读、报告队列与历史、局部证据、PDF/MD/HTML、演示筛选、自动导览、界面中英文和 PNG。
 逐项范围、跳过的模型资源依赖和测试步骤见 [功能修复与验收说明](docs/functional-fixes-20261210.md)。
 实际测试数据和浏览器操作记录见 [本次验收记录](docs/validation-20261210.md)。
