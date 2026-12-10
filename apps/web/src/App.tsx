@@ -1,0 +1,40 @@
+import { Navigate, Route, Routes } from 'react-router-dom'
+import { ToastHost } from './components/ui'
+import PortalLayout from './layouts/PortalLayout'
+import ConsoleLayout from './layouts/ConsoleLayout'
+import HomePage from './pages/portal/HomePage'
+import ViewerPage from './pages/portal/ViewerPage'
+import LoginPage from './pages/console/LoginPage'
+import DashboardPage from './pages/console/DashboardPage'
+import CmsPage from './pages/console/CmsPage'
+import SlidesPage from './pages/console/SlidesPage'
+import DatasetsPage from './pages/console/DatasetsPage'
+import ModelsPage from './pages/console/ModelsPage'
+import JobsPage from './pages/console/JobsPage'
+import UsersPage from './pages/console/UsersPage'
+
+export default function App() {
+  return (
+    <>
+      <Routes>
+        <Route element={<PortalLayout />}>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/viewer" element={<ViewerPage />} />
+          <Route path="/viewer/:slideId" element={<ViewerPage />} />
+        </Route>
+        <Route path="/console/login" element={<LoginPage />} />
+        <Route path="/console" element={<ConsoleLayout />}>
+          <Route index element={<DashboardPage />} />
+          <Route path="cms" element={<CmsPage />} />
+          <Route path="slides" element={<SlidesPage />} />
+          <Route path="datasets" element={<DatasetsPage />} />
+          <Route path="models" element={<ModelsPage />} />
+          <Route path="jobs" element={<JobsPage />} />
+          <Route path="users" element={<UsersPage />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+      <ToastHost />
+    </>
+  )
+}

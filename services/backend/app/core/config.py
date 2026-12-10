@@ -1,0 +1,109 @@
+"""运行配置：全部通过环境变量注入，容器与本地开发共用。"""
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_name: str = "层析阅片台 Lamina Workbench"
+    app_version: str = "1.0.0"
+    api_prefix: str = "/api/v1"
+    app_secret: str = "change-me-in-production"
+    access_token_expire_minutes: int = 60 * 24
+
+    database_url: str = "mysql+pymysql://lamina:lamina@127.0.0.1:3306/lamina?charset=utf8mb4"
+
+    data_root: Path = Path("/data")
+    # 数据子目录
+    slides_dir: str = "slides"
+    uploads_dir: str = "uploads"
+    results_dir: str = "results"
+    tile_cache_dir: str = "tile-cache"
+    datasets_dir: str = "datasets"
+    models_dir: str = "models"
+    exports_dir: str = "exports"
+
+    # 上传限制
+    max_upload_bytes: int = 5 * 1024**3
+    upload_chunk_bytes: int = 16 * 1024**2
+    upload_session_hours: int = 24
+
+    # 切片限制
+    max_slide_edge: int = 150_000
+    max_slide_pixels: int = 12_000_000_000
+    dzi_tile_size: int = 254
+    dzi_overlap: int = 1
+    jpeg_quality: int = 85
+
+    # 分析
+    analysis_default_device: str = "cpu"
+    analysis_batch_size: int = 8
+    job_lease_seconds: int = 45
+    job_timeout_seconds: int = 900
+    max_analysis_cells: int = 50_000_000
+
+    # 模型
+    hf_endpoint: str = "https://hf-mirror.com"
+    sam_weights_url: str = "https://dl.fbaipublicfiles.com/segment_anything/sam_vit_b_01ec64.pth"
+    phikon_repo: str = "owkin/phikon-v2"
+    enable_heavy_models: bool = True
+
+    # 演示与样例数据
+    seed_on_startup: bool = True
+    precompute_demo_results: bool = True
+    default_admin_username: str = "admin"
+    default_admin_password: str = "Lamina@2026"
+
+    cors_origins: str = "*"
+
+    @property
+    def slides_path(self) -> Path:
+        return self.data_root / self.slides_dir
+
+    @property
+    def uploads_path(self) -> Path:
+        return self.data_root / self.uploads_dir
+
+    @property
+    def results_path(self) -> Path:
+        return self.data_root / self.results_dir
+
+    @property
+    def tile_cache_path(self) -> Path:
+        return self.data_root / self.tile_cache_dir
+
+    @property
+    def datasets_path(self) -> Path:
+        return self.data_root / self.datasets_dir
+
+    @property
+    def models_path(self) -> Path:
+        return self.data_root / self.models_dir
+
+    @property
+    def exports_path(self) -> Path:
+        return self.data_root / self.exports_dir
+
+    def ensure_dirs(self) -> None:
+        for p in (
+            self.slides_path,
+            self.uploads_path,
+            self.results_path,
+            self.tile_cache_path,
+            self.datasets_path,
+            self.models_path,
+            self.exports_path,
+        ):
+            p.mkdir(parents=True, exist_ok=True)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    settings = Settings()
+    settings.ensure_dirs()
+    return settings

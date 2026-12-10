@@ -1,0 +1,317 @@
+/** 切片库：项目切换、搜索/状态筛选、缩略图列表、分片续传上传与归档。 */
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { ChevronLeft, ChevronRight, RefreshCw, Search, Upload } from 'lucide-react'
+import { api } from '../../lib/api'
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorNotice,
+  Field,
+  Input,
+  Modal,
+  SectionTitle,
+  Select,
+  Spinner,
+  pushToast,
+} from '../../components/ui'
+import SlideTable from '../../components/console/data-SlideTable'
+import SlideUploader from '../../components/console/data-SlideUploader'
+import { errorText } from '../../components/console/data-format'
+import type { ProjectItem, SlideItem, SlideListResponse } from '../../components/console/data-types'
+
+const LIMIT = 12
+
+const STATE_OPTIONS = [
+  { value: '', label: '全部状态（不含归档）' },
+  { value: 'ready', label: '就绪' },
+  { value: 'validating', label: '校验中' },
+  { value: 'failed', label: '失败' },
+  { value: 'archived', label: '已归档' },
+]
+
+const ROLE_LABEL: Record<string, string> = {
+  admin: '管理员',
+  researcher: '研究员',
+  observer: '观察者',
+}
+
+export default function SlidesPage() {
+  const navigate = useNavigate()
+  const [projects, setProjects] = useState<ProjectItem[]>([])
+  const [projectId, setProjectId] = useState('')
+  const [projectsError, setProjectsError] = useState<unknown>(null)
+  const [keyword, setKeyword] = useState('')
+  const [appliedKeyword, setAppliedKeyword] = useState('')
+  const [stateFilter, setStateFilter] = useState('')
+  const [offset, setOffset] = useState(0)
+  const [data, setData] = useState<SlideListResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<unknown>(null)
+  const [uploadOpen, setUploadOpen] = useState(false)
+  const [archiveTarget, setArchiveTarget] = useState<SlideItem | null>(null)
+  const [archiving, setArchiving] = useState(false)
+
+  useEffect(() => {
+    api
+      .get<{ items: ProjectItem[] }>('/projects')
+      .then((res) => {
+        setProjects(res.items)
+        setProjectId((current) => current || res.items[0]?.id || '')
+      })
+      .catch((err) => setProjectsError(err))
+  }, [])
+
+  const loadSlides = useCallback(
+    async (silent = false) => {
+      if (!projectId) {
+        setLoading(false)
+        return
+      }
+      if (!silent) {
+        setLoading(true)
+        setError(null)
+      }
+      try {
+        const res = await api.get<SlideListResponse>(`/projects/${projectId}/slides`, {
+          q: appliedKeyword || undefined,
+          state: stateFilter || undefined,
+          limit: LIMIT,
+          offset,
+        })
+        setData(res)
+      } catch (err) {
+        if (!silent) setError(err)
+      } finally {
+        if (!silent) setLoading(false)
+      }
+    },
+    [projectId, appliedKeyword, stateFilter, offset],
+  )
+
+  useEffect(() => {
+    void loadSlides()
+  }, [loadSlides])
+
+  const hasPending = useMemo(
+    () => (data?.items ?? []).some((slide) => slide.state === 'validating'),
+    [data],
+  )
+
+  // 存在导入中的切片时轮询列表
+  useEffect(() => {
+    if (!hasPending) return
+    const timer = window.setInterval(() => {
+      void loadSlides(true)
+    }, 3000)
+    return () => window.clearInterval(timer)
+  }, [hasPending, loadSlides])
+
+  const currentProject = projects.find((project) => project.id === projectId)
+  const canArchive = currentProject?.role === 'admin'
+  const canUpload = currentProject?.role !== 'observer'
+
+  const applySearch = () => {
+    setOffset(0)
+    setAppliedKeyword(keyword.trim())
+  }
+
+  const openViewer = (slide: SlideItem) => {
+    navigate(`/viewer?project=${projectId}&slide=${slide.id}`)
+    pushToast('已跳转阅片器；若未自动载入该切片，请在阅片器中手动选择', 'info')
+  }
+
+  const confirmArchive = async () => {
+    if (!archiveTarget) return
+    setArchiving(true)
+    try {
+      await api.post(`/projects/${projectId}/slides/${archiveTarget.id}/archive`)
+      pushToast(`切片「${archiveTarget.name}」已归档`, 'success')
+      setArchiveTarget(null)
+      void loadSlides(true)
+    } catch (err) {
+      pushToast(errorText(err), 'error')
+    } finally {
+      setArchiving(false)
+    }
+  }
+
+  const total = data?.total ?? 0
+  const page = Math.floor(offset / LIMIT) + 1
+  const pageCount = Math.max(1, Math.ceil(total / LIMIT))
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <SectionTitle
+          eyebrow="Slides"
+          title="切片库"
+          description="按项目浏览全切片图像，支持分片续传上传、状态筛选与归档。"
+        />
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="secondary"
+            icon={<RefreshCw className="h-4 w-4" />}
+            onClick={() => void loadSlides()}
+          >
+            刷新
+          </Button>
+          <Button
+            icon={<Upload className="h-4 w-4" />}
+            disabled={!projectId || !canUpload}
+            onClick={() => setUploadOpen(true)}
+          >
+            上传切片
+          </Button>
+        </div>
+      </div>
+
+      {projectsError ? <ErrorNotice error={projectsError} /> : null}
+
+      <Card className="space-y-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_1.6fr_1fr]">
+          <Field label="项目">
+            <Select
+              value={projectId}
+              onChange={(event) => {
+                setProjectId(event.target.value)
+                setOffset(0)
+              }}
+            >
+              {projects.length === 0 ? <option value="">暂无项目</option> : null}
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.name}（{ROLE_LABEL[project.role] ?? project.role} ·{' '}
+                  {project.slide_count} 张）
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="搜索">
+            <div className="flex gap-2">
+              <Input
+                value={keyword}
+                placeholder="按切片名称搜索"
+                onChange={(event) => setKeyword(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') applySearch()
+                }}
+              />
+              <Button
+                variant="secondary"
+                icon={<Search className="h-4 w-4" />}
+                onClick={applySearch}
+              >
+                搜索
+              </Button>
+            </div>
+          </Field>
+          <Field label="状态">
+            <Select
+              value={stateFilter}
+              onChange={(event) => {
+                setStateFilter(event.target.value)
+                setOffset(0)
+              }}
+            >
+              {STATE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+
+        {loading ? (
+          <Spinner label="正在加载切片…" />
+        ) : error ? (
+          <ErrorNotice error={error} onRetry={() => void loadSlides()} />
+        ) : !projectId ? (
+          <EmptyState title="暂无项目" description="请先在项目与成员中创建项目。" />
+        ) : !data || data.items.length === 0 ? (
+          <EmptyState
+            title="没有符合条件的切片"
+            description="可以调整搜索词、切换状态，或上传新的切片文件。"
+            action={
+              canUpload ? (
+                <Button size="sm" onClick={() => setUploadOpen(true)}>
+                  上传切片
+                </Button>
+              ) : null
+            }
+          />
+        ) : (
+          <SlideTable
+            projectId={projectId}
+            slides={data.items}
+            canArchive={canArchive}
+            onOpen={openViewer}
+            onArchive={(slide) => setArchiveTarget(slide)}
+          />
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-sand-200 pt-3 text-xs text-ink-400">
+          <span className="tabular-nums">
+            共 {total} 张 · 第 {page}/{pageCount} 页
+          </span>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={offset === 0 || loading}
+              icon={<ChevronLeft className="h-3.5 w-3.5" />}
+              onClick={() => setOffset(Math.max(0, offset - LIMIT))}
+            >
+              上一页
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={offset + LIMIT >= total || loading}
+              icon={<ChevronRight className="h-3.5 w-3.5" />}
+              onClick={() => setOffset(offset + LIMIT)}
+            >
+              下一页
+            </Button>
+          </div>
+        </div>
+      </Card>
+
+      <Modal open={uploadOpen} title="上传切片" onClose={() => setUploadOpen(false)}>
+        {projectId ? (
+          <SlideUploader
+            projectId={projectId}
+            onUploaded={() => {
+              setOffset(0)
+              void loadSlides(true)
+            }}
+          />
+        ) : (
+          <p className="text-sm text-ink-400">请先选择项目。</p>
+        )}
+      </Modal>
+
+      <Modal
+        open={Boolean(archiveTarget)}
+        title="确认归档切片"
+        onClose={() => setArchiveTarget(null)}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setArchiveTarget(null)}>
+              取消
+            </Button>
+            <Button variant="danger" loading={archiving} onClick={confirmArchive}>
+              确认归档
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm leading-relaxed text-ink-500">
+          归档后切片「{archiveTarget?.name}」将不再出现在默认列表中，且无法恢复为就绪状态。
+        </p>
+      </Modal>
+    </div>
+  )
+}

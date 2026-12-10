@@ -1,0 +1,12 @@
+-- 业务库由 MYSQL_DATABASE 创建，这里只补充字符集与附加库
+CREATE DATABASE IF NOT EXISTS lamina
+  DEFAULT CHARACTER SET utf8mb4
+  DEFAULT COLLATE utf8mb4_unicode_ci;
+
+CREATE DATABASE IF NOT EXISTS lamina_metrics
+  DEFAULT CHARACTER SET utf8mb4
+  DEFAULT COLLATE utf8mb4_unicode_ci;
+
+GRANT ALL PRIVILEGES ON lamina.* TO 'lamina'@'%';
+GRANT ALL PRIVILEGES ON lamina_metrics.* TO 'lamina'@'%';
+FLUSH PRIVILEGES;

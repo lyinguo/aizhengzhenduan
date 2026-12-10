@@ -1,0 +1,13 @@
+# 前端构建上下文为仓库根目录
+.git
+.gitignore
+**/node_modules
+apps/web/dist
+apps/web/openapi.json
+**/__pycache__
+**/*.pyc
+services/backend/data
+services/backend/.venv
+*.log
+.env
+data

@@ -1,0 +1,122 @@
+name: lamina-workbench
+
+services:
+  mysql:
+    image: ${MYSQL_IMAGE:-mysql:8.0}
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-lamina-root}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-lamina}
+      MYSQL_USER: ${MYSQL_USER:-lamina}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-lamina}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --max_allowed_packet=256M
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./infra/mysql/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-lamina-root}"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    networks:
+      - internal
+
+  api:
+    build:
+      context: ./services/backend
+      args:
+        BASE_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: mysql+pymysql://${MYSQL_USER:-lamina}:${MYSQL_PASSWORD:-lamina}@mysql:3306/${MYSQL_DATABASE:-lamina}?charset=utf8mb4
+      DATA_ROOT: /data
+    volumes:
+      - lamina_data:/data
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health/live')"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+    networks:
+      - internal
+      - web
+
+  worker:
+    build:
+      context: ./services/backend
+      args:
+        BASE_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: mysql+pymysql://${MYSQL_USER:-lamina}:${MYSQL_PASSWORD:-lamina}@mysql:3306/${MYSQL_DATABASE:-lamina}?charset=utf8mb4
+      DATA_ROOT: /data
+    command: ["python", "-m", "app.worker", "--device", "cpu", "--name", "worker-cpu"]
+    volumes:
+      - lamina_data:/data
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - internal
+
+  worker-cuda:
+    profiles: ["cuda"]
+    build:
+      context: ./services/backend
+      args:
+        BASE_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: mysql+pymysql://${MYSQL_USER:-lamina}:${MYSQL_PASSWORD:-lamina}@mysql:3306/${MYSQL_DATABASE:-lamina}?charset=utf8mb4
+      DATA_ROOT: /data
+    command: ["python", "-m", "app.worker", "--device", "cuda", "--name", "worker-cuda"]
+    volumes:
+      - lamina_data:/data
+    depends_on:
+      mysql:
+        condition: service_healthy
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${LAMINA_GPU_DEVICE_ID:-0}"]
+              capabilities: [gpu]
+    networks:
+      - internal
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:20-alpine}
+        NGINX_IMAGE: ${NGINX_IMAGE:-nginx:1.27-alpine}
+        VITE_API_BASE: ${VITE_API_BASE:-/api/v1}
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      - api
+    networks:
+      - web
+
+volumes:
+  mysql_data:
+  lamina_data:
+
+networks:
+  internal:
+    driver: bridge
+  web:
+    driver: bridge

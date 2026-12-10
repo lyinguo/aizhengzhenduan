@@ -1,0 +1,282 @@
+/**
+ * 查看器共享类型：切片、结果、叠加层、矢量产物、解读与数据源契约。
+ * 坐标约定：所有几何量均为 level 0 像素（coordinate_space = level0_px）。
+ */
+
+export type ViewerMode = 'demo' | 'project'
+
+/** 展示模型（门户 showcase_models），页签按 kind 与结果对应。 */
+export interface ShowcaseModel {
+  key: string
+  title: string
+  subtitle?: string | null
+  badge?: string | null
+  description?: string | null
+  kind: string
+  order?: number
+}
+
+export interface SlideOption {
+  id: string
+  title: string
+  subtitle?: string | null
+}
+
+/** 金字塔信息：与后端 tiles.slide_levels() 一致。 */
+export interface SlideLevels {
+  width: number
+  height: number
+  zmax: number
+  tile_size: number
+  overlap: number
+  levels?: Array<Record<string, unknown>>
+  backend?: string
+}
+
+export interface ViewerSlide {
+  id: string
+  name: string
+  width: number
+  height: number
+  mpp_x: number | null
+  mpp_y: number | null
+  objective_power?: number | null
+  state?: string
+  is_demo?: boolean
+  tags?: string[]
+  levels: SlideLevels
+}
+
+export interface LegendItem {
+  key: string
+  label: string
+  color: string
+}
+
+/** 结果叠加层清单（manifest.overlay）。 */
+export interface OverlayManifest {
+  type: 'mask' | 'classes' | 'heatmap' | string
+  width: number
+  height: number
+  max_level: number
+  tile_size: number
+  analysis_level?: number
+  downsample?: number
+  palette?: Record<string, string>
+  ramp?: Array<[number, string]>
+  legend: LegendItem[]
+  default_opacity?: number
+  positive_label?: string
+}
+
+export type ResultSummary = Record<string, any>
+
+export interface JobResult {
+  job_id: string
+  kind: string
+  state?: string
+  algorithm_version?: string | null
+  device?: Record<string, unknown> | null
+  summary: ResultSummary | null
+  overlay: OverlayManifest | null
+  /** 矢量产物文件名（存在即表示有矢量） */
+  vector?: string | null
+  coordinate_space?: string
+  overlay_url?: string | null
+  vector_url?: string | null
+  export_url?: string | null
+}
+
+export interface NucleusInstance {
+  points: number[][]
+  type: string
+  area_px: number
+  area_um2: number | null
+  circularity: number
+  score: number
+  centroid: number[]
+}
+
+export interface NucleiVector {
+  types: LegendItem[]
+  instances: NucleusInstance[]
+}
+
+export interface SimilarMatch {
+  slide_id: string
+  x: number
+  y: number
+  size: number
+  similarity: number
+}
+
+export interface SimilarVector {
+  matches: SimilarMatch[]
+}
+
+export type VectorPayload = NucleiVector | SimilarVector
+
+export function isNucleiVector(value: VectorPayload | null): value is NucleiVector {
+  return !!value && Array.isArray((value as NucleiVector).instances)
+}
+
+export function isSimilarVector(value: VectorPayload | null): value is SimilarVector {
+  return !!value && Array.isArray((value as SimilarVector).matches)
+}
+
+export interface InterpretationFinding {
+  label: string
+  value: string
+  detail?: string
+}
+
+export interface Interpretation {
+  title: string
+  engine: string
+  disclaimer: string
+  findings: InterpretationFinding[]
+  observations: string[]
+  suggestions: string[]
+  limitations: string[]
+  generated_at: string
+  scope?: unknown
+}
+
+export interface InterpretRequest {
+  job_ids?: string[]
+  scope?: { type: 'whole_slide' | 'roi'; geometry?: Record<string, number> }
+}
+
+/** 矩形 ROI（level 0 像素，x/y 为左上角）。 */
+export interface RoiRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface AnnotationGeometry {
+  min_x?: number
+  min_y?: number
+  max_x?: number
+  max_y?: number
+  points?: number[][]
+}
+
+export interface AnnotationItem {
+  id: string
+  type: 'rectangle' | 'polygon' | 'measurement' | string
+  geometry: AnnotationGeometry
+  label?: string | null
+  note?: string | null
+  color?: string | null
+  revision?: number
+}
+
+export interface AnnotationCreate {
+  type: 'rectangle'
+  geometry: { min_x: number; min_y: number; max_x: number; max_y: number }
+  label?: string
+  color?: string
+}
+
+export interface JobKindItem {
+  kind: string
+  label: string
+  needs_classifier: boolean
+  supports_roi: boolean
+}
+
+export interface JobBrief {
+  id: string
+  kind: string
+  kind_label?: string
+  state: string
+  phase?: string | null
+  done_units?: number
+  total_units?: number
+  error_message?: string | null
+  algorithm_version?: string | null
+}
+
+export interface JobCreate {
+  kind: string
+  scope: { type: 'whole_slide' } | { type: 'rect'; geometry: Record<string, number> }
+  device?: 'cpu' | 'cuda'
+}
+
+/** 视口状态：bounds 为 level 0 像素（世界坐标 = level 0 像素）。 */
+export interface ViewportInfo {
+  bounds: { x: number; y: number; width: number; height: number }
+  /** 屏幕 CSS 像素 / level 0 像素 */
+  pxPerLevel0: number
+  width: number
+  height: number
+}
+
+/** 画布对外暴露的命令式接口。 */
+export interface ViewerApi {
+  zoomIn(): void
+  zoomOut(): void
+  /** 动画适应窗口 */
+  fitWindow(): void
+  /** 立即回到全片 */
+  goHome(): void
+  fitRect(rect: RoiRect, immediately?: boolean): void
+  panToImage(x: number, y: number): void
+  /** 画布元素内的 CSS 像素 → level 0 像素 */
+  toImage(offsetX: number, offsetY: number): { x: number; y: number } | null
+  /** level 0 像素 → 画布元素内的 CSS 像素 */
+  toScreen(x: number, y: number): { x: number; y: number } | null
+  exportPng(filename: string): Promise<boolean>
+}
+
+export type ViewMode = 'original' | 'overlay' | 'compare'
+
+export type PanelTab = 'layers' | 'stats' | 'roi' | 'ai' | 'analysis'
+
+/**
+ * 数据源契约：公开演示与项目模式各实现一份，UI 组件完全复用。
+ * 公开演示接口无需登录；项目模式由 api.ts 的 tokenStore 提供令牌，
+ * <img> 资源用 withToken(apiUrl(...)) 拼接 access_token。
+ */
+export interface ViewerSource {
+  readonly mode: ViewerMode
+  readonly slideId: string
+  readonly projectId?: string
+
+  /** 清空内部请求缓存（重新加载前调用） */
+  invalidate?(): void
+
+  getModels(): Promise<ShowcaseModel[]>
+  getSlideOptions(): Promise<SlideOption[]>
+  getSlide(): Promise<ViewerSlide>
+  getResults(): Promise<JobResult[]>
+  getVector(jobId: string): Promise<VectorPayload | null>
+  interpret(body: InterpretRequest): Promise<Interpretation>
+
+  tileUrl(z: number, x: number, y: number): string
+  thumbnailUrl(): string
+  overlayUrl(jobId: string, z: number, x: number, y: number, classes: string[]): string
+
+  // ---- 以下仅项目模式提供 ----
+  getKinds?(): Promise<JobKindItem[]>
+  createJob?(body: JobCreate): Promise<JobBrief>
+  getJob?(jobId: string): Promise<JobBrief>
+  getAnnotations?(): Promise<AnnotationItem[]>
+  createAnnotation?(body: AnnotationCreate): Promise<AnnotationItem>
+  /** 导出任务产物（fetch + Authorization + Blob 下载） */
+  exportJob?(jobId: string): Promise<void>
+}
+
+/** showcase_models 不可用时的兜底页签（kind 与后端一致）。 */
+export const DEFAULT_MODELS: ShowcaseModel[] = [
+  { key: 'tissue', title: '组织前景估计', subtitle: 'tissue_mask@1.0.0', badge: 'TISSUE FOREGROUND', kind: 'tissue_mask' },
+  { key: 'semantic', title: '组织语义分割', subtitle: 'patch_classifier', badge: 'SEMANTIC SEGMENTATION', kind: 'tissue_semantic' },
+  { key: 'nuclei', title: '细胞核分割与分型', subtitle: 'nuclei_sam@1.0.0', badge: 'NUCLEI INSTANCE', kind: 'nuclei_segmentation' },
+  { key: 'similar', title: '相似图块检索', subtitle: 'similar_patches@1.0.0', badge: 'SIMILAR PATCHES', kind: 'similar_patches' },
+  { key: 'tumor', title: '肿瘤分布热图', subtitle: 'patch_classifier', badge: 'TUMOR MAP', kind: 'tumor_heatmap' },
+]
+
+/** 参与展示的结果类型（patch_index 等中间产物不进入页签）。 */
+export const SHOWCASE_KINDS = DEFAULT_MODELS.map((model) => model.kind)

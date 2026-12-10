@@ -1,0 +1,167 @@
+"""门户内容聚合：把 CMS 表组装成前端可直接渲染的结构。"""
+from __future__ import annotations
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.entities import (
+    AnnotationCategory,
+    AnnotationStat,
+    CancerType,
+    DemoSlide,
+    Job,
+    Organ,
+    PortalSection,
+    PortalStat,
+    PortalStep,
+    ShowcaseModel,
+    SiteSetting,
+    Slide,
+)
+
+
+def portal_payload(db: Session) -> dict:
+    settings_map = {row.key: row.value_json for row in db.scalars(select(SiteSetting))}
+    sections = [
+        {
+            "key": s.key,
+            "title": s.title,
+            "subtitle": s.subtitle,
+            "body": s.body,
+            "cta_label": s.cta_label,
+            "cta_href": s.cta_href,
+            "order": s.order_index,
+            "config": s.config_json,
+        }
+        for s in db.scalars(select(PortalSection).order_by(PortalSection.order_index))
+        if s.visible
+    ]
+    stats = [
+        {"label": s.label, "value": s.value, "unit": s.unit, "note": s.note, "order": s.order_index}
+        for s in db.scalars(select(PortalStat).order_by(PortalStat.order_index))
+        if s.visible
+    ]
+
+    organs = []
+    stat_by_organ = {a.organ_id: a for a in db.scalars(select(AnnotationStat))}
+    for organ in db.scalars(select(Organ).order_by(Organ.order_index)):
+        if not organ.visible:
+            continue
+        stat = stat_by_organ.get(organ.id)
+        organs.append(
+            {
+                "id": organ.id,
+                "code": organ.code,
+                "name_zh": organ.name_zh,
+                "name_en": organ.name_en,
+                "description": organ.description,
+                "instances": stat.instances if stat else 0,
+                "categories": stat.categories if stat else 0,
+                "as_of": stat.as_of if stat else None,
+                "cancer_types": [
+                    {
+                        "id": ct.id,
+                        "code": ct.code,
+                        "name_zh": ct.name_zh,
+                        "name_en": ct.name_en,
+                        "cohort": ct.cohort,
+                        "is_private": ct.is_private,
+                    }
+                    for ct in organ.cancer_types
+                ],
+            }
+        )
+    total_instances = sum(o["instances"] for o in organs)
+    for organ in organs:
+        organ["percent"] = round(organ["instances"] / total_instances * 100, 1) if total_instances else 0.0
+
+    categories = [
+        {
+            "id": c.id,
+            "organ_id": c.organ_id,
+            "name": c.name,
+            "name_en": c.name_en,
+            "instances": c.instances,
+            "color": c.color,
+        }
+        for c in db.scalars(select(AnnotationCategory).order_by(AnnotationCategory.order_index))
+    ]
+
+    models = [
+        {
+            "key": m.key,
+            "title": m.title,
+            "subtitle": m.subtitle,
+            "badge": m.badge,
+            "description": m.description,
+            "kind": m.kind,
+            "legend": m.legend_json,
+            "order": m.order_index,
+        }
+        for m in db.scalars(select(ShowcaseModel).order_by(ShowcaseModel.order_index))
+        if m.visible
+    ]
+
+    demo_slides = []
+    for demo in db.scalars(select(DemoSlide).order_by(DemoSlide.order_index)):
+        if not demo.visible:
+            continue
+        slide = db.get(Slide, demo.slide_id)
+        if not slide or slide.state != "ready":
+            continue
+        demo_slides.append(
+            {
+                "slide_id": slide.id,
+                "title": demo.title,
+                "description": demo.description,
+                "organ_code": demo.organ_code,
+                "name": slide.name,
+                "width": slide.width0,
+                "height": slide.height0,
+                "mpp_x": slide.mpp_x,
+                "mpp_y": slide.mpp_y,
+                "objective_power": slide.objective_power,
+                "tags": slide.tags,
+            }
+        )
+
+    steps = [
+        {"no": s.step_no, "title": s.title, "description": s.description, "order": s.order_index}
+        for s in db.scalars(select(PortalStep).order_by(PortalStep.order_index))
+        if s.visible
+    ]
+
+    return {
+        "settings": settings_map,
+        "sections": sections,
+        "stats": stats,
+        "organs": organs,
+        "total_instances": total_instances,
+        "cancer_type_count": sum(len(o["cancer_types"]) for o in organs),
+        "annotation_categories": categories,
+        "showcase_models": models,
+        "demo_slides": demo_slides,
+        "steps": steps,
+    }
+
+
+def demo_slide_results(db: Session, slide_id: str) -> list[dict]:
+    jobs = db.scalars(
+        select(Job)
+        .where(Job.slide_id == slide_id, Job.state == "succeeded")
+        .order_by(Job.created_at)
+    )
+    results = []
+    for job in jobs:
+        results.append(
+            {
+                "job_id": job.id,
+                "kind": job.kind,
+                "algorithm_version": job.algorithm_version,
+                "device": job.actual_device_json,
+                "created_at": job.created_at.isoformat() if job.created_at else None,
+                "summary": job.result_json,
+                "artifact_dir": job.artifact_dir,
+            }
+        )
+    return results

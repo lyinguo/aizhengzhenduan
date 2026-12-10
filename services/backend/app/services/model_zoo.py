@@ -1,0 +1,301 @@
+"""开源模型仓库：权重下载、加载与缓存。
+
+- SAM ViT-B（Apache-2.0）：细胞核实例分割的提示式模型
+- Phikon-v2（HF owkin/phikon-v2）：病理图块嵌入，用于相似检索
+- torchvision ResNet18（ImageNet 预训练）：可训练图块分类器的骨干网络
+
+所有权重通过 tools/download_models.py 以开源方式下载到 MODEL_DIR，运行时离线读取。
+"""
+from __future__ import annotations
+
+import os
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import torch
+from PIL import Image
+
+from app.core.config import get_settings
+
+settings = get_settings()
+os.environ.setdefault("HF_ENDPOINT", settings.hf_endpoint)
+os.environ.setdefault("TRANSFORMERS_OFFLINE", "0")
+# torchvision 权重缓存到数据卷，避免容器重建后重复下载
+os.environ.setdefault("TORCH_HOME", str(settings.models_path / "torch"))
+
+_LOCK = threading.Lock()
+_CACHE: dict[str, object] = {}
+
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+IMAGENET_STD = (0.229, 0.224, 0.225)
+
+
+class ModelNotAvailable(RuntimeError):
+    pass
+
+
+def sam_dir() -> Path:
+    return settings.models_path / "sam"
+
+
+def sam_weights_path() -> Path:
+    return sam_dir() / "sam_vit_b_01ec64.pth"
+
+
+def phikon_dir() -> Path:
+    return settings.models_path / "phikon-v2"
+
+
+def torch_cache_dir() -> Path:
+    return settings.models_path / "torch"
+
+
+def model_status() -> dict:
+    return {
+        "sam": {
+            "name": "SAM ViT-B",
+            "license": "Apache-2.0",
+            "source": "https://github.com/facebookresearch/segment-anything",
+            "path": str(sam_weights_path()),
+            "available": sam_weights_path().exists(),
+            "size_mb": round(sam_weights_path().stat().st_size / 1e6, 1) if sam_weights_path().exists() else 0,
+        },
+        "phikon": {
+            "name": "Phikon-v2",
+            "license": "见模型卡（非商业）",
+            "source": f"https://huggingface.co/{settings.phikon_repo}",
+            "path": str(phikon_dir()),
+            "available": (phikon_dir() / "model.safetensors").exists(),
+        },
+        "resnet18": {
+            "name": "torchvision ResNet18 (ImageNet)",
+            "license": "BSD-3-Clause",
+            "source": "https://download.pytorch.org/models/resnet18-f37072fd.pth",
+            "path": str(torch_cache_dir()),
+            "available": True,
+        },
+    }
+
+
+# ------------------------------------------------------------------ 下载
+
+
+def download_sam(force: bool = False) -> Path:
+    import httpx
+
+    path = sam_weights_path()
+    if path.exists() and not force:
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".part")
+    with httpx.stream("GET", settings.sam_weights_url, follow_redirects=True, timeout=600) as resp:
+        resp.raise_for_status()
+        with open(tmp, "wb") as fh:
+            for chunk in resp.iter_bytes(chunk_size=1024 * 1024):
+                fh.write(chunk)
+    tmp.rename(path)
+    return path
+
+
+def download_phikon(force: bool = False) -> Path:
+    from huggingface_hub import snapshot_download
+
+    target = phikon_dir()
+    if (target / "model.safetensors").exists() and not force:
+        return target
+    target.mkdir(parents=True, exist_ok=True)
+    snapshot_download(
+        repo_id=settings.phikon_repo,
+        local_dir=str(target),
+        endpoint=settings.hf_endpoint,
+        allow_patterns=["*.json", "*.safetensors", "*.txt", "*.md"],
+    )
+    return target
+
+
+def download_torchvision_weights() -> Path:
+    torch_cache_dir().mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("TORCH_HOME", str(torch_cache_dir()))
+    return torch_cache_dir()
+
+
+# ------------------------------------------------------------------ SAM
+
+
+def get_sam_predictor():
+    """返回 SAM 预测器；权重缺失时抛出 ModelNotAvailable。"""
+    with _LOCK:
+        if "sam" in _CACHE:
+            return _CACHE["sam"]
+        path = sam_weights_path()
+        if not path.exists():
+            raise ModelNotAvailable("SAM 权重未下载，请先运行 tools/download_models.py")
+        from segment_anything import SamPredictor, sam_model_registry
+
+        torch.set_num_threads(max(1, (os.cpu_count() or 4) // 2))
+        model = sam_model_registry["vit_b"](checkpoint=str(path))
+        model.eval()
+        predictor = SamPredictor(model)
+        _CACHE["sam"] = predictor
+        return predictor
+
+
+# ------------------------------------------------------------------ 嵌入
+
+
+@dataclass
+class Embedder:
+    name: str
+    dim: int
+    device: str
+    model: object
+    processor: object | None = None
+    kind: str = "phikon"
+
+    def encode(self, images: list[np.ndarray]) -> np.ndarray:
+        """输入 RGB uint8 数组列表，返回 L2 归一化后的 (N, dim) 特征。"""
+        if not images:
+            return np.zeros((0, self.dim), dtype=np.float32)
+        with torch.inference_mode():
+            if self.kind == "phikon":
+                pil = [Image.fromarray(img) for img in images]
+                inputs = self.processor(images=pil, return_tensors="pt")
+                inputs = {k: v.to(self.device) for k, v in inputs.items()}
+                out = self.model(**inputs)
+                feats = out.last_hidden_state[:, 0, :]
+            else:  # resnet18 兜底
+                batch = torch.stack([_to_tensor(img, 224) for img in images]).to(self.device)
+                feats = self.model(batch)
+            feats = torch.nn.functional.normalize(feats, dim=1)
+        return feats.cpu().numpy().astype(np.float32)
+
+
+def _to_tensor(img: np.ndarray, size: int) -> torch.Tensor:
+    pil = Image.fromarray(img).resize((size, size), Image.BILINEAR)
+    arr = np.asarray(pil, dtype=np.float32) / 255.0
+    arr = (arr - np.array(IMAGENET_MEAN, dtype=np.float32)) / np.array(IMAGENET_STD, dtype=np.float32)
+    return torch.from_numpy(arr.transpose(2, 0, 1))
+
+
+def get_embedder(device: str = "cpu") -> Embedder:
+    key = f"embedder:{device}"
+    with _LOCK:
+        if key in _CACHE:
+            return _CACHE[key]  # type: ignore[return-value]
+        embedder: Embedder | None = None
+        if (phikon_dir() / "model.safetensors").exists() and settings.enable_heavy_models:
+            try:
+                from transformers import AutoImageProcessor, AutoModel
+
+                processor = AutoImageProcessor.from_pretrained(str(phikon_dir()), local_files_only=True)
+                model = AutoModel.from_pretrained(str(phikon_dir()), local_files_only=True)
+                model.eval().to(device)
+                embedder = Embedder(
+                    name="phikon-v2",
+                    dim=int(model.config.hidden_size),
+                    device=device,
+                    model=model,
+                    processor=processor,
+                    kind="phikon",
+                )
+            except Exception:
+                embedder = None
+        if embedder is None:
+            from torchvision.models import ResNet18_Weights, resnet18
+
+            download_torchvision_weights()
+            model = resnet18(weights=ResNet18_Weights.IMAGENET1K_V1)
+            model.fc = torch.nn.Identity()
+            model.eval().to(device)
+            embedder = Embedder(
+                name="resnet18-imagenet",
+                dim=512,
+                device=device,
+                model=model,
+                kind="resnet18",
+            )
+        _CACHE[key] = embedder
+        return embedder
+
+
+# ------------------------------------------------------------------ 图块分类器
+
+
+@dataclass
+class ClassifierBundle:
+    model: torch.nn.Module
+    labels: list[str]
+    input_size: int
+    arch: str
+    device: str
+    source: str
+
+    def predict_proba(self, images: list[np.ndarray], batch_size: int = 32) -> np.ndarray:
+        if not images:
+            return np.zeros((0, len(self.labels)), dtype=np.float32)
+        out: list[np.ndarray] = []
+        with torch.inference_mode():
+            for i in range(0, len(images), batch_size):
+                batch = torch.stack(
+                    [_to_tensor(img, self.input_size) for img in images[i : i + batch_size]]
+                ).to(self.device)
+                logits = self.model(batch)
+                out.append(torch.softmax(logits, dim=1).cpu().numpy().astype(np.float32))
+        return np.concatenate(out, axis=0)
+
+
+def build_classifier(arch: str, num_classes: int, pretrained: bool = True) -> torch.nn.Module:
+    import torchvision.models as tv
+
+    if arch == "resnet34":
+        weights = tv.ResNet34_Weights.IMAGENET1K_V1 if pretrained else None
+        model = tv.resnet34(weights=weights)
+        model.fc = torch.nn.Linear(model.fc.in_features, num_classes)
+    elif arch == "mobilenet_v3_small":
+        weights = tv.MobileNet_V3_Small_Weights.IMAGENET1K_V1 if pretrained else None
+        model = tv.mobilenet_v3_small(weights=weights)
+        model.classifier[-1] = torch.nn.Linear(model.classifier[-1].in_features, num_classes)
+    else:
+        weights = tv.ResNet18_Weights.IMAGENET1K_V1 if pretrained else None
+        model = tv.resnet18(weights=weights)
+        model.fc = torch.nn.Linear(model.fc.in_features, num_classes)
+    return model
+
+
+def load_classifier(
+    weights_path: str | None,
+    labels: list[str],
+    arch: str = "resnet18",
+    input_size: int = 224,
+    device: str = "cpu",
+    source: str = "trained",
+) -> ClassifierBundle:
+    key = f"clf:{weights_path}:{arch}:{device}"
+    with _LOCK:
+        cached = _CACHE.get(key)
+        if cached is not None:
+            return cached  # type: ignore[return-value]
+        download_torchvision_weights()
+        model = build_classifier(arch, len(labels), pretrained=weights_path is None)
+        if weights_path:
+            payload = torch.load(weights_path, map_location="cpu", weights_only=False)
+            state = payload.get("state_dict", payload) if isinstance(payload, dict) else payload
+            model.load_state_dict(state)
+        model.eval().to(device)
+        bundle = ClassifierBundle(
+            model=model,
+            labels=labels,
+            input_size=input_size,
+            arch=arch,
+            device=device,
+            source=source,
+        )
+        _CACHE[key] = bundle
+        return bundle
+
+
+def clear_cache() -> None:
+    with _LOCK:
+        _CACHE.clear()

@@ -1,0 +1,93 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+id_rsa
+id_ed25519
+
+# Python dependencies and caches
+__pycache__/
+*.py[cod]
+*.pyd
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Frontend dependencies and generated files
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+/apps/web/openapi.json
+
+# Datasets, model storage, and runtime artifacts
+/data/
+/datasets/
+/models/
+/weights/
+/checkpoints/
+/uploads/
+/results/
+/exports/
+/logs/
+/runs/
+/tile-cache/
+/services/backend/data/
+/services/backend/datasets/
+/services/backend/models/
+/services/backend/weights/
+/services/backend/checkpoints/
+
+# Model weights and generated feature indexes
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+*.gguf
+*.h5
+*.hdf5
+*.pkl
+*.pickle
+*.npy
+*.npz
+*.bin
+
+# Slide files, datasets, and database files
+*.svs
+*.tif
+*.tiff
+*.ndpi
+*.mrxs
+*.scn
+*.vms
+*.vmu
+*.zarr/
+*.csv
+*.tsv
+*.jsonl
+*.parquet
+*.arrow
+*.db
+*.sqlite
+*.sqlite3
+
+# Data archives and logs
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.7z
+*.sql.gz
+*.log
+
+# Operating system files
+.DS_Store
+Thumbs.db

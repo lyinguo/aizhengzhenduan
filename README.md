@@ -1,0 +1,130 @@
+# 层析阅片台 · Lamina Workbench
+
+面向数字病理科研与教学的全切片（WSI）Web 平台：浏览器内导入、浏览、标注、分析与复核全切片，
+并提供完整的管理后台（门户内容 CMS、数据集管理、模型管理与训练台）。
+
+> 站点所有输出**仅供科研与教学使用**，不构成诊断意见。
+
+## 1. 架构
+
+```text
+浏览器 (React + TypeScript + Tailwind + OpenSeadragon)
+   │  同源 /api
+   ▼
+Nginx (apps/web 容器)  ──反代──▶  FastAPI (api 容器)
+                                   │            │
+                          MySQL 8.0 (容器)   数据卷 /data
+                                   ▲            ▲
+                              worker 容器（分析任务 + 训练任务）
+```
+
+- **前后端分离**：前端 SPA（`apps/web`），后端 FastAPI（`services/backend`，前缀 `/api/v1`）。
+- **数据库**：MySQL 8.0，全部在 Docker 内（`mysql_data` 卷）；业务、权限、任务队列、训练记录、门户内容都在 MySQL。
+- **任务队列**：数据库即队列，worker 用 `SELECT ... FOR UPDATE SKIP LOCKED` 领取任务，租约 45 秒、每 10 秒续租。
+- **部署**：`docker compose up -d --build`；CPU 与 CUDA 两种分析配置（`--profile cuda`）。
+- **模型**：全部为开源模型，权重通过 `tools/download_models.py` 下载到 `MODEL_DIR`，运行时离线读取。
+
+## 2. 目录
+
+```text
+apps/web/                前端（门户 + 管理后台）
+services/backend/        FastAPI 后端、worker、算法与训练
+  app/core/              配置、数据库、鉴权、错误模型
+  app/models/            SQLAlchemy 实体（MySQL）
+  app/routers/           接口：auth/portal/projects/slides/uploads/jobs/datasets/models/admin/system
+  app/services/          切片读取、瓦片、分析算法、模型仓库、训练、推理、解读、初始化
+infra/                   MySQL 初始化脚本、Nginx 配置
+tools/                   generate_demo_slide / download_models / doctor
+tests/                   单元测试（黄金样例、切片几何、训练闭环）
+docker-compose.yml       MySQL + api + worker(+cuda) + web
+```
+
+## 3. 快速开始（Docker Compose）
+
+```bash
+cp .env.example .env          # 按需修改密码与镜像源
+docker compose up -d --build  # 首次启动会初始化数据并预计算演示结果（数分钟）
+docker compose logs -f api
+```
+
+- 门户：`http://localhost:8080/`
+- 查看器：`http://localhost:8080/viewer`
+- 管理后台：`http://localhost:8080/console`（默认账号 `admin` / `Lamina@2026`，示例成员 `researcher` / `Lamina@2026`）
+- 接口文档：`http://localhost:8080/api/docs`
+
+下载开源模型权重（可选；未下载时细胞核分割自动回退到经典分水岭，并在结果中如实标注）：
+
+```bash
+docker compose exec api python /app/../../tools/download_models.py --target all
+# 或在宿主机：python tools/download_models.py --target all
+```
+
+GPU 分析：
+
+```bash
+docker compose --profile cuda up -d --build
+```
+
+> 国内网络：Docker Hub 不可达时，在 `.env` 中把 `MYSQL_IMAGE` / `PYTHON_IMAGE` / `NODE_IMAGE` / `NGINX_IMAGE`
+> 改为可达镜像（例如 `docker.m.daocloud.io/library/mysql:8.0`）。HF 权重默认走 `HF_ENDPOINT=https://hf-mirror.com`。
+> 若构建时容器内 DNS 不可用（`Temporary failure in name resolution`），加 `--network=host` 构建镜像：
+> `docker build --network=host -t lamina-workbench-api:latest services/backend`、
+> `docker build --network=host -f apps/web/Dockerfile -t lamina-workbench-web:latest .`，
+> 之后用 `docker compose up -d --no-build`。
+
+## 4. 本地开发
+
+```bash
+# 后端
+cd services/backend
+python -m venv .venv && source .venv/bin/activate
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements.txt
+export DATA_ROOT=./data DATABASE_URL="mysql+pymysql://lamina:lamina@127.0.0.1:3306/lamina?charset=utf8mb4"
+uvicorn app.main:app --reload --port 8000
+python -m app.worker --device cpu          # 另开终端
+
+# 前端
+cd apps/web && npm install && npm run dev  # http://127.0.0.1:5173 ，/api 代理到 8000
+```
+
+自检与测试：
+
+```bash
+python tools/doctor.py --device cpu
+python -m pytest tests -q
+```
+
+## 5. 功能
+
+**门户（无需登录）**
+- 介绍页：首屏、统计卡、器官与癌种覆盖（环形图 + 条形列表联动）、标注实例分布、模型展示、流程与部署说明；全部文案与数据由后台 CMS 管理。
+- 切片查看器：OpenSeadragon 多层瓦片浏览、缩略导航、比例尺、五类模型结果切换（原图 / 结果叠加 / 滑动对比 / 框选 ROI）、图层与透明度、分布统计、AI 辅助解读、导出当前视图 PNG。
+
+**管理后台（/console）**
+- 门户内容管理：站点设置、区块、统计卡、器官与癌种、标注统计与类别、模型展示、演示切片、流程步骤。
+- 切片库：分片续传上传、导入校验、缩略图、归档。
+- 数据集管理：数据集 CRUD、样本上传与预览、样例数据生成、重新划分、导出清单。
+- 模型管理：模型注册表与版本、开源权重下载、**训练台（训练 / 评估 / 部署推理服务）**、在线试用推理。
+- 任务中心：分析任务状态、取消、重试、结果查看与 ZIP 导出。
+- 用户与权限、总览与审计。
+
+**分析任务（worker）**
+
+| kind | 说明 | 模型 |
+| --- | --- | --- |
+| `tissue_mask` | 组织前景估计（覆盖率、掩膜） | 颜色 + 3×3 邻域规则（无权重） |
+| `tissue_semantic` | 组织语义分割（类别分布） | 训练台产出的图块分类器 |
+| `tumor_heatmap` | 肿瘤分布热图 | 同上（阳性类别概率） |
+| `nuclei_segmentation` | 细胞核实例分割与分型 | SAM ViT-B（Apache-2.0），缺失时回退分水岭 |
+| `patch_index` / `similar_patches` | 图块嵌入索引与相似检索 | Phikon-v2（HF），缺失时回退 ResNet18 特征 |
+
+**样例数据**：`tools/generate_demo_slide.py` 程序化生成 H&E 风格金字塔 TIFF（含 6 类组织真值区域、跨瓦片地标、奇数尺寸、0.25 µm/px 校准）；
+训练台样例数据集由该切片按真值类别采样得到，无需外部数据。
+
+## 6. 已知限制
+
+- 细胞核分割与相似检索面向小区域（ROI ≤ 400 万像素）；全片任务仅支持组织前景、语义分割与热图。
+- 语义分割/热图依赖已部署的分类模型；未部署时接口返回 `MODEL_NOT_DEPLOYED`。
+- 未下载 SAM / Phikon 权重时自动回退到经典算法或 ResNet18 特征，结果中会标注实际使用的模型。
+- GPU 路径（`--profile cuda`）需在具备 NVIDIA 驱动与容器运行时的主机上验证。

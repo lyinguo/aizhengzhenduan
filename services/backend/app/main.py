@@ -1,0 +1,83 @@
+"""FastAPI 应用入口：路由注册、中间件、启动初始化。"""
+from __future__ import annotations
+
+import uuid
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.core.config import get_settings
+from app.core.db import SessionLocal
+from app.core.errors import install_error_handlers
+from app.routers import admin, auth, jobs, portal, projects, slides, uploads
+from app.routers import datasets, models as models_router, system
+from app.services.seed import create_schema, seed_all
+
+settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    create_schema()
+    if settings.seed_on_startup:
+        with SessionLocal() as db:
+            seed_all(db)
+    yield
+
+
+app = FastAPI(
+    title=settings.app_name,
+    version=settings.app_version,
+    lifespan=lifespan,
+    docs_url="/api/docs",
+    openapi_url="/api/openapi.json",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.middleware("http")
+async def attach_request_id(request: Request, call_next):
+    request.state.request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request.state.request_id
+    return response
+
+
+install_error_handlers(app)
+
+for router in (
+    auth.router,
+    portal.router,
+    projects.router,
+    slides.router,
+    uploads.router,
+    jobs.router,
+    datasets.router,
+    models_router.router,
+    admin.router,
+    system.router,
+):
+    app.include_router(router, prefix=settings.api_prefix)
+
+
+@app.get("/health/live")
+def health_live() -> dict:
+    return {"status": "live"}
+
+
+@app.get("/")
+def root() -> dict:
+    return {
+        "name": settings.app_name,
+        "version": settings.app_version,
+        "docs": "/api/docs",
+        "api_prefix": settings.api_prefix,
+    }

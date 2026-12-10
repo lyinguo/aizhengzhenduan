@@ -1,0 +1,209 @@
+"""组织语义分割 / 肿瘤分布热图。
+
+使用训练台产出的图块分类模型（或其预训练基线）在分析网格上逐格推理：
+- mode="classes"：输出类别索引图，用于「组织语义分割」
+- mode="heatmap"：输出阳性类别概率图，用于「肿瘤分布热图」
+"""
+from __future__ import annotations
+
+import math
+import time
+
+import numpy as np
+from PIL import Image
+
+from app.services.analysis.base import (
+    AnalysisContext,
+    AnalysisResult,
+    OverlayWriter,
+    roi_bounds,
+    roi_mask_grid,
+    write_json,
+)
+from app.services.model_zoo import ClassifierBundle
+from app.services.synthetic import CLASS_COLORS
+from app.services.slide_io import get_reader
+
+ALGORITHM_VERSION = "1.0.0"
+FALLBACK_COLORS = [
+    "#D64550",
+    "#3E8EDE",
+    "#F2A03D",
+    "#8D6E63",
+    "#9CCC65",
+    "#26A69A",
+    "#7E57C2",
+    "#EC407A",
+    "#5C6BC0",
+    "#FFA726",
+]
+
+
+def _color_for(label: str, idx: int) -> str:
+    return CLASS_COLORS.get(label) or FALLBACK_COLORS[idx % len(FALLBACK_COLORS)]
+
+
+def choose_downsample(
+    width0: int, height0: int, max_cells: int = 40_000, min_ds: int = 16, patch_size: int | None = None
+) -> float:
+    """选择分析网格下采样倍数。
+
+    patch_size 显式指定时直接使用（应与训练图块尺寸一致），否则按网格单元上限自适应。
+    """
+    if patch_size:
+        return float(patch_size)
+    ds = float(min_ds)
+    while (width0 / ds) * (height0 / ds) > max_cells:
+        ds *= 2
+    return ds
+
+
+def _is_background(patch: np.ndarray) -> bool:
+    arr = patch.astype(np.float32)
+    return bool(arr.mean() > 238 and arr.std() < 12)
+
+
+def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
+    bundle: ClassifierBundle = ctx.params["_classifier"]
+    labels: list[str] = ctx.params["_labels"]
+    positive_label: str = ctx.params.get("positive_label", "tumor")
+    model_info: dict = ctx.params.get("_model_info", {})
+
+    reader = get_reader(str(ctx.slide_path))
+    # 优先使用显式参数；其次沿用模型训练时的图块尺寸，保证训练/推理尺度一致
+    patch_size = ctx.params.get("patch_size") or model_info.get("patch_size_level0")
+    ds = choose_downsample(
+        ctx.width0,
+        ctx.height0,
+        int(ctx.params.get("max_cells", 40_000)),
+        patch_size=patch_size,
+    )
+    grid_w = int(math.ceil(ctx.width0 / ds))
+    grid_h = int(math.ceil(ctx.height0 / ds))
+    bounds = roi_bounds(ctx.roi, ctx.width0, ctx.height0)
+    valid = roi_mask_grid(ctx.roi, grid_w, grid_h, ds, bounds)
+    if not valid.any():
+        raise RuntimeError("NO_VALID_CELLS")
+
+    block = 32
+    class_grid = np.zeros((grid_h, grid_w), dtype=np.uint8)
+    prob_grid = np.zeros((grid_h, grid_w), dtype=np.uint8)
+    t0 = time.monotonic()
+    total_blocks = int(math.ceil(grid_w / block) * math.ceil(grid_h / block))
+    done_blocks = 0
+    positive_idx = labels.index(positive_label) + 1 if positive_label in labels else 1
+
+    for gy in range(0, grid_h, block):
+        for gx in range(0, grid_w, block):
+            if ctx.cancelled():
+                raise RuntimeError("CANCELLED")
+            w = min(block, grid_w - gx)
+            h = min(block, grid_h - gy)
+            region = reader.read_region(int(gx * ds), int(gy * ds), int(w * ds), int(h * ds), 0)
+            if region.shape[0] != int(h * ds) or region.shape[1] != int(w * ds):
+                region = np.asarray(
+                    Image.fromarray(region).resize((int(w * ds), int(h * ds)), Image.BILINEAR)
+                )
+            patches: list[np.ndarray] = []
+            coords: list[tuple[int, int]] = []
+            for cy in range(h):
+                for cx in range(w):
+                    if not valid[gy + cy, gx + cx]:
+                        continue
+                    patch = region[int(cy * ds) : int((cy + 1) * ds), int(cx * ds) : int((cx + 1) * ds)]
+                    if patch.size == 0:
+                        continue
+                    if _is_background(patch):
+                        continue
+                    patches.append(patch)
+                    coords.append((gy + cy, gx + cx))
+            if patches:
+                probs = bundle.predict_proba(patches, batch_size=64)
+                pred = probs.argmax(axis=1) + 1
+                for (py, px), cls_idx, prob in zip(coords, pred, probs):
+                    class_grid[py, px] = int(cls_idx)
+                    prob_grid[py, px] = int(round(float(prob[positive_idx - 1]) * 255))
+            done_blocks += 1
+            ctx.report("compute", done_blocks, total_blocks)
+
+    writer = OverlayWriter(ctx.artifact_dir, grid_w, grid_h, int(round(math.log2(ds))))
+    legend = [
+        {"key": str(i + 1), "label": label, "color": _color_for(label, i)}
+        for i, label in enumerate(labels)
+    ]
+    if mode == "heatmap":
+        writer.build_from_top(prob_grid, mode="max")
+        overlay = writer.manifest(
+            {
+                "type": "heatmap",
+                "analysis_level": int(round(math.log2(ds))),
+                "downsample": ds,
+                "ramp": [[0, "#00FFFFFF"], [64, "#1E88E5"], [160, "#FDD835"], [255, "#D64550"]],
+                "legend": legend,
+                "positive_label": positive_label,
+                "default_opacity": 0.6,
+            }
+        )
+    else:
+        writer.build_from_top(class_grid, mode="mode")
+        overlay = writer.manifest(
+            {
+                "type": "classes",
+                "analysis_level": int(round(math.log2(ds))),
+                "downsample": ds,
+                "palette": {str(i + 1): _color_for(label, i) for i, label in enumerate(labels)},
+                "legend": legend,
+                "default_opacity": 0.6,
+            }
+        )
+
+    # 统计
+    counts = {label: int((class_grid == i + 1).sum()) for i, label in enumerate(labels)}
+    tissue_cells = int((class_grid > 0).sum())
+    valid_cells = int(valid.sum())
+    distribution = [
+        {
+            "label": label,
+            "cells": counts[label],
+            "fraction": round(counts[label] / tissue_cells, 4) if tissue_cells else 0.0,
+            "percent": round(counts[label] / tissue_cells * 100, 2) if tissue_cells else 0.0,
+            "color": _color_for(label, i),
+        }
+        for i, label in enumerate(labels)
+    ]
+    distribution.sort(key=lambda item: item["cells"], reverse=True)
+    positive_cells = int((class_grid == positive_idx).sum())
+
+    summary = {
+        "kind": "tumor_heatmap" if mode == "heatmap" else "tissue_semantic",
+        "algorithm_version": f"patch_classifier@{ALGORITHM_VERSION}",
+        "result_name": "肿瘤分布热图" if mode == "heatmap" else "组织语义分割",
+        "slide_id": ctx.slide_id,
+        "scope": ctx.roi or {"type": "whole_slide"},
+        "downsample": ds,
+        "grid": {"width": grid_w, "height": grid_h},
+        "patch_size_level0": int(ds),
+        "labels": labels,
+        "distribution": distribution,
+        "tissue_cells": tissue_cells,
+        "valid_cells": valid_cells,
+        "positive_label": positive_label,
+        "positive_cells": positive_cells,
+        "positive_fraction": round(positive_cells / tissue_cells, 4) if tissue_cells else 0.0,
+        "model": model_info,
+        "device": {"type": bundle.device},
+        "elapsed_seconds": round(time.monotonic() - t0, 3),
+        "note": "分类结果由图块模型在分析网格上推理得到，网格越粗估计越粗略。",
+    }
+    write_json(ctx.artifact_dir / "summary.json", summary)
+    write_json(
+        ctx.artifact_dir / "manifest.json",
+        {
+            "schema_version": 1,
+            "summary": "summary.json",
+            "overlay": overlay,
+            "coordinate_space": "level0_px",
+            "slide": {"id": ctx.slide_id, "width": ctx.width0, "height": ctx.height0},
+        },
+    )
+    return AnalysisResult(summary=summary, overlay=overlay, device_info={"type": bundle.device})

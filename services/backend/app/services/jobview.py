@@ -1,0 +1,67 @@
+"""任务结果的统一视图：摘要 + 叠加层清单 + 矢量产物。"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from app.models.entities import Job
+
+
+def job_brief(job: Job) -> dict:
+    return {
+        "id": job.id,
+        "project_id": job.project_id,
+        "slide_id": job.slide_id,
+        "kind": job.kind,
+        "state": job.state,
+        "phase": job.phase,
+        "attempt": job.attempt,
+        "done_units": job.done_units,
+        "total_units": job.total_units,
+        "requested_device": job.requested_device,
+        "actual_device": job.actual_device_json,
+        "algorithm_version": job.algorithm_version,
+        "model_version_id": job.model_version_id,
+        "input": job.input_json,
+        "error_code": job.error_code,
+        "error_message": job.error_message,
+        "created_at": job.created_at.isoformat() if job.created_at else None,
+        "started_at": job.started_at.isoformat() if job.started_at else None,
+        "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+    }
+
+
+def job_result(job: Job) -> dict:
+    manifest: dict = {}
+    if job.artifact_dir:
+        path = Path(job.artifact_dir) / "manifest.json"
+        if path.exists():
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+    return {
+        "job_id": job.id,
+        "kind": job.kind,
+        "state": job.state,
+        "algorithm_version": job.algorithm_version,
+        "device": job.actual_device_json,
+        "summary": job.result_json,
+        "overlay": manifest.get("overlay"),
+        "vector": manifest.get("vector"),
+        "coordinate_space": manifest.get("coordinate_space", "level0_px"),
+        "artifact_dir": job.artifact_dir,
+    }
+
+
+def read_vector(job: Job) -> dict | None:
+    if not job.artifact_dir:
+        return None
+    manifest_path = Path(job.artifact_dir) / "manifest.json"
+    if not manifest_path.exists():
+        return None
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    vector_name = manifest.get("vector")
+    if not vector_name:
+        return None
+    vector_path = Path(job.artifact_dir) / vector_name
+    if not vector_path.exists():
+        return None
+    return json.loads(vector_path.read_text(encoding="utf-8"))

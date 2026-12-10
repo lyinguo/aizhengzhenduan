@@ -1,0 +1,504 @@
+/**
+ * 切片查看器页面。
+ * - 公开演示模式：/viewer 或 /viewer/:slideId（无需登录）
+ * - 项目模式：/viewer?project=<pid>&slide=<sid>（需要登录，可发起分析、保存标注、导出产物）
+ * 两种模式共用同一套 UI，仅数据源实现不同（见 src/viewer/sources.ts）。
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { PanelRightOpen } from 'lucide-react'
+import { api, ApiError } from '../../lib/api'
+import { EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
+import InfoBar from '../../viewer/InfoBar'
+import ModelTabs from '../../viewer/ModelTabs'
+import RightPanel from '../../viewer/RightPanel'
+import Toolbar from '../../viewer/Toolbar'
+import ViewerCanvas from '../../viewer/ViewerCanvas'
+import { createDemoSource, createProjectSource } from '../../viewer/sources'
+import { useVectorData, useViewerData } from '../../viewer/useSlideData'
+import type {
+  Interpretation,
+  JobBrief,
+  JobCreate,
+  JobKindItem,
+  PanelTab,
+  RoiRect,
+  ViewerApi,
+  ViewMode,
+} from '../../viewer/types'
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message
+  return String(error ?? '未知错误')
+}
+
+export default function ViewerPage() {
+  const params = useParams<{ slideId?: string }>()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
+
+  const projectId = searchParams.get('project')
+  const slideParam = searchParams.get('slide')
+  const isProject = Boolean(projectId && slideParam)
+
+  const [fallbackSlideId, setFallbackSlideId] = useState<string | null>(null)
+  const demoSlideId = params.slideId || fallbackSlideId || ''
+
+  // 演示模式下未指定切片时，取第一张演示切片
+  useEffect(() => {
+    if (isProject || params.slideId || fallbackSlideId) return
+    let cancelled = false
+    api
+      .get<{ demo_slides?: Array<{ slide_id: string }> }>('/portal')
+      .then((data) => {
+        if (!cancelled) setFallbackSlideId(data.demo_slides?.[0]?.slide_id || '')
+      })
+      .catch(() => {
+        if (!cancelled) setFallbackSlideId('')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isProject, params.slideId, fallbackSlideId])
+
+  const source = useMemo(() => {
+    if (isProject) return createProjectSource(projectId as string, slideParam as string)
+    if (!demoSlideId) return null
+    return createDemoSource(demoSlideId)
+  }, [isProject, projectId, slideParam, demoSlideId])
+
+  const { models, slideOptions, slide, results, annotations, loading, error, reload } = useViewerData(source)
+
+  const [modelKey, setModelKey] = useState(() => searchParams.get('model') || '')
+  const activeModel = models.find((model) => model.key === modelKey) || models[0] || null
+
+  useEffect(() => {
+    if (models.length && !models.some((model) => model.key === modelKey)) {
+      setModelKey(models[0].key)
+    }
+  }, [models, modelKey])
+
+  const handleModelSelect = useCallback(
+    (key: string) => {
+      setModelKey(key)
+      const next = new URLSearchParams(searchParams)
+      next.set('model', key)
+      setSearchParams(next, { replace: true })
+    },
+    [searchParams, setSearchParams],
+  )
+
+  const result = useMemo(
+    () => (activeModel ? results.find((item) => item.kind === activeModel.kind) ?? null : null),
+    [results, activeModel],
+  )
+
+  const [visibleClasses, setVisibleClasses] = useState<string[]>([])
+  const [opacity, setOpacity] = useState(60)
+
+  useEffect(() => {
+    const overlay = result?.overlay
+    setVisibleClasses((overlay?.legend || []).map((item) => item.key))
+    setOpacity(overlay?.default_opacity !== undefined ? Math.round(overlay.default_opacity * 100) : 60)
+    // 仅在切换结果时重置，避免拖动滑块被覆盖
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result?.job_id])
+
+  const [viewMode, setViewMode] = useState<ViewMode>('overlay')
+  const [roiTool, setRoiTool] = useState(false)
+  const [roi, setRoi] = useState<RoiRect | null>(null)
+  const [split, setSplit] = useState(50)
+  const [panelTab, setPanelTab] = useState<PanelTab>('layers')
+  const [panelOpen, setPanelOpen] = useState(true)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+
+  const apiRef = useRef<ViewerApi | null>(null)
+
+  const { vector, loading: vectorLoading } = useVectorData(
+    source,
+    result?.job_id ?? null,
+    Boolean(result?.vector),
+  )
+
+  // 切换切片时重置视图状态
+  useEffect(() => {
+    setRoi(null)
+    setRoiTool(false)
+    setViewMode('overlay')
+    setInterpretation(null)
+    setInterpretationError(null)
+    setPendingJob(null)
+    setPendingJobId(null)
+  }, [source])
+
+  // ---------------------------------------------------------------- AI 解读
+  const [interpretation, setInterpretation] = useState<Interpretation | null>(null)
+  const [interpreting, setInterpreting] = useState(false)
+  const [interpretationError, setInterpretationError] = useState<unknown>(null)
+
+  const handleInterpret = useCallback(async () => {
+    if (!source) return
+    setInterpreting(true)
+    setInterpretationError(null)
+    setPanelTab('ai')
+    setPanelOpen(true)
+    setDrawerOpen(true)
+    try {
+      const data = await source.interpret({
+        job_ids: results.map((item) => item.job_id),
+        scope: roi
+          ? {
+              type: 'roi',
+              geometry: {
+                min_x: Math.round(roi.x),
+                min_y: Math.round(roi.y),
+                max_x: Math.round(roi.x + roi.width),
+                max_y: Math.round(roi.y + roi.height),
+              },
+            }
+          : { type: 'whole_slide' },
+      })
+      setInterpretation(data)
+    } catch (err) {
+      setInterpretationError(err)
+      pushToast(`解读失败：${errorMessage(err)}`, 'error')
+    } finally {
+      setInterpreting(false)
+    }
+  }, [source, results, roi])
+
+  // ---------------------------------------------------------------- 保存视图
+  const [saving, setSaving] = useState(false)
+
+  const handleSaveView = useCallback(async () => {
+    const viewer = apiRef.current
+    if (!viewer || !slide) return
+    setSaving(true)
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+    const safeName = slide.name.replace(/[^\w\u4e00-\u9fa5-]+/g, '_')
+    const ok = await viewer.exportPng(`${safeName}-${stamp}.png`)
+    setSaving(false)
+    if (ok) pushToast('已导出当前视图 PNG', 'success')
+  }, [slide])
+
+  // ---------------------------------------------------------------- 项目模式：发起分析与轮询
+  const [kinds, setKinds] = useState<JobKindItem[]>([])
+  const [creatingJob, setCreatingJob] = useState(false)
+  const [pendingJob, setPendingJob] = useState<JobBrief | null>(null)
+  const [pendingJobId, setPendingJobId] = useState<string | null>(null)
+  const [savingAnnotation, setSavingAnnotation] = useState(false)
+  const [exporting, setExporting] = useState(false)
+
+  useEffect(() => {
+    if (!source?.getKinds) {
+      setKinds([])
+      return
+    }
+    let cancelled = false
+    source
+      .getKinds()
+      .then((items) => {
+        if (!cancelled) setKinds(items)
+      })
+      .catch(() => {
+        if (!cancelled) setKinds([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [source])
+
+  const handleCreateJob = useCallback(
+    async (body: JobCreate) => {
+      if (!source?.createJob) return
+      setCreatingJob(true)
+      try {
+        const job = await source.createJob(body)
+        setPendingJob(job)
+        setPendingJobId(job.id)
+        pushToast('分析任务已提交', 'info')
+      } catch (err) {
+        pushToast(`发起分析失败：${errorMessage(err)}`, 'error')
+      } finally {
+        setCreatingJob(false)
+      }
+    },
+    [source],
+  )
+
+  useEffect(() => {
+    if (!pendingJobId || !source?.getJob) return
+    let cancelled = false
+    let timer = 0
+    const poll = async () => {
+      try {
+        const job = await source.getJob!(pendingJobId)
+        if (cancelled) return
+        setPendingJob(job)
+        if (job.state === 'succeeded' || job.state === 'failed' || job.state === 'canceled') {
+          setPendingJobId(null)
+          if (job.state === 'succeeded') {
+            pushToast('分析完成，已加载最新结果', 'success')
+            const target = models.find((model) => model.kind === job.kind)
+            if (target) handleModelSelect(target.key)
+            reload()
+          } else {
+            pushToast(job.error_message || (job.state === 'failed' ? '分析任务失败' : '分析任务已取消'), 'error')
+          }
+          return
+        }
+        timer = window.setTimeout(poll, 2000)
+      } catch (err) {
+        if (cancelled) return
+        setPendingJobId(null)
+        pushToast(`查询任务状态失败：${errorMessage(err)}`, 'error')
+      }
+    }
+    timer = window.setTimeout(poll, 2000)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [pendingJobId, source, models, handleModelSelect, reload])
+
+  const handleSaveAnnotation = useCallback(
+    async (label: string) => {
+      if (!source?.createAnnotation || !roi) return
+      setSavingAnnotation(true)
+      try {
+        await source.createAnnotation({
+          type: 'rectangle',
+          geometry: {
+            min_x: Math.round(roi.x),
+            min_y: Math.round(roi.y),
+            max_x: Math.round(roi.x + roi.width),
+            max_y: Math.round(roi.y + roi.height),
+          },
+          label: label || undefined,
+          color: '#F2A03D',
+        })
+        pushToast('已保存为标注', 'success')
+        reload()
+      } catch (err) {
+        pushToast(
+          err instanceof ApiError && err.status === 403
+            ? '保存标注需要研究员及以上角色'
+            : `保存标注失败：${errorMessage(err)}`,
+          'error',
+        )
+      } finally {
+        setSavingAnnotation(false)
+      }
+    },
+    [source, roi, reload],
+  )
+
+  const handleExportJob = useCallback(async () => {
+    if (!source?.exportJob || !result) return
+    setExporting(true)
+    try {
+      await source.exportJob(result.job_id)
+      pushToast('已开始下载产物压缩包', 'success')
+    } catch (err) {
+      pushToast(`导出失败：${errorMessage(err)}`, 'error')
+    } finally {
+      setExporting(false)
+    }
+  }, [source, result])
+
+  // ---------------------------------------------------------------- 快捷键
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      const tag = target?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      if (event.key === 'Escape') {
+        setRoiTool(false)
+        return
+      }
+      const viewer = apiRef.current
+      if (!viewer) return
+      if (event.key === '+' || event.key === '=') {
+        viewer.zoomIn()
+        event.preventDefault()
+      } else if (event.key === '-' || event.key === '_') {
+        viewer.zoomOut()
+        event.preventDefault()
+      } else if (event.key === '0') {
+        viewer.goHome()
+        event.preventDefault()
+      }
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [])
+
+  const handleSlideChange = useCallback(
+    (nextSlideId: string) => {
+      const query = new URLSearchParams()
+      if (modelKey) query.set('model', modelKey)
+      navigate(`/viewer/${nextSlideId}${query.toString() ? `?${query.toString()}` : ''}`)
+    },
+    [navigate, modelKey],
+  )
+
+  const handleToggleClass = useCallback((key: string) => {
+    setVisibleClasses((current) =>
+      current.includes(key) ? current.filter((item) => item !== key) : [...current, key],
+    )
+  }, [])
+
+  const canvas = () => {
+    if (loading || (!isProject && !params.slideId && fallbackSlideId === null)) {
+      return (
+        <div className="flex h-full items-center justify-center bg-canvas">
+          <div className="rounded-xl bg-sand-50 px-6">
+            <Spinner label="正在加载切片与结果…" />
+          </div>
+        </div>
+      )
+    }
+    if (error) {
+      return (
+        <div className="flex h-full items-center justify-center bg-canvas p-6">
+          <div className="w-full max-w-md rounded-2xl bg-sand-50 p-4">
+            <ErrorNotice error={error} onRetry={reload} />
+            {error instanceof ApiError && error.status === 401 ? (
+              <p className="mt-3 text-xs text-ink-500">项目模式需要登录，请先前往工作台登录。</p>
+            ) : null}
+          </div>
+        </div>
+      )
+    }
+    if (!source || !slide) {
+      return (
+        <div className="flex h-full items-center justify-center bg-canvas p-6">
+          <div className="w-full max-w-md rounded-2xl bg-sand-50 p-4">
+            <EmptyState title="没有可用的切片" description="请从首页进入演示切片，或在项目中选择切片。" />
+          </div>
+        </div>
+      )
+    }
+    return (
+      <ViewerCanvas
+        source={source}
+        slide={slide}
+        result={result}
+        overlayVisible={viewMode !== 'original'}
+        overlayOpacity={opacity / 100}
+        visibleClasses={visibleClasses}
+        vector={vector}
+        annotations={annotations}
+        compare={viewMode === 'compare'}
+        split={split}
+        onSplitChange={setSplit}
+        roiTool={roiTool}
+        roi={roi}
+        onRoiChange={setRoi}
+        apiRef={apiRef}
+      />
+    )
+  }
+
+  const panel = (
+    <RightPanel
+      tab={panelTab}
+      onTabChange={setPanelTab}
+      mode={isProject ? 'project' : 'demo'}
+      slide={slide as NonNullable<typeof slide>}
+      model={activeModel}
+      results={results}
+      result={result}
+      overlay={result?.overlay ?? null}
+      visibleClasses={visibleClasses}
+      onToggleClass={handleToggleClass}
+      opacity={opacity}
+      onOpacityChange={setOpacity}
+      vector={vector}
+      vectorLoading={vectorLoading}
+      roi={roi}
+      onClearRoi={() => setRoi(null)}
+      onFitRoi={() => roi && apiRef.current?.fitRect(roi)}
+      interpretation={interpretation}
+      interpreting={interpreting}
+      interpretationError={interpretationError}
+      onInterpret={handleInterpret}
+      kinds={kinds}
+      onCreateJob={handleCreateJob}
+      creatingJob={creatingJob}
+      pendingJob={pendingJob}
+      annotations={annotations}
+      onSaveAnnotation={handleSaveAnnotation}
+      savingAnnotation={savingAnnotation}
+      onExportJob={handleExportJob}
+      exporting={exporting}
+      onCollapse={() => setPanelOpen(false)}
+    />
+  )
+
+  return (
+    <div className="flex h-[calc(100vh-4rem)] min-h-[540px] w-full flex-col bg-canvas">
+      <InfoBar
+        mode={isProject ? 'project' : 'demo'}
+        slide={slide}
+        slideOptions={slideOptions}
+        onSlideChange={handleSlideChange}
+        model={activeModel}
+        result={result}
+        onInterpret={handleInterpret}
+        interpreting={interpreting}
+        onSaveView={handleSaveView}
+        saving={saving}
+        onTogglePanel={() => setDrawerOpen(true)}
+      />
+
+      <ModelTabs
+        models={models}
+        activeKey={activeModel?.key || ''}
+        availableKinds={results.map((item) => item.kind)}
+        onSelect={handleModelSelect}
+      />
+
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <Toolbar
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
+          roiTool={roiTool}
+          onRoiToolToggle={() => setRoiTool((value) => !value)}
+          onClearRoi={() => setRoi(null)}
+          hasRoi={Boolean(roi)}
+          onZoomIn={() => apiRef.current?.zoomIn()}
+          onZoomOut={() => apiRef.current?.zoomOut()}
+          onFitWindow={() => apiRef.current?.fitWindow()}
+          onGoHome={() => apiRef.current?.goHome()}
+          disabled={!slide}
+        />
+
+        <div className="relative min-h-0 min-w-0 flex-1">
+          {canvas()}
+          {!panelOpen ? (
+            <button
+              type="button"
+              onClick={() => setPanelOpen(true)}
+              aria-label="展开结果面板"
+              className="absolute right-3 top-3 z-20 hidden items-center gap-1 rounded-xl border border-sand-300/40 bg-canvas/85 px-2.5 py-1.5 text-xs text-sand-100 shadow-panel hover:bg-canvas lg:inline-flex"
+            >
+              <PanelRightOpen className="h-3.5 w-3.5" />
+              结果面板
+            </button>
+          ) : null}
+        </div>
+
+        {panelOpen && slide ? <div className="hidden w-[340px] shrink-0 lg:block">{panel}</div> : null}
+      </div>
+
+      {drawerOpen && slide ? (
+        <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true" aria-label="结果面板">
+          <div className="fixed inset-0 bg-ink/50" onClick={() => setDrawerOpen(false)} />
+          <div className="relative z-10 ml-auto h-full w-[340px] max-w-[90vw] shadow-panel">{panel}</div>
+        </div>
+      ) : null}
+    </div>
+  )
+}

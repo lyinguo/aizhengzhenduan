@@ -1,0 +1,564 @@
+"""分析任务：提交、查询、取消、重试、结果与导出。"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import uuid
+import zipfile
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.db import get_db
+from app.core.deps import get_current_user, record_audit, require_project_access
+from app.core.errors import AppError
+from app.models.entities import (
+    Annotation,
+    IdempotencyKey,
+    Job,
+    Slide,
+    User,
+    Worker,
+    utcnow,
+)
+from app.services import tiles
+from app.services.interpretation import generate
+from app.services.jobview import job_brief, job_result, read_vector
+from app.services.slide_io import dzi_max_level
+
+settings = get_settings()
+router = APIRouter(prefix="/projects/{project_id}", tags=["jobs"])
+
+KIND_LABELS = {
+    "tissue_mask": "组织前景估计",
+    "tissue_semantic": "组织语义分割",
+    "tumor_heatmap": "肿瘤分布热图",
+    "nuclei_segmentation": "细胞核分割与分型",
+    "patch_index": "图块嵌入索引",
+    "similar_patches": "相似图块检索",
+}
+NEEDS_CLASSIFIER = {"tissue_semantic", "tumor_heatmap"}
+ROI_KINDS = {"tissue_mask", "tissue_semantic", "tumor_heatmap", "nuclei_segmentation", "similar_patches"}
+
+
+class JobCreate(BaseModel):
+    kind: str
+    scope: dict = Field(default_factory=lambda: {"type": "whole_slide"})
+    device: str | None = Field(default=None, pattern="^(cpu|cuda)$")
+    params: dict = Field(default_factory=dict)
+    model_version_id: str | None = None
+
+
+class InterpretRequest(BaseModel):
+    job_ids: list[str] = Field(default_factory=list)
+    scope: dict | None = None
+
+
+def _device_available(db: Session, device: str) -> bool:
+    if device == "cpu":
+        return True
+    cutoff = utcnow().timestamp() - 60
+    workers = db.scalars(select(Worker).where(Worker.device == device, Worker.state == "ready"))
+    for worker in workers:
+        if worker.last_heartbeat_at and worker.last_heartbeat_at.timestamp() >= cutoff:
+            return True
+    return False
+
+
+def _resolve_scope(db: Session, slide: Slide, scope: dict) -> dict:
+    scope_type = scope.get("type", "whole_slide")
+    if scope_type == "whole_slide":
+        return {"type": "whole_slide"}
+    if scope_type == "roi":
+        annotation_id = scope.get("annotation_id")
+        annotation = db.get(Annotation, annotation_id) if annotation_id else None
+        if not annotation or annotation.slide_id != slide.id or annotation.deleted_at is not None:
+            raise AppError("NOT_FOUND", "ROI 不存在", 404)
+        if annotation.type not in {"rectangle", "polygon"}:
+            raise AppError("INVALID_PARAMETER", "测量折线不能作为分析范围", 422)
+        return {
+            "type": "roi",
+            "annotation_id": annotation.id,
+            "revision": annotation.revision,
+            "geometry": annotation.geometry_json,
+            "roi_type": annotation.type,
+            "label": annotation.label,
+        }
+    if scope_type == "rect":
+        geometry = scope.get("geometry") or {}
+        keys = {"min_x", "min_y", "max_x", "max_y"}
+        if not keys <= set(geometry):
+            raise AppError("INVALID_PARAMETER", "rect 范围需要 min_x/min_y/max_x/max_y", 422)
+        x0, y0 = float(geometry["min_x"]), float(geometry["min_y"])
+        x1, y1 = float(geometry["max_x"]), float(geometry["max_y"])
+        if x1 <= x0 or y1 <= y0 or x0 < 0 or y0 < 0 or x1 > slide.width0 or y1 > slide.height0:
+            raise AppError("INVALID_PARAMETER", "rect 范围非法", 422)
+        return {"type": "rect", "geometry": {k: float(geometry[k]) for k in keys}, "roi_type": "rectangle"}
+    raise AppError("INVALID_PARAMETER", f"不支持的范围类型：{scope_type}", 422)
+
+
+def _roi_pixel_area(scope: dict) -> int:
+    if scope.get("type") == "whole_slide":
+        return 0
+    geometry = scope.get("geometry") or {}
+    if "min_x" in geometry:
+        return int((geometry["max_x"] - geometry["min_x"]) * (geometry["max_y"] - geometry["min_y"]))
+    points = geometry.get("points") or []
+    if len(points) < 3:
+        return 0
+    area = 0.0
+    for i in range(len(points)):
+        x1, y1 = points[i]
+        x2, y2 = points[(i + 1) % len(points)]
+        area += x1 * y2 - x2 * y1
+    return int(abs(area) / 2)
+
+
+@router.get("/jobs")
+def list_jobs(
+    project_id: str,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+    kind: Annotated[str | None, Query()] = None,
+    state: Annotated[str | None, Query()] = None,
+    slide_id: Annotated[str | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> dict:
+    require_project_access(project_id, db, user)
+    stmt = select(Job).where(Job.project_id == project_id)
+    if kind:
+        stmt = stmt.where(Job.kind == kind)
+    if state:
+        stmt = stmt.where(Job.state == state)
+    if slide_id:
+        stmt = stmt.where(Job.slide_id == slide_id)
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    jobs = list(db.scalars(stmt.order_by(Job.created_at.desc()).offset(offset).limit(limit)))
+    return {
+        "items": [{**job_brief(job), "kind_label": KIND_LABELS.get(job.kind, job.kind)} for job in jobs],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@router.post("/slides/{slide_id}/jobs", status_code=202)
+def create_job(
+    project_id: str,
+    slide_id: str,
+    payload: JobCreate,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    require_project_access(project_id, db, user, min_role="researcher")
+    slide = db.get(Slide, slide_id)
+    if not slide or slide.project_id != project_id:
+        raise AppError("NOT_FOUND", "切片不存在", 404)
+    if slide.state != "ready":
+        raise AppError("SLIDE_NOT_READY", "切片尚未就绪或已归档", 409)
+    if payload.kind not in KIND_LABELS:
+        raise AppError("INVALID_PARAMETER", f"不支持的任务类型：{payload.kind}", 422)
+
+    device = payload.device or settings.analysis_default_device
+    if not _device_available(db, device):
+        raise AppError("GPU_UNAVAILABLE", "所选设备暂不可用", 503)
+
+    scope = _resolve_scope(db, slide, payload.scope)
+    input_json = {
+        "scope": scope,
+        "roi": None if scope.get("type") == "whole_slide" else {
+            "type": scope.get("roi_type", "rectangle"),
+            "geometry": scope.get("geometry"),
+        },
+        "params": payload.params,
+        "slide": {
+            "id": slide.id,
+            "sha256": slide.source_sha256,
+            "width": slide.width0,
+            "height": slide.height0,
+        },
+        "app_version": settings.app_version,
+    }
+
+    if payload.kind in NEEDS_CLASSIFIER and not payload.model_version_id:
+        from app.services.inference import active_deployment
+
+        if active_deployment(db) is None:
+            raise AppError("MODEL_NOT_DEPLOYED", "尚无已部署的分类模型，请先在模型管理中部署", 503)
+
+    if payload.kind == "nuclei_segmentation":
+        area = _roi_pixel_area(scope) or slide.width0 * slide.height0
+        if area > 4_000_000:
+            raise AppError("SCOPE_TOO_LARGE", "细胞核分割请选择不超过 400 万像素的区域", 422)
+
+    if payload.kind == "tissue_mask":
+        zmax = dzi_max_level(slide.width0, slide.height0)
+        a = max(0, zmax - 4)
+        ds = 2 ** (zmax - a)
+        cells = int(slide.width0 / ds + 1) * int(slide.height0 / ds + 1)
+        if cells > settings.max_analysis_cells:
+            raise AppError("SCOPE_TOO_LARGE", "分析网格过大，请选择较小的区域", 422)
+
+    if payload.kind == "similar_patches" and not payload.params.get("index_job_id"):
+        latest = db.scalar(
+            select(Job)
+            .where(Job.slide_id == slide.id, Job.kind == "patch_index", Job.state == "succeeded")
+            .order_by(Job.created_at.desc())
+            .limit(1)
+        )
+        if latest is None:
+            raise AppError("INDEX_NOT_FOUND", "请先构建图块嵌入索引", 409)
+        input_json["index_job_id"] = latest.id
+
+    request_hash = hashlib.sha256(
+        json.dumps({"kind": payload.kind, "input": input_json, "device": device}, sort_keys=True).encode()
+    ).hexdigest()
+    if idempotency_key:
+        existing = db.scalar(
+            select(IdempotencyKey).where(
+                IdempotencyKey.user_id == user.id,
+                IdempotencyKey.project_id == project_id,
+                IdempotencyKey.operation == f"job.create:{slide_id}",
+                IdempotencyKey.key == idempotency_key,
+            )
+        )
+        if existing:
+            if existing.request_hash != request_hash:
+                raise AppError("IDEMPOTENCY_CONFLICT", "同一幂等键的请求内容不一致", 409)
+            job = db.get(Job, existing.resource_id)
+            if job:
+                return {**job_brief(job), "idempotent": True}
+
+    job = Job(
+        project_id=project_id,
+        slide_id=slide.id,
+        created_by=user.id,
+        kind=payload.kind,
+        algorithm_version="1.0.0",
+        model_version_id=payload.model_version_id,
+        input_json=input_json,
+        requested_device=device,
+        state="queued",
+        phase="queued",
+    )
+    db.add(job)
+    db.flush()
+    if idempotency_key:
+        db.add(
+            IdempotencyKey(
+                user_id=user.id,
+                project_id=project_id,
+                operation=f"job.create:{slide_id}",
+                key=idempotency_key,
+                request_hash=request_hash,
+                resource_id=job.id,
+            )
+        )
+    record_audit(
+        db,
+        actor_id=user.id,
+        action="job.create",
+        project_id=project_id,
+        resource_type="job",
+        resource_id=job.id,
+        detail={"kind": job.kind, "device": device},
+        request_id=getattr(request.state, "request_id", None),
+    )
+    db.commit()
+    return {**job_brief(job), "kind_label": KIND_LABELS.get(job.kind, job.kind)}
+
+
+def _get_job(db: Session, project_id: str, job_id: str) -> Job:
+    job = db.get(Job, job_id)
+    if not job or job.project_id != project_id:
+        raise AppError("NOT_FOUND", "任务不存在", 404)
+    return job
+
+
+@router.get("/jobs/{job_id}")
+def get_job(
+    project_id: str,
+    job_id: str,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> dict:
+    require_project_access(project_id, db, user)
+    job = _get_job(db, project_id, job_id)
+    payload = job_brief(job)
+    payload["kind_label"] = KIND_LABELS.get(job.kind, job.kind)
+    if job.state == "succeeded":
+        payload["result_url"] = f"{settings.api_prefix}/projects/{project_id}/jobs/{job.id}/result"
+    return payload
+
+
+@router.post("/jobs/{job_id}/cancel")
+def cancel_job(
+    project_id: str,
+    job_id: str,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> dict:
+    _, role = require_project_access(project_id, db, user, min_role="researcher")
+    job = _get_job(db, project_id, job_id)
+    if role != "admin" and job.created_by != user.id:
+        raise AppError("FORBIDDEN", "只能取消自己创建的任务", 403)
+    if job.state == "queued":
+        job.state = "canceled"
+        job.finished_at = utcnow()
+    elif job.state in {"running", "cancel_requested"}:
+        job.cancel_requested_at = utcnow()
+        job.state = "cancel_requested"
+    else:
+        raise AppError("INVALID_STATE", "任务已结束", 409)
+    record_audit(
+        db,
+        actor_id=user.id,
+        action="job.cancel",
+        project_id=project_id,
+        resource_type="job",
+        resource_id=job.id,
+        request_id=getattr(request.state, "request_id", None),
+    )
+    db.commit()
+    return job_brief(job)
+
+
+@router.post("/jobs/{job_id}/retry", status_code=202)
+def retry_job(
+    project_id: str,
+    job_id: str,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> dict:
+    _, role = require_project_access(project_id, db, user, min_role="researcher")
+    job = _get_job(db, project_id, job_id)
+    if role != "admin" and job.created_by != user.id:
+        raise AppError("FORBIDDEN", "只能重试自己创建的任务", 403)
+    if job.state not in {"failed", "canceled"}:
+        raise AppError("INVALID_STATE", "只有失败或已取消的任务可以重试", 409)
+    retry = Job(
+        project_id=project_id,
+        slide_id=job.slide_id,
+        created_by=user.id,
+        kind=job.kind,
+        algorithm_version=job.algorithm_version,
+        model_version_id=job.model_version_id,
+        input_json=job.input_json,
+        requested_device=job.requested_device,
+        state="queued",
+        phase="queued",
+        retry_of=job.id,
+    )
+    db.add(retry)
+    db.flush()
+    record_audit(
+        db,
+        actor_id=user.id,
+        action="job.retry",
+        project_id=project_id,
+        resource_type="job",
+        resource_id=retry.id,
+        detail={"retry_of": job.id},
+        request_id=getattr(request.state, "request_id", None),
+    )
+    db.commit()
+    return {**job_brief(retry), "retry_of": job.id}
+
+
+@router.get("/jobs/{job_id}/result")
+def get_result(
+    project_id: str,
+    job_id: str,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> dict:
+    require_project_access(project_id, db, user)
+    job = _get_job(db, project_id, job_id)
+    if job.state != "succeeded":
+        raise AppError("RESULT_NOT_READY", "任务尚未成功发布结果", 409)
+    payload = job_result(job)
+    payload["artifact_dir"] = None
+    payload["overlay_url"] = (
+        f"{settings.api_prefix}/projects/{project_id}/jobs/{job.id}/overlay/{{z}}/{{x}}_{{y}}.png"
+        if payload.get("overlay")
+        else None
+    )
+    payload["vector_url"] = (
+        f"{settings.api_prefix}/projects/{project_id}/jobs/{job.id}/vector" if payload.get("vector") else None
+    )
+    payload["export_url"] = f"{settings.api_prefix}/projects/{project_id}/jobs/{job.id}/export"
+    return payload
+
+
+@router.get("/jobs/{job_id}/overlay/{z}/{x}_{y}.png")
+def get_overlay(
+    project_id: str,
+    job_id: str,
+    z: int,
+    x: int,
+    y: int,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+    classes: Annotated[str | None, Query()] = None,
+) -> Response:
+    require_project_access(project_id, db, user)
+    job = _get_job(db, project_id, job_id)
+    if job.state != "succeeded" or not job.artifact_dir:
+        raise AppError("RESULT_NOT_READY", "任务尚未成功发布结果", 409)
+    manifest = tiles.load_manifest(job.artifact_dir)
+    overlay = manifest.get("overlay")
+    if not overlay:
+        raise AppError("NOT_FOUND", "该结果没有叠加层", 404)
+    data = tiles.render_overlay_tile(
+        job.artifact_dir,
+        overlay,
+        z,
+        x,
+        y,
+        [c for c in classes.split(",") if c] if classes else None,
+    )
+    return Response(content=data, media_type="image/png", headers={"Cache-Control": "private, no-store"})
+
+
+@router.get("/jobs/{job_id}/vector")
+def get_vector(
+    project_id: str,
+    job_id: str,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> dict:
+    require_project_access(project_id, db, user)
+    job = _get_job(db, project_id, job_id)
+    payload = read_vector(job)
+    if payload is None:
+        raise AppError("NOT_FOUND", "该结果没有矢量产物", 404)
+    return payload
+
+
+def _metrics_csv(summary: dict) -> str:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["metric", "value"])
+    for key in ("kind", "algorithm_version", "coverage", "tissue_pixels", "valid_pixels", "total_nuclei"):
+        if key in summary:
+            writer.writerow([key, summary[key]])
+    for row in summary.get("distribution", []) or []:
+        writer.writerow([f"class:{row['label']}:cells", row["cells"]])
+        writer.writerow([f"class:{row['label']}:percent", row["percent"]])
+    for row in summary.get("counts", []) or []:
+        writer.writerow([f"nuclei:{row['label']}:count", row["count"]])
+    return buffer.getvalue()
+
+
+@router.get("/jobs/{job_id}/export")
+def export_job(
+    project_id: str,
+    job_id: str,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> Response:
+    require_project_access(project_id, db, user)
+    job = _get_job(db, project_id, job_id)
+    if job.state != "succeeded" or not job.artifact_dir:
+        raise AppError("RESULT_NOT_READY", "任务尚未成功发布结果", 409)
+    root = Path(job.artifact_dir)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+        summary = job.result_json or {}
+        zf.writestr("summary.json", json.dumps(summary, ensure_ascii=False, indent=2))
+        zf.writestr("metrics.csv", _metrics_csv(summary))
+        manifest_path = root / "manifest.json"
+        if manifest_path.exists():
+            zf.writestr("manifest.json", manifest_path.read_text(encoding="utf-8"))
+        for extra in ("nuclei.json", "similar.json"):
+            path = root / extra
+            if path.exists():
+                zf.writestr(extra, path.read_text(encoding="utf-8"))
+        overlay_dir = root / "overlay"
+        if overlay_dir.exists():
+            for level_dir in sorted(overlay_dir.iterdir(), key=lambda p: int(p.name), reverse=True):
+                if level_dir.name != str(tiles.load_manifest(str(root)).get("overlay", {}).get("max_level", "")):
+                    continue
+                for tile in sorted(level_dir.glob("*.png")):
+                    zf.write(tile, f"overlay/{level_dir.name}/{tile.name}")
+        zf.writestr(
+            "README.txt",
+            "本压缩包仅包含任务产物，不含原始切片图像。\n"
+            "coordinate_space: level0_px\n仅供科研使用。\n",
+        )
+    record_audit(
+        db,
+        actor_id=user.id,
+        action="job.export",
+        project_id=project_id,
+        resource_type="job",
+        resource_id=job.id,
+    )
+    db.commit()
+    return Response(
+        content=buffer.getvalue(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="lamina-job-{job.id[:8]}.zip"',
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+@router.post("/slides/{slide_id}/interpret")
+def interpret_slide(
+    project_id: str,
+    slide_id: str,
+    payload: InterpretRequest,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> dict:
+    require_project_access(project_id, db, user)
+    slide = db.get(Slide, slide_id)
+    if not slide or slide.project_id != project_id:
+        raise AppError("NOT_FOUND", "切片不存在", 404)
+    stmt = select(Job).where(Job.slide_id == slide.id, Job.state == "succeeded")
+    if payload.job_ids:
+        stmt = stmt.where(Job.id.in_(payload.job_ids))
+    jobs = list(db.scalars(stmt.order_by(Job.created_at)))
+    return generate(
+        {"id": slide.id, "name": slide.name, "width": slide.width0, "height": slide.height0},
+        [job.result_json for job in jobs if job.result_json],
+        payload.scope,
+    )
+
+
+@router.get("/kinds")
+def list_kinds(
+    project_id: str,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> dict:
+    require_project_access(project_id, db, user)
+    return {
+        "items": [
+            {
+                "kind": kind,
+                "label": label,
+                "needs_classifier": kind in NEEDS_CLASSIFIER,
+                "supports_roi": kind in ROI_KINDS,
+            }
+            for kind, label in KIND_LABELS.items()
+        ]
+    }
+
+
+def new_request_id() -> str:
+    return str(uuid.uuid4())

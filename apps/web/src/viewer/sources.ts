@@ -1,0 +1,285 @@
+/**
+ * 数据源实现：公开演示（/portal/demo/*）与项目模式（/projects/{pid}/*）。
+ * 两者实现同一个 ViewerSource 契约，UI 组件只依赖契约。
+ */
+import { api, apiFetch, apiUrl, withToken } from '../lib/api'
+import {
+  DEFAULT_MODELS,
+  SHOWCASE_KINDS,
+  type AnnotationCreate,
+  type AnnotationItem,
+  type InterpretRequest,
+  type JobBrief,
+  type JobCreate,
+  type JobKindItem,
+  type JobResult,
+  type ShowcaseModel,
+  type SlideLevels,
+  type SlideOption,
+  type VectorPayload,
+  type ViewerSlide,
+  type ViewerSource,
+} from './types'
+
+interface PortalPayload {
+  showcase_models?: ShowcaseModel[]
+  demo_slides?: Array<{
+    slide_id: string
+    title?: string | null
+    name?: string | null
+    description?: string | null
+  }>
+}
+
+interface SlideDetailPayload {
+  slide: Record<string, any>
+  results?: Array<Record<string, any>>
+}
+
+function num(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function normalizeLevels(raw: unknown, width: number, height: number): SlideLevels {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, any>) : {}
+  return {
+    width: num(source.width) ?? width,
+    height: num(source.height) ?? height,
+    zmax: num(source.zmax) ?? Math.ceil(Math.log2(Math.max(width, height))),
+    tile_size: num(source.tile_size) ?? 254,
+    overlap: num(source.overlap) ?? 1,
+    levels: Array.isArray(source.levels) ? source.levels : undefined,
+    backend: typeof source.backend === 'string' ? source.backend : undefined,
+  }
+}
+
+function normalizeSlide(raw: Record<string, any>): ViewerSlide {
+  const width = num(raw.width) ?? 1
+  const height = num(raw.height) ?? 1
+  return {
+    id: String(raw.id),
+    name: String(raw.name || '未命名切片'),
+    width,
+    height,
+    mpp_x: num(raw.mpp_x),
+    mpp_y: num(raw.mpp_y),
+    objective_power: num(raw.objective_power),
+    state: typeof raw.state === 'string' ? raw.state : undefined,
+    is_demo: Boolean(raw.is_demo),
+    tags: Array.isArray(raw.tags) ? raw.tags : undefined,
+    // 项目模式把金字塔信息放在 viewer 字段，演示模式放在 levels 字段
+    levels: normalizeLevels(raw.viewer ?? raw.levels, width, height),
+  }
+}
+
+function normalizeResult(raw: Record<string, any>): JobResult {
+  return {
+    job_id: String(raw.job_id ?? raw.id),
+    kind: String(raw.kind),
+    state: typeof raw.state === 'string' ? raw.state : undefined,
+    algorithm_version: raw.algorithm_version ?? null,
+    device: (raw.device as Record<string, unknown>) ?? null,
+    summary: (raw.summary as Record<string, any>) ?? null,
+    overlay: raw.overlay ?? null,
+    vector: raw.vector ?? null,
+    coordinate_space: raw.coordinate_space,
+    overlay_url: raw.overlay_url ?? null,
+    vector_url: raw.vector_url ?? null,
+    export_url: raw.export_url ?? null,
+  }
+}
+
+async function loadShowcaseModels(): Promise<ShowcaseModel[]> {
+  try {
+    const data = await api.get<PortalPayload>('/portal')
+    const models = (data.showcase_models || []).filter((model) => SHOWCASE_KINDS.includes(model.kind))
+    return models.length ? models : DEFAULT_MODELS
+  } catch {
+    return DEFAULT_MODELS
+  }
+}
+
+/** 公开演示数据源：无需登录。 */
+export function createDemoSource(slideId: string): ViewerSource {
+  const base = `/portal/demo/slides/${slideId}`
+  let detail: Promise<SlideDetailPayload> | null = null
+  let portal: Promise<PortalPayload> | null = null
+
+  const loadPortal = () => {
+    if (!portal) portal = api.get<PortalPayload>('/portal')
+    return portal
+  }
+  const loadDetail = () => {
+    if (!detail) detail = api.get<SlideDetailPayload>(base)
+    return detail
+  }
+
+  return {
+    mode: 'demo',
+    slideId,
+    invalidate() {
+      detail = null
+      portal = null
+    },
+    async getModels() {
+      return loadShowcaseModels()
+    },
+    async getSlideOptions() {
+      const data = await loadPortal()
+      return (data.demo_slides || []).map<SlideOption>((item) => ({
+        id: item.slide_id,
+        title: item.title || item.name || item.slide_id,
+        subtitle: item.name,
+      }))
+    },
+    async getSlide() {
+      const data = await loadDetail()
+      return normalizeSlide(data.slide)
+    },
+    async getResults() {
+      const data = await loadDetail()
+      return (data.results || [])
+        .filter((item) => SHOWCASE_KINDS.includes(String(item.kind)))
+        .map(normalizeResult)
+    },
+    async getVector(jobId) {
+      return api.get<VectorPayload>(`/portal/demo/jobs/${jobId}/vector`)
+    },
+    async interpret(body: InterpretRequest) {
+      return api.post(`${base}/interpret`, body)
+    },
+    tileUrl(z, x, y) {
+      return withToken(apiUrl(`${base}/tiles/${z}/${x}_${y}.jpg`))
+    },
+    thumbnailUrl() {
+      return withToken(apiUrl(`${base}/thumbnail`))
+    },
+    overlayUrl(jobId, z, x, y, classes) {
+      return withToken(
+        apiUrl(`/portal/demo/jobs/${jobId}/overlay/${z}/${x}_${y}.png`, {
+          classes: classes.length ? classes.join(',') : undefined,
+        }),
+      )
+    },
+  }
+}
+
+/** 项目模式数据源：需要登录，瓦片等 <img> 资源附带 access_token。 */
+export function createProjectSource(projectId: string, slideId: string): ViewerSource {
+  const slideBase = `/projects/${projectId}/slides/${slideId}`
+  let slide: Promise<ViewerSlide> | null = null
+  let annotations: Promise<AnnotationItem[]> | null = null
+
+  return {
+    mode: 'project',
+    slideId,
+    projectId,
+    invalidate() {
+      slide = null
+      annotations = null
+    },
+    async getModels() {
+      return loadShowcaseModels()
+    },
+    async getSlideOptions() {
+      return []
+    },
+    async getSlide() {
+      if (!slide) {
+        slide = api
+          .get<Record<string, any>>(slideBase)
+          .then(normalizeSlide)
+          .catch((error) => {
+            slide = null
+            throw error
+          })
+      }
+      return slide
+    },
+    async getResults() {
+      const list = await api.get<{ items: JobBrief[] }>(`/projects/${projectId}/jobs`, {
+        slide_id: slideId,
+        state: 'succeeded',
+        limit: 50,
+      })
+      // 同一 kind 取最新一条（列表按创建时间倒序）
+      const newest = new Map<string, string>()
+      for (const item of list.items || []) {
+        if (!SHOWCASE_KINDS.includes(item.kind) || newest.has(item.kind)) continue
+        newest.set(item.kind, item.id)
+      }
+      const loaded = await Promise.all(
+        Array.from(newest.entries()).map(async ([kind, id]) => {
+          try {
+            const detail = await api.get<Record<string, any>>(`/projects/${projectId}/jobs/${id}/result`)
+            return normalizeResult({ ...detail, job_id: detail.job_id || id, kind: detail.kind || kind })
+          } catch {
+            return null
+          }
+        }),
+      )
+      return loaded.filter((item): item is JobResult => item !== null)
+    },
+    async getVector(jobId) {
+      return api.get<VectorPayload>(`/projects/${projectId}/jobs/${jobId}/vector`)
+    },
+    async interpret(body: InterpretRequest) {
+      return api.post(`${slideBase}/interpret`, body)
+    },
+    tileUrl(z, x, y) {
+      return withToken(apiUrl(`${slideBase}/tiles/${z}/${x}_${y}.jpg`))
+    },
+    thumbnailUrl() {
+      return withToken(apiUrl(`${slideBase}/thumbnail`))
+    },
+    overlayUrl(jobId, z, x, y, classes) {
+      return withToken(
+        apiUrl(`/projects/${projectId}/jobs/${jobId}/overlay/${z}/${x}_${y}.png`, {
+          classes: classes.length ? classes.join(',') : undefined,
+        }),
+      )
+    },
+    async getKinds() {
+      const data = await api.get<{ items: JobKindItem[] }>(`/projects/${projectId}/kinds`)
+      return data.items || []
+    },
+    async createJob(body: JobCreate) {
+      return api.post<JobBrief>(`${slideBase}/jobs`, body)
+    },
+    async getJob(jobId) {
+      return api.get<JobBrief>(`/projects/${projectId}/jobs/${jobId}`)
+    },
+    async getAnnotations() {
+      if (!annotations) {
+        annotations = api
+          .get<{ items: AnnotationItem[] }>(`${slideBase}/annotations`)
+          .then((data) => data.items || [])
+          .catch((error) => {
+            annotations = null
+            throw error
+          })
+      }
+      return annotations
+    },
+    async createAnnotation(body: AnnotationCreate) {
+      const created = await api.post<AnnotationItem>(`${slideBase}/annotations`, body)
+      annotations = null
+      return created
+    },
+    async exportJob(jobId) {
+      const response = await apiFetch<Response>(`/projects/${projectId}/jobs/${jobId}/export`, {
+        method: 'GET',
+        raw: true,
+      })
+      const blob = await response.blob()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `lamina-job-${jobId.slice(0, 8)}.zip`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000)
+    },
+  }
+}

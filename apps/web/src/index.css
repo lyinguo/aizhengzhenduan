@@ -1,0 +1,60 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-sand-100 text-ink font-sans;
+    font-feature-settings: 'tnum' on, 'lnum' on;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-pine-500 ring-offset-2 ring-offset-sand-100;
+  }
+}
+
+@layer components {
+  .lamina-container {
+    @apply mx-auto w-full max-w-[1280px] px-4 sm:px-6 lg:px-10;
+  }
+
+  .lamina-card {
+    @apply rounded-2xl border border-sand-300/70 bg-sand-50 shadow-card;
+  }
+
+  .lamina-panel {
+    @apply rounded-2xl border border-sand-300/70 bg-white/90 backdrop-blur;
+  }
+
+  .lamina-input {
+    @apply w-full rounded-xl border border-sand-300 bg-white px-3 py-2 text-sm text-ink placeholder:text-ink-300 focus:border-pine-600 focus:outline-none focus:ring-2 focus:ring-pine-500/30 disabled:bg-sand-100 disabled:text-ink-400;
+  }
+
+  .lamina-label {
+    @apply mb-1 block text-xs font-medium uppercase tracking-wide text-ink-400;
+  }
+
+  .lamina-scroll::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .lamina-scroll::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-sand-300;
+  }
+  .lamina-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+/* 数字使用等宽数字特性 */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
