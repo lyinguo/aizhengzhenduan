@@ -332,7 +332,7 @@ function StatsTab({ result }: { result: JobResult | null }) {
     )
   }
 
-  if (kind === 'tissue_semantic' || kind === 'tumor_heatmap' || kind === 'lung_segmentation') {
+  if (kind === 'tissue_semantic' || kind === 'tumor_heatmap' || kind === 'lung_segmentation' || kind === 'fine_tissue') {
     const distribution = (kind === 'tumor_heatmap' && summary.intensity_distribution
       ? summary.intensity_distribution.map((row: { label: string; pixels: number; percent: number }, index: number) =>
         ({ ...row, cells: row.pixels, color: ['#22c55e', '#60a5fa', '#facc15', '#fb923c', '#dc2626'][index] }))
@@ -346,8 +346,8 @@ function StatsTab({ result }: { result: JobResult | null }) {
       <div className="space-y-4">
         <div className="rounded-xl border border-sand-300/70 bg-white px-3 py-2">
           <p className="lamina-label">{t(summary.result_name || '类别分布')}</p>
-          <StatRow label={t(kind === 'lung_segmentation' ? '已分类标签像素' : '组织网格')} value={formatInt(summary.tissue_cells)} />
-          <StatRow label={t(kind === 'lung_segmentation' ? '有效标签像素' : '有效网格')} value={formatInt(summary.valid_cells)} />
+          <StatRow label={t(kind === 'lung_segmentation' ? '已分类标签像素' : kind === 'fine_tissue' ? '已分类图块' : '组织网格')} value={formatInt(summary.tissue_cells)} />
+          <StatRow label={t(kind === 'lung_segmentation' ? '有效标签像素' : kind === 'fine_tissue' ? '有效图块' : '有效网格')} value={formatInt(summary.valid_cells)} />
           {t(kind === 'tumor_heatmap' ? (
             <StatRow
               label={t(`阳性占比（${summary.positive_label || 'tumor'}）`)}
@@ -405,7 +405,7 @@ function StatsTab({ result }: { result: JobResult | null }) {
             value={summary.density_per_mm2 ? `${formatInt(summary.density_per_mm2)} 个/mm²` : '缺少校准值'}
           />
           <StatRow label={t("分析区域")} value={summary.region_area_mm2 ? `${summary.region_area_mm2} mm²` : '—'} />
-          <StatRow label={t("模型")} value={String(summary.model || '—')} />
+          <StatRow label={t("模型")} value={typeof summary.model === 'object' ? summary.model?.name || '—' : String(summary.model || '—')} />
         </div>
 
         <div className="space-y-2">

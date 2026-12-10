@@ -1,0 +1,93 @@
+"""HTTP client for the separately licensed private HoVer-NeXt research program."""
+from copy import deepcopy
+from io import BytesIO
+import math
+import time
+
+import httpx
+from PIL import Image
+
+from app.core.config import get_settings
+from app.services.analysis.base import AnalysisResult, roi_bounds, write_json
+from app.services.slide_io import get_reader
+
+CHECKPOINT = "0c75821cfc2a0a49f7f75ebb57a4e4842f9ddd67798841180a6e3d8091261ed0"
+TYPE_KEYS = ["neoplastic", "inflammatory", "connective", "dead", "epithelial"]
+
+
+def validate_prediction(data, width, height):
+    if data.get("model", {}).get("weights_sha256") != CHECKPOINT:
+        raise RuntimeError("细胞模型返回的检查点摘要不匹配")
+    if [row.get("key") for row in data.get("types", [])] != TYPE_KEYS:
+        raise RuntimeError("细胞模型类别映射不匹配")
+    instances = deepcopy(data.get("instances", []))
+    if len(instances) > 20000:
+        raise RuntimeError("细胞实例数量超出范围")
+    for row in instances:
+        if row.get("type") not in TYPE_KEYS or not (0 <= row.get("score", -1) <= 1):
+            raise RuntimeError("细胞分类结果无效")
+        if not (math.isfinite(float(row.get("area_px", 0))) and row["area_px"] > 0):
+            raise RuntimeError("细胞面积无效")
+        for point in [row.get("centroid", []), *row.get("points", [])]:
+            if len(point) != 2 or not all(math.isfinite(float(v)) for v in point):
+                raise RuntimeError("细胞坐标无效")
+            if not (-1 <= point[0] <= width + 1 and -1 <= point[1] <= height + 1):
+                raise RuntimeError("细胞坐标超出分析区域")
+            point[0], point[1] = max(0, min(width, point[0])), max(0, min(height, point[1]))
+        if len(row.get("points", [])) < 4:
+            raise RuntimeError("细胞轮廓不完整")
+    return instances
+
+
+def run(ctx):
+    settings = get_settings()
+    if not settings.research_models_enabled or not settings.hovernext_base_url:
+        raise RuntimeError("未启用真实研究细胞模型，不使用规则替代其分型结果")
+    if ctx.device != "cpu":
+        raise RuntimeError("当前 HoVer-NeXt 服务只完成 CPU 验收")
+    if ctx.roi and ctx.roi.get("type") == "polygon":
+        raise RuntimeError("细胞模型目前支持矩形 ROI")
+    x0, y0, x1, y1 = roi_bounds(ctx.roi, ctx.width0, ctx.height0)
+    width, height = x1-x0, y1-y0
+    if width * height > 4_000_000:
+        raise RuntimeError("细胞分析范围过大，请选择较小 ROI")
+    if ctx.cancelled():
+        raise RuntimeError("CANCELLED")
+    rgb = get_reader(str(ctx.slide_path)).read_region(x0, y0, width, height, 0)[:, :, :3]
+    image = BytesIO(); Image.fromarray(rgb).save(image, "PNG")
+    params = {key: value for key, value in (("mpp_x", ctx.mpp_x), ("mpp_y", ctx.mpp_y)) if value}
+    start = time.monotonic()
+    try:
+        response = httpx.post(settings.hovernext_base_url.rstrip("/") + "/infer", content=image.getvalue(),
+                              params=params, headers={"Content-Type": "application/octet-stream"}, timeout=180)
+        response.raise_for_status()
+        data = response.json()
+    except httpx.HTTPStatusError as exc:
+        raise RuntimeError("真实细胞模型请求失败：" + exc.response.text[:300]) from exc
+    except (httpx.HTTPError, ValueError) as exc:
+        raise RuntimeError("真实细胞模型服务不可用；不会回退为规则分型") from exc
+    if ctx.cancelled():
+        raise RuntimeError("CANCELLED")
+    instances = validate_prediction(data, width, height)
+    for row in instances:
+        for point in [row["centroid"], *row["points"]]:
+            point[0] = round(point[0] + x0, 3); point[1] = round(point[1] + y0, 3)
+        row["area_um2"] = round(row["area_px"] * ctx.mpp_x * ctx.mpp_y, 3) if ctx.mpp_x and ctx.mpp_y else None
+    counts = {key: sum(row["type"] == key for row in instances) for key in TYPE_KEYS}
+    total = len(instances)
+    area_mm2 = width * height * ctx.mpp_x * ctx.mpp_y / 1e6 if ctx.mpp_x and ctx.mpp_y else None
+    summary = {"kind": "nuclei_segmentation", "algorithm_version": "hovernext-pannuke-tiny-fold1@cpu256-center224-v1",
+        "result_name": "五类细胞核分割与分型", "model": data["model"], "scope": ctx.roi or {"type": "whole_slide"},
+        "region": {"x": x0, "y": y0, "width": width, "height": height}, "total_nuclei": total,
+        "counts": [{**row, "count": counts[row["key"]], "percent": round(counts[row["key"]]*100/total, 4) if total else 0}
+                   for row in data["types"]], "density_per_mm2": round(total/area_mm2, 3) if area_mm2 else None,
+        "region_area_mm2": area_mm2, "warnings": data.get("warnings", []), "truncated": False,
+        "note": "真实HoVer-NeXt分类头判断五类细胞；炎性细胞不等于淋巴细胞。分型准确率未验收。",
+        "device": {"type": "cpu"}, "elapsed_seconds": round(time.monotonic()-start, 3)}
+    write_json(ctx.artifact_dir / "nuclei.json", {"coordinate_space": "level0_px", "slide_id": ctx.slide_id,
+        "types": data["types"], "instances": instances})
+    write_json(ctx.artifact_dir / "summary.json", summary)
+    write_json(ctx.artifact_dir / "manifest.json", {"schema_version": 1, "summary": "summary.json", "vector": "nuclei.json",
+        "overlay": None, "coordinate_space": "level0_px", "slide": {"id": ctx.slide_id, "width": ctx.width0, "height": ctx.height0}})
+    ctx.report("compute", 1, 1)
+    return AnalysisResult(summary=summary, device_info={"type": "cpu"})

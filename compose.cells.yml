@@ -1,0 +1,35 @@
+# Optional standalone GPL research program; never publish its port to the host.
+services:
+  api:
+    environment:
+      HOVERNEXT_BASE_URL: http://hovernext:8000
+    depends_on:
+      hovernext:
+        condition: service_healthy
+  worker:
+    environment:
+      HOVERNEXT_BASE_URL: http://hovernext:8000
+    depends_on:
+      hovernext:
+        condition: service_healthy
+  hovernext:
+    build:
+      context: .
+      dockerfile: research/hovernext/Dockerfile
+      args:
+        BASE_IMAGE: ${HOVERNEXT_BASE_IMAGE:-python:3.12-slim}
+    restart: unless-stopped
+    environment:
+      HOVERNEXT_WEIGHTS_PATH: /models/best_model.pth
+      TORCH_NUM_THREADS: 4
+    volumes:
+      - ${RESEARCH_MODELS_DIR:-./runtime/research}/hovernext/best_model.pth:/models/best_model.pth:ro
+    networks: [internal]
+    mem_limit: 6g
+    cpus: 4
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=15)"]
+      interval: 30s
+      timeout: 20s
+      start_period: 120s
+      retries: 3

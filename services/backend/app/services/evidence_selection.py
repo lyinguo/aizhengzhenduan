@@ -39,6 +39,8 @@ def _target(job, overlay: dict, summary: dict) -> tuple[set[int] | None, str, st
     targets = {int(row["key"]) for row in legend if str(row.get("key", "")).isdigit() and
                (str(row.get("label", "")).casefold() == positive or str(row.get("label", "")).casefold() in TUMOR_LABELS)}
     if targets:
+        if job.kind == "fine_tissue":
+            return targets, "predicted_tumor_patch_fraction", "按原生分类图块选择肿瘤预测图块数量占比最高的窗口，不代表逐像素分割或病理真值。"
         return targets, "predicted_tumor_area_fraction", "按原生分类标签选择肿瘤预测像素面积占比最高的窗口，不代表病理真值。"
     distribution = summary.get("distribution", [])
     dominant = next((row for row in distribution if (row.get("pixels") or row.get("cells") or 0) > 0), None)

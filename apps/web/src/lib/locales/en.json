@@ -601,5 +601,15 @@
   "已分类标签像素": "Classified label pixels",
   "有效标签像素": "Valid label pixels",
   "未分类像素（标签0）": "Unclassified pixels (label 0)",
-  "H&E→SHG 虚拟染色（研究预测）": "H&E to SHG virtual stain (research prediction)"
+  "H&E→SHG 虚拟染色（研究预测）": "H&E to SHG virtual stain (research prediction)",
+  "九类结直肠组织分类": "Nine-class colorectal tissue classification",
+  "五类细胞核分割与分型": "Five-class nuclei segmentation and typing",
+  "肿瘤性细胞核": "Neoplastic nuclei",
+  "炎性细胞核": "Inflammatory nuclei",
+  "结缔组织细胞核": "Connective tissue nuclei",
+  "死亡细胞核": "Dead nuclei",
+  "非肿瘤性上皮细胞核": "Non-neoplastic epithelial nuclei",
+  "已分类图块": "Classified patches",
+  "有效图块": "Valid patches",
+  "按原生分类图块选择肿瘤预测图块数量占比最高的窗口，不代表逐像素分割或病理真值。": "Select a window with high predicted tumor-patch counts; this is not pixel segmentation or pathological ground truth."
 }

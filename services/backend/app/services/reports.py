@@ -199,6 +199,8 @@ def measurement_rows(data: dict) -> list[dict]:
                 rows.append({**prefix, "label": label, "value": item[key], "unit": "%"})
         for value in item.get("class_area_percent_of_classified_pixels", []):
             rows.append({**prefix, "label": value.get("label", ""), "value": value.get("percent"), "unit": "% 已分类区域"})
+        for value in item.get("class_patch_percent_of_classified_samples", []):
+            rows.append({**prefix, "label": value.get("label", ""), "value": value.get("percent"), "unit": "% 已分类图块"})
         if "total_nuclei" in item:
             rows.append({**prefix, "label": "细胞核数量", "value": item["total_nuclei"], "unit": "个"})
     return rows

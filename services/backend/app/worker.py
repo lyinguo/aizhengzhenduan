@@ -36,7 +36,7 @@ from app.models.entities import (
     Worker,
     utcnow,
 )
-from app.services.analysis import nuclei, semantic, similar, tissue_mask, virtual_stain, lung, shg
+from app.services.analysis import nuclei, semantic, similar, tissue_mask, virtual_stain, lung, shg, fine_tissue
 from app.services.analysis.base import AnalysisContext
 from app.services.inference import load_bundle, resolve_classifier
 from app.services.model_zoo import model_status
@@ -54,6 +54,7 @@ ANALYSIS_KINDS = {
     "virtual_her2": "H&E→HER2 虚拟染色（研究预测）",
     "lung_segmentation": "肺腺癌区域分割（研究基线）",
     "virtual_shg": "H&E→SHG 虚拟染色（研究预测）",
+    "fine_tissue": "九类结直肠组织分类",
 }
 
 
@@ -283,6 +284,8 @@ class WorkerLoop:
                 result = lung.run(ctx)
             elif kind == "virtual_shg":
                 result = shg.run(ctx)
+            elif kind == "fine_tissue":
+                result = fine_tissue.run(ctx)
             elif kind == "patch_index":
                 result = similar.build_index(ctx)
             elif kind == "similar_patches":

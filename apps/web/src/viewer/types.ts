@@ -284,6 +284,7 @@ export const DEFAULT_MODELS: ShowcaseModel[] = [
   { key: 'her2', title: 'H&E→HER2 虚拟染色（研究预测）', subtitle: 'BCI attention_unet_32', badge: 'VIRTUAL HER2', kind: 'virtual_her2' },
   { key: 'shg', title: 'H&E→SHG 虚拟染色（研究预测）', subtitle: 'UW-LOCI SHG generator', badge: 'VIRTUAL SHG', kind: 'virtual_shg' },
   { key: 'lung', title: '肺腺癌区域分割（研究基线）', subtitle: 'Lamina Lung U-Net', badge: 'LUAD SEGMENTATION', kind: 'lung_segmentation' },
+  { key: 'fine', title: '九类结直肠组织分类', subtitle: 'PathMNIST ResNet18', badge: '9-CLASS TISSUE', kind: 'fine_tissue' },
 ]
 
 /** 参与展示的结果类型（patch_index 等中间产物不进入页签）。 */

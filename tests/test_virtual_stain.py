@@ -69,7 +69,7 @@ def test_real_bci_checkpoint_and_prediction_contract():
     assert not np.array_equal(output, rgb)
 
 
-@pytest.mark.parametrize("kind", ["virtual_her2", "lung_segmentation", "virtual_shg"])
+@pytest.mark.parametrize("kind", ["virtual_her2", "lung_segmentation", "virtual_shg", "fine_tissue"])
 def test_job_api_checks_availability_scope_and_persists_real_queue(tmp_path, monkeypatch, kind):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -81,7 +81,7 @@ def test_job_api_checks_availability_scope_and_persists_real_queue(tmp_path, mon
     from app.core.errors import install_error_handlers
     from app.models.entities import Project, Slide, User, Job
     from app.routers import jobs
-    from app.services.analysis import lung, shg
+    from app.services.analysis import lung, shg, fine_tissue
 
     engine = create_engine("sqlite+pysqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
@@ -100,7 +100,7 @@ def test_job_api_checks_availability_scope_and_persists_real_queue(tmp_path, mon
     app.dependency_overrides[get_current_user] = lambda: User(id="user", username="test", password_hash="unused", is_superuser=True)
     client = TestClient(app)
     url = "/api/v1/projects/project/slides/slide/jobs"
-    provider = {"virtual_her2": virtual_stain, "lung_segmentation": lung, "virtual_shg": shg}[kind]
+    provider = {"virtual_her2": virtual_stain, "lung_segmentation": lung, "virtual_shg": shg, "fine_tissue": fine_tissue}[kind]
     monkeypatch.setattr(provider, "available", lambda: False)
     assert client.post(url, json={"kind": kind}).status_code == 503
     monkeypatch.setattr(provider, "available", lambda: True)

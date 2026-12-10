@@ -5,6 +5,8 @@ services:
       RESEARCH_MODELS_ENABLED: ${RESEARCH_MODELS_ENABLED:-false}
       HER2_WEIGHTS_PATH: ${HER2_WEIGHTS_PATH:-/research-assets/bci/latest_net_G.pth}
       SHG_WEIGHTS_PATH: ${SHG_WEIGHTS_PATH:-/research-assets/shg/model_SHG.pth}
+      FINE_TISSUE_WEIGHTS_PATH: ${FINE_TISSUE_WEIGHTS_PATH:-/research-assets/medmnist/resnet18_28_1.pth}
+      HOVERNEXT_BASE_URL: ${HOVERNEXT_BASE_URL:-}
       LUNG_WEIGHTS_PATH: ${LUNG_WEIGHTS_PATH:-/research-assets/lung/lung.pt}
       LUNG_WEIGHTS_SHA256: ${LUNG_WEIGHTS_SHA256:-}
     volumes:
@@ -14,6 +16,8 @@ services:
       RESEARCH_MODELS_ENABLED: ${RESEARCH_MODELS_ENABLED:-false}
       HER2_WEIGHTS_PATH: ${HER2_WEIGHTS_PATH:-/research-assets/bci/latest_net_G.pth}
       SHG_WEIGHTS_PATH: ${SHG_WEIGHTS_PATH:-/research-assets/shg/model_SHG.pth}
+      FINE_TISSUE_WEIGHTS_PATH: ${FINE_TISSUE_WEIGHTS_PATH:-/research-assets/medmnist/resnet18_28_1.pth}
+      HOVERNEXT_BASE_URL: ${HOVERNEXT_BASE_URL:-}
       LUNG_WEIGHTS_PATH: ${LUNG_WEIGHTS_PATH:-/research-assets/lung/lung.pt}
       LUNG_WEIGHTS_SHA256: ${LUNG_WEIGHTS_SHA256:-}
     volumes:
@@ -23,6 +27,8 @@ services:
       RESEARCH_MODELS_ENABLED: ${RESEARCH_MODELS_ENABLED:-false}
       HER2_WEIGHTS_PATH: ${HER2_WEIGHTS_PATH:-/research-assets/bci/latest_net_G.pth}
       SHG_WEIGHTS_PATH: ${SHG_WEIGHTS_PATH:-/research-assets/shg/model_SHG.pth}
+      FINE_TISSUE_WEIGHTS_PATH: ${FINE_TISSUE_WEIGHTS_PATH:-/research-assets/medmnist/resnet18_28_1.pth}
+      HOVERNEXT_BASE_URL: ${HOVERNEXT_BASE_URL:-}
       LUNG_WEIGHTS_PATH: ${LUNG_WEIGHTS_PATH:-/research-assets/lung/lung.pt}
       LUNG_WEIGHTS_SHA256: ${LUNG_WEIGHTS_SHA256:-}
     volumes:

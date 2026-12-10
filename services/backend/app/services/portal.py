@@ -115,6 +115,16 @@ def portal_payload(db: Session) -> dict:
     if shg_available() and not any(m["kind"] == "virtual_shg" for m in models):
         models.append({"key": "shg", "title": "H&E→SHG 虚拟染色（研究预测）", "subtitle": "UW-LOCI SHG generator",
             "badge": "VIRTUAL SHG", "description": "真实模型生成的SHG预测，非实测信号。", "kind": "virtual_shg", "legend": [], "order": 55})
+    from app.core.config import get_settings
+    from app.services.analysis.fine_tissue import available as fine_available
+    if fine_available() and not any(m["kind"] == "fine_tissue" for m in models):
+        models.append({"key": "fine", "title": "九类结直肠组织分类", "subtitle": "PathMNIST ResNet18",
+            "badge": "9-CLASS TISSUE", "description": "真实图块分类模型，仅适用于结直肠研究。", "kind": "fine_tissue", "legend": [], "order": 65})
+    if get_settings().research_models_enabled and get_settings().hovernext_base_url:
+        for model in models:
+            if model["kind"] == "nuclei_segmentation":
+                model.update({"title": "五类细胞核分割与分型", "subtitle": "HoVer-NeXt PanNuke", "badge": "5-CLASS NUCLEI",
+                              "description": "真实细胞模型的实例与分类头，非形态规则分型。"})
     for demo in db.scalars(select(DemoSlide).order_by(DemoSlide.order_index)):
         if not demo.visible:
             continue

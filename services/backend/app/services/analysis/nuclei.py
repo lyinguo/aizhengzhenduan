@@ -132,6 +132,10 @@ def _classify(area_px: float, circularity: float, eccentricity: float, h_mean: f
 
 
 def run(ctx: AnalysisContext) -> AnalysisResult:
+    from app.core.config import get_settings
+    if get_settings().hovernext_base_url:
+        from app.services.analysis import hovernext
+        return hovernext.run(ctx)
     reader = get_reader(str(ctx.slide_path))
     bounds = roi_bounds(ctx.roi, ctx.width0, ctx.height0)
     x0, y0, x1, y1 = bounds

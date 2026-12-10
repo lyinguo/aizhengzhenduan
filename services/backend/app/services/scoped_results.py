@@ -182,7 +182,7 @@ def summarize_job(job, slide, scope: dict | None = None) -> dict:
                 summary["coverage"] = labeled / total if total else None
         if total == 0:
             warnings.append("所选范围内没有有效分析像素。")
-    elif job.kind in {"tissue_mask", "tissue_semantic", "tumor_heatmap"}:
+    elif job.kind in {"tissue_mask", "tissue_semantic", "tumor_heatmap", "lung_segmentation", "fine_tissue"}:
         if scope["type"] != "whole_slide":
             summary["statistics_unavailable"] = True
             warnings.append("缺少原生结果瓦片，无法计算该 ROI；没有使用整片统计替代。")

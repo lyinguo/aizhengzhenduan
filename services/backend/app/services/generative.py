@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.core.config import get_settings
 
-PROMPT_VERSION = "pathology-evidence-report-v5"
+PROMPT_VERSION = "pathology-evidence-report-v7"
 
 
 class ReportGenerationError(RuntimeError):
@@ -45,12 +45,16 @@ def evidence_input(interpretation: dict, summaries: list[dict], scope: dict, con
     for record, row in zip(records, summaries):
         if row.get("statistics_unavailable"):
             continue
-        if row.get("kind") in {"tissue_semantic", "lung_segmentation", "fine_tissue"}:
+        if row.get("kind") in {"tissue_semantic", "lung_segmentation"}:
             # Listing zero-area classes as observations led the small model to
             # describe absent tissue as detected. Preserve only measured areas.
             record["class_area_percent_of_classified_pixels"] = [
                 item for item in row.get("distribution", []) if float(item.get("percent") or 0) > 0]
             record["measurement_definition"] = "已分类区域内的组织像素面积占比，不是细胞计数或细胞比例。"
+        if row.get("kind") == "fine_tissue":
+            record["class_patch_percent_of_classified_samples"] = [
+                item for item in row.get("distribution", []) if float(item.get("percent") or 0) > 0]
+            record["measurement_definition"] = "已分类图块数量占比；不是原始切片逐像素面积占比，也不是细胞计数或细胞比例。"
         if row.get("kind") == "tissue_mask" and row.get("coverage") is not None:
             record["foreground_coverage_percent_of_sampled_pixels"] = round(row["coverage"] * 100, 4)
         if row.get("kind") == "tumor_heatmap" and row.get("positive_fraction") is not None:
@@ -65,6 +69,7 @@ def _percentages(record: dict) -> list[float]:
     values = [float(record[key]) for key in ("foreground_coverage_percent_of_sampled_pixels",
               "positive_probability_area_percent_of_sampled_pixels") if key in record]
     values += [float(row["percent"]) for row in record.get("class_area_percent_of_classified_pixels", []) if "percent" in row]
+    values += [float(row["percent"]) for row in record.get("class_patch_percent_of_classified_samples", []) if "percent" in row]
     values += [float(row["percent"]) for row in record.get("counts", []) if "percent" in row]
     return values
 
@@ -80,6 +85,8 @@ def validate_grounding(sections: GeneratedSections, source: dict) -> None:
                 r"细胞(?:数量|数)?(?:的)?(?:占比|比例)", observation.text):
             raise ReportGenerationError("REPORT_METRIC_UNIT_MISMATCH: 组织分类比例是已分类区域的像素面积占比，不能写成细胞数量或细胞占比。")
         percentages = _percentages(record)
+        if record.get("kind") == "fine_tissue" and re.search(r"\d+(?:\.\d+)?\s*[%％]", observation.text) and "图块" not in observation.text:
+            raise ReportGenerationError("REPORT_METRIC_UNIT_MISMATCH: 细组织分类百分比必须明确写成图块数量占比，或改用不含数字的定性观察。")
         for value in re.findall(r"(?<![\d.])(\d+(?:\.\d+)?)\s*[%％]", observation.text):
             precision = len(value.partition(".")[2])
             quantum = Decimal(1).scaleb(-precision)
@@ -109,6 +116,8 @@ def generate_report(interpretation: dict, summaries: list[dict], scope: dict, co
                 "statistics_unavailable 的结果只能说明覆盖不足，不能编造指标。"
                 "区分分析网格像素、细胞数、面积和百分比；保留原有数值、单位、模型局限和合成数据提示。"
                 "class_area_percent_of_classified_pixels 是已分类组织内部构成；它与整片/ROI 前景覆盖率不是同一个分母。"
+                "class_patch_percent_of_classified_samples 是分类图块数量占比，不可写成原始切片逐像素面积或细胞比例。"
+                "涉及细组织分类百分比的观察必须明确包含图块一词，或只作不含数字的定性观察。"
                 "对组织语义分类只能写组织区域面积占比，不能写肿瘤细胞占比或细胞数量。"
                 "foreground_coverage_percent_of_sampled_pixels 才是前景覆盖率；所有 percent 已经是百分数，不再乘100。"
                 "报告会另外展示原始定量指标表，你的正文优先作不含数字的定性观察，不必重复百分比。"

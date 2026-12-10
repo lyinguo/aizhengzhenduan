@@ -50,7 +50,7 @@ def generate(slide: dict, summaries: list[dict], scope: dict | None = None) -> d
                 observations.append("所选范围几乎全部被判定为组织前景，空白区域很少。")
             else:
                 observations.append(f"组织前景约占所选范围的 {_fmt_pct(coverage)}。")
-        elif kind in {"tissue_semantic", "tumor_heatmap", "lung_segmentation"}:
+        elif kind in {"tissue_semantic", "tumor_heatmap", "lung_segmentation", "fine_tissue"}:
             dist = summary.get("distribution") or []
             top = dist[0] if dist else None
             if dist or kind != "tumor_heatmap":
@@ -93,12 +93,10 @@ def generate(slide: dict, summaries: list[dict], scope: dict | None = None) -> d
                 }
             )
             counts = {c["key"]: c for c in summary.get("counts", [])}
-            lymph = counts.get("lymphocyte", {}).get("percent", 0)
-            tumor = counts.get("tumor", {}).get("percent", 0)
             if total:
-                observations.append(
-                    f"共检出 {total} 个细胞核，其中肿瘤细胞核 {tumor}%、淋巴细胞核 {lymph}%。"
-                )
+                description = "、".join(f"{row.get('label', row['key'])} {row['percent']}%"
+                                       for row in summary.get("counts", []) if row.get("count", 0) > 0)
+                observations.append(f"共检出 {total} 个细胞核，分类模型/方法报告：{description}。")
             if density and density > 6000:
                 observations.append("细胞核密度较高，提示细胞密集区域。")
             if summary.get("truncated"):
@@ -133,7 +131,7 @@ def generate(slide: dict, summaries: list[dict], scope: dict | None = None) -> d
     else:
         suggestions.append("建议在 20× 倍率下复核叠加层边界与代表性区域。")
         suggestions.append("如需定量对比，请导出任务摘要 JSON 与覆盖率 CSV 以便复现。")
-    if any(row.get("kind") in {"tissue_semantic", "tumor_heatmap"} for row in summaries):
+    if any(row.get("kind") in {"tissue_semantic", "tumor_heatmap", "fine_tissue"} for row in summaries):
         limitations.append("分类与分型结果来自模型在采样网格上的推理，网格越粗估计越粗略。")
     if slide.get("is_synthetic"):
         limitations.append("合成演示切片与样例数据仅用于功能验证，不能代表真实切片分布。")
