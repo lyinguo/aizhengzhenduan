@@ -34,7 +34,7 @@ interface PortalSettings {
 
 /** 门户外壳：顶部导航 + 页脚。导航与页脚内容来自后台 CMS（/portal）。 */
 export default function PortalLayout() {
-  useI18n()
+  const { locale } = useI18n()
   const location = useLocation()
   const [settings, setSettings] = useState<PortalSettings>({})
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -64,16 +64,16 @@ export default function PortalLayout() {
 
   return (
     <div className="flex min-h-screen flex-col bg-sand-100">
-      <header className="sticky top-0 z-40 border-b border-sand-300/60 bg-sand-100/85 backdrop-blur">
+      <header className="sticky top-0 z-40 border-b border-sand-300/60 bg-sand-50/90 backdrop-blur">
         <div className="lamina-container flex h-16 items-center justify-between gap-4">
           <Link to="/" className="flex items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-pine-600 text-sm font-semibold text-white">
               L
             </span>
             <span className="text-base font-semibold tracking-tight text-ink">
-              {t(brand.name_zh || '层析阅片台')}
+              {locale === 'en' ? (brand.name_en || 'Lamina Workbench') : (brand.name_zh || '层析阅片台')}
             </span>
-            <span className="hidden text-xs uppercase tracking-[0.2em] text-ink-400 sm:inline">
+            <span className={locale === 'en' ? 'hidden' : 'hidden text-xs uppercase tracking-[0.2em] text-ink-400 sm:inline'}>
               {t(brand.name_en || 'Lamina Workbench')}
             </span>
           </Link>
@@ -84,7 +84,7 @@ export default function PortalLayout() {
               isHashLink(item.href) ? (
                 <a
                   key={item.href}
-                  href={item.href}
+                  href={isHashLink(item.href) ? `/${item.href}` : item.href}
                   className="text-sm text-ink-500 transition-colors hover:text-pine-700"
                 >
                   {t(item.label)}
@@ -122,7 +122,7 @@ export default function PortalLayout() {
             <div className="flex flex-col gap-2">
               {t(nav.map((item) =>
                 isHashLink(item.href) ? (
-                  <a key={item.href} href={item.href} className="rounded-lg px-2 py-2 text-sm text-ink-500">
+                  <a key={item.href} href={isHashLink(item.href) ? `/${item.href}` : item.href} className="rounded-lg px-2 py-2 text-sm text-ink-500">
                     {t(item.label)}
                   </a>
                 ) : (

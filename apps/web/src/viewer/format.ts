@@ -52,6 +52,14 @@ export function deviceLabel(device: Record<string, unknown> | null | undefined):
   return 'CPU'
 }
 
+/** The selected saved result identifies its model; the menu describes a capability. */
+export function savedModelLabel(summary: Record<string, any> | null | undefined, fallback = '—'): string {
+  const model = summary?.model
+  if (typeof model === 'string' && model.trim()) return model
+  if (model && typeof model === 'object' && typeof model.name === 'string') return model.name
+  return fallback
+}
+
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return '—'
   const date = new Date(iso)

@@ -32,7 +32,7 @@ export function AnnotationDistribution({
   categoriesLabel,
   index = '02',
 }: AnnotationDistributionProps) {
-  useI18n()
+  const { locale } = useI18n()
   const [selected, setSelected] = useState<string | null>(null)
   const [hovered, setHovered] = useState<string | null>(null)
   const activeKey = hovered ?? selected
@@ -156,8 +156,8 @@ export function AnnotationDistribution({
                         {t(formatCount(category.instances))}
                       </span>
                     </div>
-                    {t(category.name_en ? (
-                      <p className="mt-0.5 truncate text-[11px] text-ink-300">{t(category.name_en)}</p>
+                    {t(locale === 'zh' && category.name_en ? (
+                      <p className="mt-0.5 truncate text-[11px] text-ink-300">{category.name_en}</p>
                     ) : null)}
                     <span className="mt-2 block h-1 w-full overflow-hidden rounded-full bg-sand-200">
                       <span

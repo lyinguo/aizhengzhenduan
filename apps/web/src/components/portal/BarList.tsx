@@ -33,7 +33,7 @@ export function BarList({
   ariaLabel,
   sorted = true,
 }: BarListProps) {
-  useI18n()
+  const { locale } = useI18n()
   const rows = useMemo(() => {
     const list = items.map((item, index) => ({
       ...item,
@@ -78,8 +78,8 @@ export function BarList({
                 <span className={`text-sm font-medium ${dimmed ? 'text-ink-400' : 'text-ink'}`}>
                   {t(row.label)}
                 </span>
-                {t(row.hint ? (
-                  <span className="truncate text-xs text-ink-300">{t(row.hint)}</span>
+                {t(locale === 'zh' && row.hint ? (
+                  <span className="truncate text-xs text-ink-300">{row.hint}</span>
                 ) : null)}
                 <span className="ml-auto shrink-0 font-mono text-sm tabular-nums text-ink">
                   {t(formatCount(row.value))}

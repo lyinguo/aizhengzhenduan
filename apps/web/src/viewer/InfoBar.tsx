@@ -36,14 +36,14 @@ export default function InfoBar({
   onTogglePanel,
 }: InfoBarProps) {
   useI18n()
-  const isDemoSlide = Boolean(slide?.is_demo) || mode === 'demo' || (slide?.tags || []).includes('合成示例')
+  const isDemoSlide = (slide?.tags || []).includes('合成示例')
 
   return (
-    <div className="flex h-14 shrink-0 items-center gap-3 border-b border-white/10 bg-canvas px-3 text-sand-100">
+    <div className="flex min-h-16 shrink-0 items-center gap-3 border-b border-sand-300 bg-white/75 px-4 text-ink">
       <Link
         to="/"
         aria-label={t("返回首页")}
-        className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-sand-300 transition-colors hover:bg-white/10 hover:text-white"
+        className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-pine-700 hover:bg-pine-50"
       >
         <ArrowLeft className="h-4 w-4" />
         <span className="hidden sm:inline">{t("返回首页")}</span>
@@ -57,18 +57,18 @@ export default function InfoBar({
               {t("合成示例")}</Badge>
           ) : null)}
           {t(slide ? (
-            <span className="hidden font-mono text-[11px] tabular-nums text-sand-400 md:inline">
+            <span className="hidden font-mono text-[11px] tabular-nums text-ink-400 md:inline">
               {t(slide.width)}×{t(slide.height)} px
               {t(slide.mpp_x ? ` · ${slide.mpp_x} µm/px` : '')}
               {t(slide.objective_power ? ` · ${slide.objective_power}×` : '')}
             </span>
           ) : null)}
         </div>
-        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-sand-400">
+        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-ink-400">
           <span className="truncate">
-            {t(model ? model.title : '未选择模型')}
+            {t(result?.summary?.result_name || model?.title || '未选择模型')}
             {t(result?.algorithm_version ? ` · ${result.algorithm_version}` : '')}
-            {t(result ? ` · ${deviceLabel(result.device)}` : '')}
+            {result ? ` · ${deviceLabel(result.device)}` : ''}
           </span>
         </div>
       </div>
@@ -76,12 +76,12 @@ export default function InfoBar({
       {t(slideOptions.length > 1 ? (
         <Select
           aria-label={t("切换切片")}
-          className="h-8 w-40 shrink-0 border-white/15 bg-white/5 py-1 text-xs text-sand-100"
+          className="h-8 w-40 shrink-0 border-sand-300 bg-white py-1 text-xs text-ink"
           value={slide?.id || ''}
           onChange={(event) => onSlideChange(event.target.value)}
         >
           {t(slideOptions.map((option) => (
-            <option key={option.id} value={option.id} className="bg-canvas text-sand-100">
+            <option key={option.id} value={option.id} className="bg-white text-ink">
               {t(option.title)}
             </option>
           )))}
@@ -96,6 +96,7 @@ export default function InfoBar({
         disabled={!slide}
         icon={<Sparkles className="h-3.5 w-3.5" />}
         aria-label={t("AI 辅助解读")}
+        className="bg-pine-600 text-white hover:bg-pine-700"
       >
         <span className="hidden sm:inline">{t("AI 辅助解读")}</span>
       </Button>
@@ -108,7 +109,7 @@ export default function InfoBar({
         disabled={!slide}
         icon={<Download className="h-3.5 w-3.5" />}
         aria-label={t("保存当前视图")}
-        className="border-white/15 bg-white/5 text-sand-100 hover:border-pine-500 hover:text-white"
+        className="border-sand-300 bg-white text-pine-700 hover:border-pine-500"
       >
         <span className="hidden sm:inline">{t("保存当前视图")}</span>
       </Button>
@@ -117,7 +118,7 @@ export default function InfoBar({
         type="button"
         onClick={onTogglePanel}
         aria-label={t("打开结果面板")}
-        className="rounded-lg p-2 text-sand-300 hover:bg-white/10 hover:text-white lg:hidden"
+        className="rounded-lg p-2 text-pine-700 hover:bg-pine-50 lg:hidden"
       >
         <PanelRightOpen className="h-4 w-4" />
       </button>

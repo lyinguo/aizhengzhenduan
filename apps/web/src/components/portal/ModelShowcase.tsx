@@ -110,17 +110,16 @@ export function ModelShowcase({ section, models, slides, index = '03' }: ModelSh
   const firstSlideId = slides[0]?.slide_id
   const modelHref = (key: string) => {
     const query = new URLSearchParams({ model: key })
-    if (firstSlideId) query.set('slide_id', firstSlideId)
-    return `/viewer?${query.toString()}`
+    return `/viewer${firstSlideId ? '/' + firstSlideId : ''}?${query.toString()}`
   }
 
   return (
-    <section id="workspace" className="scroll-mt-16 border-b border-sand-300/70">
-      <div className="lamina-container py-16 lg:py-24">
+    <section id="models" className="scroll-mt-16 border-b border-sand-300/70">
+      <div className="lamina-container py-10 lg:py-14">
         <div className="max-w-2xl">
           <p className="font-mono text-xs tracking-[0.2em] text-ink-300">{t(index)}</p>
           <h2 className="mt-3 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-            {t(section?.title || '模型展示')}
+            {t(section?.title === '同一切片，五重洞察' ? '多模型病理分析' : section?.title || '模型展示')}
           </h2>
           {t(section?.subtitle ? (
             <p className="mt-3 text-sm leading-relaxed text-ink-500 sm:text-base">{t(section.subtitle)}</p>

@@ -8,6 +8,7 @@ import ProjectPanel from './ProjectPanel'
 import ReportPanel from './ReportPanel'
 import {
   deviceLabel,
+  savedModelLabel,
   formatAreaMm2,
   formatInt,
   formatMicrons,
@@ -685,9 +686,9 @@ export default function RightPanel({
     <aside className="flex h-full w-full flex-col bg-sand-50">
       <div className="flex items-center justify-between gap-2 border-b border-sand-300/70 px-3 py-2">
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-ink">{t(model?.title || '结果面板')}</p>
+          <p className="truncate text-sm font-semibold text-ink">{t(result?.summary?.result_name || model?.title || '结果面板')}</p>
           <p className="truncate font-mono text-[11px] text-ink-400">
-            {t(model?.subtitle || result?.kind || '—')}
+            {t(savedModelLabel(result?.summary, model?.subtitle || result?.kind || '—'))}
           </p>
         </div>
         {t(onCollapse ? (

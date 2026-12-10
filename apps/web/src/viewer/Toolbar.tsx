@@ -49,8 +49,8 @@ function ToolButton({ label, hint, icon, active, disabled, onClick }: ToolButton
       aria-pressed={active}
       disabled={disabled}
       title={t(hint || label)}
-      className={`flex w-14 shrink-0 flex-col items-center gap-1 rounded-xl px-1 py-2 text-[10px] leading-tight transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-        active ? 'bg-pine-600 text-white' : 'text-sand-200 hover:bg-white/10 hover:text-white'
+      className={`flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs leading-tight transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+        active ? 'bg-pine-600 text-white' : 'text-ink-500 hover:bg-pine-50 hover:text-pine-700'
       }`}
     >
       {t(icon)}
@@ -79,8 +79,8 @@ export default function Toolbar({
     <div
       role="toolbar"
       aria-label={t("查看器工具条")}
-      aria-orientation="vertical"
-      className="flex w-full shrink-0 gap-1 overflow-x-auto border-b border-white/10 bg-canvas px-1 py-1.5 lg:w-14 lg:flex-col lg:overflow-y-auto lg:border-b-0 lg:border-r lg:py-3"
+      aria-orientation="horizontal"
+      className="flex w-full shrink-0 flex-wrap items-center gap-1 border-b border-sand-300 bg-white/65 px-3 py-2"
     >
       <ToolButton
         label={t("原始切片")}
@@ -107,7 +107,7 @@ export default function Toolbar({
         onClick={() => onViewModeChange('compare')}
       />
 
-      <span className="mx-1 h-6 w-px shrink-0 self-center bg-white/10 lg:mx-auto lg:my-1 lg:h-px lg:w-8" />
+      <span className="mx-1 h-5 w-px shrink-0 bg-sand-300" />
 
       <ToolButton
         label={t("框选 ROI")}
@@ -125,7 +125,7 @@ export default function Toolbar({
         onClick={onClearRoi}
       />
 
-      <span className="mx-1 h-6 w-px shrink-0 self-center bg-white/10 lg:mx-auto lg:my-1 lg:h-px lg:w-8" />
+      <span className="mx-1 h-5 w-px shrink-0 bg-sand-300" />
 
       <ToolButton
         label={t("放大")}
@@ -157,10 +157,10 @@ export default function Toolbar({
       />
 
       <div
-        className="flex w-14 shrink-0 flex-col items-center gap-0.5 rounded-xl bg-white/5 px-1 py-2 text-[10px] leading-tight text-sand-300"
+        className="ml-auto flex shrink-0 items-center gap-2 rounded-lg bg-pine-50 px-3 py-2 text-xs text-ink-400"
         aria-label={t("当前倍率")}
       >
-        <span className="font-mono text-xs tabular-nums text-sand-100">
+        <span className="font-mono text-xs tabular-nums text-pine-700">
           {t(info ? `${info.pxPerLevel0.toFixed(info.pxPerLevel0 < 1 ? 2 : 1)}×` : '—')}
         </span>
         <span>{t("倍率")}</span>

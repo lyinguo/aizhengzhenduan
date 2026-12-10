@@ -23,7 +23,7 @@ interface OrganCoverageProps {
 
 /** #coverage：器官卡片（可展开癌种）+ 环形图与条形列表联动。 */
 export function OrganCoverage({ section, organs, instancesLabel, index = '01' }: OrganCoverageProps) {
-  useI18n()
+  const { locale } = useI18n()
   const [expanded, setExpanded] = useState<string[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [hovered, setHovered] = useState<string | null>(null)
@@ -51,7 +51,7 @@ export function OrganCoverage({ section, organs, instancesLabel, index = '01' }:
 
   return (
     <section id="coverage" className="scroll-mt-16 border-b border-sand-300/70">
-      <div className="lamina-container py-16 lg:py-24">
+      <div className="lamina-container py-8 lg:py-10">
         <div className="max-w-2xl">
           <p className="font-mono text-xs tracking-[0.2em] text-ink-300">{t(index)}</p>
           <h2 className="mt-3 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
@@ -63,8 +63,9 @@ export function OrganCoverage({ section, organs, instancesLabel, index = '01' }:
         </div>
 
         {t(organs.length ? (
-          <>
-            <ul className="mt-10 grid gap-3 lg:grid-cols-5">
+          <div className="mt-7 grid items-start gap-6 lg:grid-cols-2">
+            <div>
+            <ul className="grid gap-3 sm:grid-cols-2">
               {t(organs.map((organ, i) => {
                 const isOpen = expanded.includes(organ.id)
                 const isSelected = organ.id === selected
@@ -84,12 +85,12 @@ export function OrganCoverage({ section, organs, instancesLabel, index = '01' }:
                         aria-expanded={isOpen}
                         aria-controls={panelId}
                         aria-label={`${t(organ.name_zh)}: ${cancers.length} ${t('个癌种')} · ${t(isOpen ? '收起' : '展开')}`}
-                        onClick={() => toggleExpand(organ.id)}
+                        onClick={() => { toggleExpand(organ.id); setSelected(organ.id === selected ? null : organ.id) }}
                         className="w-full p-4 text-left"
                       >
                         <span className="flex items-baseline justify-between gap-2">
                           <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-ink-300">
-                            {t(organ.code)}
+                            {organ.code}
                           </span>
                           <span className="font-mono text-[11px] tabular-nums text-ink-400">
                             {t(formatPercent(organ.percent))}
@@ -97,7 +98,7 @@ export function OrganCoverage({ section, organs, instancesLabel, index = '01' }:
                         </span>
                         <span className="mt-2 flex items-baseline gap-2">
                           <span className="text-lg font-semibold text-ink">{t(organ.name_zh)}</span>
-                          <span className="truncate text-xs text-ink-400">{t(organ.name_en)}</span>
+                          {locale === 'zh' ? <span className="truncate text-xs text-ink-400">{organ.name_en}</span> : null}
                         </span>
                         <span className="mt-3 flex items-end justify-between gap-2">
                           <span>
@@ -129,8 +130,8 @@ export function OrganCoverage({ section, organs, instancesLabel, index = '01' }:
                               />
                               <span className="min-w-0">
                                 <span className="block font-medium text-ink">{t(cancer.name_zh)}</span>
-                                {t(cancer.name_en ? (
-                                  <span className="block text-ink-400">{t(cancer.name_en)}</span>
+                                {t(locale === 'zh' && cancer.name_en ? (
+                                  <span className="block text-ink-400">{cancer.name_en}</span>
                                 ) : null)}
                                 <span
                                   className={`block font-mono text-[11px] ${
@@ -161,8 +162,9 @@ export function OrganCoverage({ section, organs, instancesLabel, index = '01' }:
               <p className="mt-4 text-xs text-ink-400">{t(section.body)}</p>
             ) : null)}
 
-            <div className="mt-10 grid items-start gap-8 lg:grid-cols-12">
-              <div className="lamina-panel p-6 lg:col-span-5">
+            </div>
+            <div className="lamina-panel space-y-5 p-5">
+              <div>
                 <div className="flex items-center justify-between gap-3">
                   <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-ink-400">
                     SHARE
@@ -190,7 +192,7 @@ export function OrganCoverage({ section, organs, instancesLabel, index = '01' }:
                 </div>
               </div>
 
-              <div className="lg:col-span-7">
+              <div>
                 <BarList
                   items={chartItems}
                   activeKey={activeKey}
@@ -203,8 +205,8 @@ export function OrganCoverage({ section, organs, instancesLabel, index = '01' }:
                   <div className="mt-4 flex flex-wrap items-baseline gap-x-6 gap-y-2 rounded-xl border border-sand-300/70 bg-sand-50 px-4 py-3">
                     <span className="text-sm font-medium text-ink">
                       {t(selectedOrgan.name_zh)}
-                      {t(selectedOrgan.name_en ? (
-                        <span className="ml-2 text-xs text-ink-400">{t(selectedOrgan.name_en)}</span>
+                      {t(locale === 'zh' && selectedOrgan.name_en ? (
+                        <span className="ml-2 text-xs text-ink-400">{selectedOrgan.name_en}</span>
                       ) : null)}
                     </span>
                     <span className="font-mono text-xs tabular-nums text-ink-500">
@@ -214,7 +216,7 @@ export function OrganCoverage({ section, organs, instancesLabel, index = '01' }:
                       {t(formatPercent(selectedOrgan.percent))}
                     </span>
                     <span className="font-mono text-xs uppercase tracking-wider text-ink-300">
-                      {t(selectedOrgan.code)}
+                      {selectedOrgan.code}
                     </span>
                     {t(selectedOrgan.as_of ? (
                       <span className="font-mono text-xs text-ink-300">{t(selectedOrgan.as_of)}</span>
@@ -223,7 +225,7 @@ export function OrganCoverage({ section, organs, instancesLabel, index = '01' }:
                 ) : null)}
               </div>
             </div>
-          </>
+          </div>
         ) : (
           <div className="mt-10">
             <EmptyState title={t("暂无器官数据")} description={t("后台尚未配置器官与癌种覆盖。")} />

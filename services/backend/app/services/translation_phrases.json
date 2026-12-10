@@ -7,5 +7,8 @@
   "未提供肿瘤类别，按当前范围占比最高的已分类组织选择复核窗口，不作病灶定位。": "No tumor class is available. Select a review window from the most common classified tissue in the current scope; this does not locate a lesion.",
   "基于既有模型预测选取，不保证临床病灶代表性；排序在注明的分析分辨率上完成。": "Selection uses existing model predictions and does not guarantee a clinically representative lesion; ranking uses the stated analysis resolution.",
   "按已保存实例质心选择细胞核密集的复核窗口；不据此断言肿瘤。": "Select a review window with dense nuclei using saved instance centroids; this does not establish the presence of a tumor.",
-  "细胞类型和分割质量取决于来源模型，密集窗口不等于代表性病灶。": "Cell typing and segmentation quality depend on the source model; a dense window is not necessarily a representative lesion."
+  "细胞类型和分割质量取决于来源模型，密集窗口不等于代表性病灶。": "Cell typing and segmentation quality depend on the source model; a dense window is not necessarily a representative lesion.",
+  "间质": "stroma",
+  "正常组织": "normal",
+  "淋巴细胞": "lymphocyte"
 }

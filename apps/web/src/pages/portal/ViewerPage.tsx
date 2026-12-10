@@ -5,7 +5,7 @@
  * 两种模式共用同一套 UI，仅数据源实现不同（见 src/viewer/sources.ts）。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { PanelRightOpen } from 'lucide-react'
 import { api, ApiError } from '../../lib/api'
 import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
@@ -40,8 +40,10 @@ function errorMessage(error: unknown): string {
 
 export default function ViewerPage() {
   useI18n()
+  useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }) }, [])
   const params = useParams<{ slideId?: string }>()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams] = useSearchParams()
+  const location = useLocation()
   const navigate = useNavigate()
 
   const projectId = searchParams.get('project')
@@ -90,9 +92,9 @@ export default function ViewerPage() {
       setModelKey(key)
       const next = new URLSearchParams(searchParams)
       next.set('model', key)
-      setSearchParams(next, { replace: true })
+      navigate({ search: '?' + next.toString(), hash: location.hash }, { replace: true })
     },
-    [searchParams, setSearchParams],
+    [searchParams, navigate, location.hash],
   )
 
   const result = useMemo(
@@ -467,7 +469,15 @@ export default function ViewerPage() {
   )
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] min-h-[540px] w-full flex-col bg-canvas">
+    <section id="workspace" className="lamina-container py-7 lg:py-9">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">LAMINA · PATHOLOGY EXPLORER</p>
+          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-pine-700">{t('同一切片，多模型洞察')}</h1>
+          <p className="mt-2 text-sm text-ink-500">{t('锁定一处组织，在已保存的模型结果之间切换，复核局部证据。')}</p></div>
+        <Button disabled={!tour.available} onClick={tour.start} className="rounded-full bg-pine-600 px-6 text-white hover:bg-pine-700">{t('自动演示')}</Button>
+      </div>
+      <div className={`grid items-start gap-5 ${panelOpen ? 'lg:grid-cols-[minmax(0,1fr)_330px]' : ''}`}>
+      <div className="min-w-0 overflow-hidden rounded-2xl border border-white bg-white/70 shadow-card">
       <InfoBar
         mode={isProject ? 'project' : 'demo'}
         slide={slide}
@@ -485,20 +495,12 @@ export default function ViewerPage() {
       <ModelTabs
         models={models}
         activeKey={activeModel?.key || ''}
-        availableKinds={results.map((item) => item.kind)}
+        results={results}
+        source={source}
         onSelect={(key) => { tour.stop(); handleModelSelect(key) }}
       />
 
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-sand-300 bg-sand-50 px-3 py-2">
-        {t(!isProject ? <SlidePicker onSelect={(id) => { tour.stop(); handleSlideChange(id) }} /> : null)}
-        <Button size="sm" disabled={!tour.available} onClick={tour.start}>{t("自动演示")}</Button>
-        <Button size="sm" disabled={!tour.available} onClick={tour.toggle}>{t(tour.running ? '暂停演示' : '继续演示')}</Button>
-        <Button size="sm" onClick={tour.stop}>{t("停止演示")}</Button>
-        {t(TOUR_PHASES.map((phase, index) => <Button key={phase} size="sm" variant="ghost" disabled={!tour.available} onClick={() => tour.seek(index)}>{t(phase)}</Button>))}
-        <span aria-live="polite" className="text-xs text-ink-500">{t(tour.running ? tour.label : '')}</span>
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+      {!isProject ? <div className="border-b border-sand-300 px-3 py-2"><SlidePicker onSelect={(id) => { tour.stop(); handleSlideChange(id) }} /></div> : null}
         <Toolbar
           viewMode={viewMode}
           onViewModeChange={setViewMode}
@@ -513,7 +515,7 @@ export default function ViewerPage() {
           disabled={!slide}
         />
 
-        <div className="relative min-h-0 min-w-0 flex-1" onPointerDown={tour.stop}>
+        <div className="relative h-[520px] min-h-[360px] min-w-0 bg-canvas lg:h-[560px]" onPointerDown={tour.stop}>
           {t(canvas())}
           {t(!panelOpen ? (
             <button
@@ -527,8 +529,14 @@ export default function ViewerPage() {
           ) : null)}
         </div>
 
-        {t(panelOpen && slide ? <div className="hidden w-[340px] shrink-0 lg:block">{t(panel)}</div> : null)}
+        {!result && slide ? <div className="border-t border-sand-300 p-4 text-sm text-ink-500">{t('当前切片没有此模型的已保存结果。')} {!isProject ? <a href="/console" className="text-pine-700 underline">{t('登录工作台，上传切片并运行真实分析')}</a> : t('请在分析面板发起任务。')}</div> : null}
       </div>
+      {panelOpen && slide ? <div className="hidden h-[820px] min-w-0 overflow-hidden rounded-2xl border border-white shadow-card lg:block">{panel}</div> : null}
+      </div>
+      <section className="mt-6 rounded-2xl border border-sand-300 bg-white/60 p-5" aria-label={t('操作导览')}>
+        <div className="mb-4 flex flex-wrap items-center gap-2"><Button size="sm" disabled={!tour.available} onClick={tour.toggle}>{t(tour.running ? '暂停演示' : '继续演示')}</Button><Button size="sm" onClick={tour.stop}>{t('停止演示')}</Button><span aria-live="polite" className="text-xs text-ink-500">{t(tour.running ? tour.label : '')}</span></div>
+        <div className="grid gap-3 sm:grid-cols-4">{TOUR_PHASES.map((phase, index) => <button key={phase} type="button" disabled={!tour.available} onClick={() => tour.seek(index)} className="rounded-xl border border-sand-300 bg-white p-4 text-left hover:border-pine-600 disabled:opacity-40"><span className="text-xs text-ink-400">0{index + 1}</span><span className="mt-1 block text-sm font-semibold text-pine-700">{t(phase)}</span></button>)}</div>
+      </section>
 
       {t(drawerOpen && slide ? (
         <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true" aria-label={t("结果面板")}>
@@ -536,6 +544,6 @@ export default function ViewerPage() {
           <div className="relative z-10 ml-auto h-full w-[340px] max-w-[90vw] shadow-panel">{t(panel)}</div>
         </div>
       ) : null)}
-    </div>
+    </section>
   )
 }

@@ -106,6 +106,7 @@ def test_cached_history_does_not_wait_for_the_model_inference_lock(translation_d
 
 def test_reviewed_evidence_phrases_preserve_literals_and_do_not_use_inference(monkeypatch):
     monkeypatch.setattr(tr, "available", lambda: False)
+    assert tr.translate(None, "owner", " · CPU", "zh")["text"] == " · CPU"
     for chinese, english in tr.PHRASES.items():
         assert tr.protected(chinese) == tr.protected(english)
         result = tr.translate(None, "owner", chinese, "en")

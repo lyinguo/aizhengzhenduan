@@ -5,11 +5,11 @@ export default {
     extend: {
       colors: {
         sand: {
-          50: '#FBFAF6',
-          100: '#F5F4ED',
-          200: '#EBE8DC',
-          300: '#DCD7C6',
-          400: '#C4BEAA',
+          50: '#F8FCF9',
+          100: '#EDF7F0',
+          200: '#E1EEE5',
+          300: '#D4E4D9',
+          400: '#A2BDB0',
         },
         ink: {
           DEFAULT: '#132823',

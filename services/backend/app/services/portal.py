@@ -123,8 +123,8 @@ def portal_payload(db: Session) -> dict:
     if get_settings().research_models_enabled and get_settings().hovernext_base_url:
         for model in models:
             if model["kind"] == "nuclei_segmentation":
-                model.update({"title": "五类细胞核分割与分型", "subtitle": "HoVer-NeXt PanNuke", "badge": "5-CLASS NUCLEI",
-                              "description": "真实细胞模型的实例与分类头，非形态规则分型。"})
+                model.update({"title": "细胞核分割与分型", "subtitle": "细胞实例分析", "badge": "NUCLEI",
+                              "description": "新研究任务可使用HoVer-NeXt；已有结果保留其实际模型与分类。"})
     for demo in db.scalars(select(DemoSlide).order_by(DemoSlide.order_index)):
         if not demo.visible:
             continue
@@ -152,6 +152,16 @@ def portal_payload(db: Session) -> dict:
         for s in db.scalars(select(PortalStep).order_by(PortalStep.order_index))
         if s.visible
     ]
+    # Derive counts from configured capabilities; do not overwrite CMS records.
+    for stat in stats:
+        if stat["label"] == "可体验模型":
+            stat["value"] = str(len(models))
+    for section in sections:
+        if section["key"] == "models" and section["title"] == "同一切片，五重洞察":
+            section["title"] = "同一切片，多模型洞察"
+    for step in steps:
+        if step["description"] == "切换五类模型结果，框选 ROI，在 20× 倍率下查看细节。":
+            step["description"] = "切换已保存的模型结果，框选 ROI，放大查看细节。"
 
     return {
         "settings": settings_map,

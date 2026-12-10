@@ -664,5 +664,20 @@
   "程序生成的金字塔 TIFF，包含 6 类组织区域、跨瓦片地标与 0.25 µm/px 校准。": "Program-generated pyramid TIFF with six tissue classes, cross-tile landmarks and 0.25 µm/px calibration.",
   "局部复核图": "Local review image",
   "程序生成的金字塔 TIFF，含 6 类组织区域、跨瓦片地标与 0.25 µm/px 校准。": "Program-generated pyramid TIFF with six tissue classes, cross-tile landmarks and 0.25 µm/px calibration.",
-  " · 无结果": " · No saved result"
+  " · 无结果": " · No saved result",
+  "同一切片，多模型洞察": "One slide, multiple perspectives",
+  "锁定一处组织，在已保存的模型结果之间切换，复核局部证据。": "Explore a tissue region, switch saved model results and review local evidence.",
+  "当前切片没有此模型的已保存结果。": "This slide has no saved result for this model.",
+  "登录工作台，上传切片并运行真实分析": "Sign in to upload a slide and run analysis",
+  "请在分析面板发起任务。": "Start a task in the Analysis panel.",
+  "操作导览": "Workflow guide",
+  "已保存结果缩略图": "Saved result thumbnail",
+  "矢量结果": "Vector result",
+  "结果已保存": "Saved result",
+  "暂无已保存结果": "No saved result",
+  "合成示例 · 已保存分析 · 即刻交互": "Synthetic example · Saved analysis · Interactive review",
+  "多模型病理分析": "Pathology analysis models",
+  "细胞实例分析": "Cell instance analysis",
+  "新研究任务可使用HoVer-NeXt；已有结果保留其实际模型与分类。": "New research tasks can use HoVer-NeXt; saved results retain their actual model and classes.",
+  "切换已保存的模型结果，框选 ROI，放大查看细节。": "Switch saved results, select an ROI and zoom in to inspect details."
 }

@@ -1,0 +1,15 @@
+const fs = require('node:fs')
+const path = require('node:path')
+const vm = require('node:vm')
+const assert = require('node:assert/strict')
+const root = path.resolve(__dirname, '..')
+const ts = require(path.join(root, 'apps/web/node_modules/typescript'))
+const source = fs.readFileSync(path.join(root, 'apps/web/src/viewer/format.ts'), 'utf8')
+const sandbox = { exports: {} }
+vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, sandbox)
+const label = sandbox.exports.savedModelLabel
+assert.equal(label({ model: 'SAM ViT-B' }, 'HoVer-NeXt'), 'SAM ViT-B')
+assert.equal(label({ model: { name: 'HoVer-NeXt PanNuke tiny fold 1' } }), 'HoVer-NeXt PanNuke tiny fold 1')
+assert.equal(label({ model: { weights_sha256: 'hash-without-name' } }, 'Saved result'), 'Saved result')
+assert.equal(label(null), '—')
+console.log('PASS: saved SAM and HoVer-NeXt results retain their actual model identity')

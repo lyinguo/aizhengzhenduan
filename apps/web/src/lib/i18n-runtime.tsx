@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import english from './locales/en.json'
 import terms from '../../../../services/backend/app/services/translation_terms.json'
 import phrases from '../../../../services/backend/app/services/translation_phrases.json'
@@ -17,6 +18,7 @@ function initialLocale(): Locale {
 let activeLocale: Locale = initialLocale()
 let generation = 0
 let inFlight = 0
+let inFlightLanguage: Locale | null = null
 let flushTimer = 0
 const cache = new Map<string, string>()
 const reviewed = new Map<string, string>()
@@ -37,9 +39,11 @@ export function registerContentTranslations(payload: unknown) {
 
 function needsTranslation(text: string): boolean {
   if (!text.trim() || /^(?:© \d{4} Lamina Workbench|llm:[\w.-]+|Lamina Workbench|PathMNIST(?: ResNet18)?|HoVer-NeXt(?: PanNuke(?: tiny fold 1)?)?|Qwen[\w.-]*|Lamina Lung U-Net|UW-LOCI SHG generator|BCI attention_unet_32|MedMNIST PathMNIST ResNet18 28 seed1)$/i.test(text)) return false
+  if (/^[A-Za-z0-9_./:@-]+$/.test(text) && /(?:[_/@]|-v?\d)/i.test(text)) return false
+  if (/^(?:SAM ViT-[BLH]|Phikon(?:-v2)?|DINOv2)$/i.test(text)) return false
   if (activeLocale === 'en') return /[\u3400-\u9fff]/.test(text)
   return /[a-z]/i.test(text) && !/[\u3400-\u9fff]/.test(text) &&
-    !/^[A-Z\d_./:%+\-×²³\s]+$/.test(text) && !/^[\da-f-]{32,}$/i.test(text) &&
+    !/^[A-Z\d_./:%+\-×²³·\s]+$/.test(text) && !/^[\da-f-]{32,}$/i.test(text) &&
     !/^(?:https?:\/\/|\/|[\w-]+\.(?:tiff?|svs|png|jpe?g|pdf|json|npy)$)/i.test(text)
 }
 
@@ -51,7 +55,7 @@ async function flush() {
   const selected = batch.filter(([, row]) => row.language === language)
   selected.forEach(([key]) => queue.delete(key))
   const version = generation
-  inFlight = selected.length; notify()
+  inFlight = selected.length; inFlightLanguage = language; notify()
   try {
     const result = await api.post<{ items: Array<{ text?: string; error?: { message: string } }> }>('/translations',
       { language, texts: selected.map(([, row]) => row.text) })
@@ -64,7 +68,7 @@ async function flush() {
   } catch (error) {
     if (version === generation) selected.forEach(([key]) => failures.set(key, error instanceof Error ? error.message : 'Translation failed'))
   } finally {
-    inFlight = 0; notify()
+    inFlight = 0; inFlightLanguage = null; notify()
     if (queue.size) flushTimer = window.setTimeout(() => void flush(), 0)
   }
 }
@@ -100,6 +104,7 @@ const LocaleContext = createContext<{ locale: Locale; setLocale: (locale: Locale
 export function useI18n() { return useContext(LocaleContext) }
 
 export function I18nProvider({ children }: { children: React.ReactNode }) {
+  const location = useLocation()
   const [locale, setLocale] = useState<Locale>(initialLocale)
   const [revision, setRevision] = useState(0)
   activeLocale = locale
@@ -111,11 +116,16 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     return () => { window.removeEventListener(EVENT, update); window.removeEventListener('lamina-auth-changed', clear) }
   }, [])
   useEffect(() => {
+    // A previous page/language must not leave a false error on current content.
+    // Retain successful owner-scoped translations, and retry current text.
+    generation++; requested.clear(); queue.clear(); failures.clear(); notify()
+  }, [locale, location.pathname, location.hash])
+  useEffect(() => {
     document.documentElement.lang = locale === 'en' ? 'en' : 'zh-CN'
     try { localStorage.setItem('lamina_locale', locale) } catch { /* Only the locale preference is persisted. */ }
   }, [locale])
   const failed = Array.from(failures.keys()).filter((key) => key.startsWith(locale + '\0')).length
-  const pending = Array.from(queue.values()).filter((row) => row.language === locale).length + inFlight
+  const pending = Array.from(queue.values()).filter((row) => row.language === locale).length + (inFlightLanguage === locale ? inFlight : 0)
   const retry = () => {
     for (const key of failures.keys()) { requested.delete(key); failures.delete(key) }
     setRevision((value) => value + 1)
@@ -123,7 +133,9 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   return <LocaleContext.Provider value={{ locale, setLocale, revision }}>{children}
     {pending || failed ? <div role="status" className="fixed bottom-3 left-3 z-50 max-w-sm rounded-xl border border-sand-300 bg-white/95 px-3 py-2 text-xs shadow">
       {pending ? (locale === 'en' ? 'Translating dynamic content locally…' : '正在本机翻译动态内容…') : null}
-      {failed ? <button type="button" onClick={retry} className="ml-2 underline">{locale === 'en' ? 'Some text remains original · Retry' : '部分内容保留原文 · 重试'}</button> : null}
+      {failed ? <button type="button" onClick={retry} className="ml-2 underline"
+        title={Array.from(failures.entries()).filter(([key]) => key.startsWith(locale + '\0')).map(([key, message]) => key.slice(3, 163) + ': ' + message).join('\n')}
+      >{locale === 'en' ? 'Some text remains original · Retry' : '部分内容保留原文 · 重试'}</button> : null}
     </div> : null}
   </LocaleContext.Provider>
 }

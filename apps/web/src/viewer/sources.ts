@@ -115,9 +115,7 @@ export function createDemoSource(slideId: string): ViewerSource {
       detail = null
     },
     async getModels() {
-      const [models, data] = await Promise.all([loadShowcaseModels(), loadDetail()])
-      const kinds = new Set((data.results || []).map((item) => item.kind))
-      return models.filter((model) => kinds.has(model.kind))
+      return loadShowcaseModels()
     },
     async getSlideOptions() {
       const data = await api.get<{ items: Array<{ id: string; title: string; name: string; organ_code: string; kinds: string[] }> }>('/portal/demo/slides')

@@ -183,7 +183,7 @@ def translate(db, owner, text, target):
         normalized = INLINE_TERMS.sub(lambda match: ENGLISH_TERMS[match.group().casefold()], text)
         return {"text": normalized, "provenance": {"engine": "reviewed-inline-terminology" if normalized != text else "original-literal",
                 "version": VERSION}, "cached": True}
-    literal = bool(IDENTIFIER.fullmatch(text) or re.fullmatch(r"[A-Z\d_./:%+\-×²³\s]+", text) or
+    literal = bool(IDENTIFIER.fullmatch(text) or re.fullmatch(r"[A-Z\d_./:%+\-×²³·\s]+", text) or
                    re.fullmatch(r"[^\s]+\.(?:tiff?|svs|png|jpe?g|pdf|npy|json)", text, re.I))
     if not text.strip() or source_language(text) == target or literal:
         return {"text": text, "provenance": {"engine": "original-literal"}, "cached": True}
