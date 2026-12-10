@@ -679,5 +679,12 @@
   "多模型病理分析": "Pathology analysis models",
   "细胞实例分析": "Cell instance analysis",
   "新研究任务可使用HoVer-NeXt；已有结果保留其实际模型与分类。": "New research tasks can use HoVer-NeXt; saved results retain their actual model and classes.",
-  "切换已保存的模型结果，框选 ROI，放大查看细节。": "Switch saved results, select an ROI and zoom in to inspect details."
+  "切换已保存的模型结果，框选 ROI，放大查看细节。": "Switch saved results, select an ROI and zoom in to inspect details.",
+  "当前分析模型": "Current analysis model",
+  "模型已接入，本片暂无结果": "Model connected; no result for this slide",
+  "未配置模型": "Model not configured",
+  "虚拟 SHG 成像": "Virtual SHG imaging",
+  "HER2 虚拟染色": "HER2 virtual staining",
+  "组织分类与分割": "Tissue classification and segmentation",
+  "肿瘤区域分析": "Tumor region analysis"
 }

@@ -1,6 +1,6 @@
 # 正式站部署、启动与实际复测入口
 
-2026-12-10，正式站已部署本轮受测版本，不再需要访问隔离站18081。代码仓库main，基础功能提交为 `b50caa365809a7ace3fc9183f4016618af0e4c4b`，随后[门户导航缺陷已独立修复上线](portal-anchor-navigation-fix.md)。当前准确源码提交以服务器 `deployment.json` 和仓库后续提交为准。完整16项结论见[最终验收表](status.md)，不应把上线成功理解为肺癌漏检或跨器官覆盖已经解决。
+2026-12-10，正式站已部署本轮受测版本，不再需要访问隔离站18081。代码仓库main，基础功能提交为 `b50caa365809a7ace3fc9183f4016618af0e4c4b`，随后[门户导航缺陷已独立修复上线](portal-anchor-navigation-fix.md)，并按最新要求[恢复五重洞察及内嵌真实模型](five-perspectives.md)。当前准确源码提交以服务器 `deployment.json` 和仓库后续提交为准。完整16项结论见[最终验收表](status.md)，不应把上线成功理解为肺癌漏检或跨器官覆盖已经解决。
 
 ## 运行和启动
 
@@ -48,8 +48,8 @@ ssh -N -F NUL -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes -i C:\Users\lyg\
 
 | 服务 | 实际镜像 | 镜像ID |
 |---|---|---|
-| api / worker | lamina-workbench-api:round2-report-semantics2 | c97cf025cd5ebd4d7b391440cc9a16ef08f987d96b4a54affddd9cacf96cb5f9 |
-| web | lamina-workbench-web:portal-navigation-20261210 | 0631a3a790867e3280c2c6aa24089ad9d04199239bc36ab9eae893322b846f0b |
+| api / worker | lamina-workbench-api:five-perspectives-20261210 | 220d6838b732d0330804870db6e3ea959f6294fc3d5e87a132e1a6c00bfe6425 |
+| web | lamina-workbench-web:five-perspectives-20261210 | 605c765b47bbcf44418ddbba300301e162ac95fa67d692da91b2323da7714bba |
 | report-llm | lamina-report-llm:b12977 | bf168ef701f2ad4370784ce8c4eaf698cfb7020b82328d0d7df9c69be218e8bd |
 | hovernext | lamina-hovernext:round2 | a7e6e6812ac54c6bd8bda99ca297a36b7988b7047d01c92acf30ad36bd3473de |
 | mysql（原容器） | docker.m.daocloud.io/library/mysql:8.0 | 6cd09145362dfe6831b14545de3d5fd6cc75c37cfd6ef8561429c1fc73518b39 |

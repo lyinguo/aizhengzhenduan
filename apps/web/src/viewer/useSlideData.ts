@@ -1,7 +1,7 @@
 /** 查看器数据加载：模型页签、切片、结果列表、标注与矢量产物。 */
 import { useCallback, useEffect, useState } from 'react'
 import {
-  DEFAULT_MODELS,
+  ANALYSIS_MODELS,
   type AnnotationItem,
   type JobResult,
   type ShowcaseModel,
@@ -24,7 +24,7 @@ export interface ViewerData {
 
 /** 加载数据源的基础数据；source 变化或 reload() 时重新拉取。 */
 export function useViewerData(source: ViewerSource | null): ViewerData {
-  const [models, setModels] = useState<ShowcaseModel[]>(DEFAULT_MODELS)
+  const [models, setModels] = useState<ShowcaseModel[]>(ANALYSIS_MODELS)
   const [slideOptions, setSlideOptions] = useState<SlideOption[]>([])
   const [slide, setSlide] = useState<ViewerSlide | null>(null)
   const [results, setResults] = useState<JobResult[]>([])
@@ -45,7 +45,7 @@ export function useViewerData(source: ViewerSource | null): ViewerData {
     setError(null)
     source.invalidate?.()
     Promise.all([
-      source.getModels().catch(() => DEFAULT_MODELS),
+      source.getModels().catch(() => ANALYSIS_MODELS),
       source.getSlideOptions().catch(() => [] as SlideOption[]),
       source.getSlide(),
       source.getResults(),

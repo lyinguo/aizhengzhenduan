@@ -4,7 +4,7 @@
  */
 import { api, apiFetch, apiUrl, withToken } from '../lib/api'
 import {
-  DEFAULT_MODELS,
+  ANALYSIS_MODELS,
   SHOWCASE_KINDS,
   type AnnotationCreate,
   type AnnotationItem,
@@ -23,6 +23,7 @@ import {
 
 interface PortalPayload {
   showcase_models?: ShowcaseModel[]
+  analysis_models?: ShowcaseModel[]
   demo_slides?: Array<{
     slide_id: string
     title?: string | null
@@ -92,10 +93,10 @@ function normalizeResult(raw: Record<string, any>): JobResult {
 async function loadShowcaseModels(): Promise<ShowcaseModel[]> {
   try {
     const data = await api.get<PortalPayload>('/portal')
-    const models = (data.showcase_models || []).filter((model) => SHOWCASE_KINDS.includes(model.kind))
-    return models.length ? models : DEFAULT_MODELS
+    const models = (data.analysis_models || data.showcase_models || []).filter((model) => SHOWCASE_KINDS.includes(model.kind))
+    return [...models, ...ANALYSIS_MODELS.filter(fallback => !models.some(model => model.kind === fallback.kind))]
   } catch {
-    return DEFAULT_MODELS
+    return ANALYSIS_MODELS
   }
 }
 

@@ -11,7 +11,7 @@ import { api, ApiError } from '../../lib/api'
 import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
 import InfoBar from '../../viewer/InfoBar'
 import ModelTabs from '../../viewer/ModelTabs'
-import { resolveModel } from '../../viewer/modelSelection'
+import { resolveModel, primaryModels, groupModel } from '../../viewer/modelSelection'
 import RightPanel from '../../viewer/RightPanel'
 import Toolbar from '../../viewer/Toolbar'
 import ViewerCanvas from '../../viewer/ViewerCanvas'
@@ -127,7 +127,8 @@ export default function ViewerPage() {
   const interpretationRequest = useRef(0)
   const statistics = useScopedStatistics(source, results, roi)
   const panelResult = result ? { ...result, summary: statistics.summaries[result.job_id] || (roi ? null : result.summary) } : null
-  const tour = useViewerTour(models, results, slide, roi, apiRef, handleModelSelect, setViewMode)
+  const tourModels = primaryModels(models).map(model => groupModel(models, results, model.kind))
+  const tour = useViewerTour(tourModels, results, slide, roi, apiRef, handleModelSelect, setViewMode)
 
   const { vector, loading: vectorLoading } = useVectorData(
     source,
@@ -474,7 +475,7 @@ export default function ViewerPage() {
     <section id="workspace" className="lamina-container py-7 lg:py-9">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">LAMINA · PATHOLOGY EXPLORER</p>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-pine-700">{t('同一切片，多模型洞察')}</h1>
+          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-pine-700">{t('同一切片，五重洞察')}</h1>
           <p className="mt-2 text-sm text-ink-500">{t('锁定一处组织，在已保存的模型结果之间切换，复核局部证据。')}</p></div>
         <Button disabled={!tour.available} onClick={tour.start} className="rounded-full bg-pine-600 px-6 text-white hover:bg-pine-700">{t('自动演示')}</Button>
       </div>

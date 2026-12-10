@@ -19,6 +19,14 @@ from app.models.entities import (
     Slide,
 )
 
+PRIMARY_MODELS = [
+    {"key": "semantic", "kind": "tissue_semantic", "title": "组织语义分割", "subtitle": "组织分类与分割"},
+    {"key": "shg", "kind": "virtual_shg", "title": "虚拟 SHG 成像", "subtitle": "UW-LOCI H&E-to-SHG"},
+    {"key": "nuclei", "kind": "nuclei_segmentation", "title": "细胞核分割与分型", "subtitle": "细胞实例分析"},
+    {"key": "her2", "kind": "virtual_her2", "title": "HER2 虚拟染色", "subtitle": "BCI Attention-U-Net"},
+    {"key": "tumor", "kind": "tumor_heatmap", "title": "肿瘤分布热图", "subtitle": "肿瘤区域分析"},
+]
+
 
 def portal_payload(db: Session) -> dict:
     settings_map = {row.key: row.value_json for row in db.scalars(select(SiteSetting))}
@@ -152,13 +160,29 @@ def portal_payload(db: Session) -> dict:
         for s in db.scalars(select(PortalStep).order_by(PortalStep.order_index))
         if s.visible
     ]
-    # Derive counts from configured capabilities; do not overwrite CMS records.
+    # Five perspectives are stable user-facing categories, not a count of every
+    # implementation. Preserve the full analysis catalog and all saved kinds.
+    by_kind = {model["kind"]: model for model in models}
+    primary = [{**default, **by_kind.get(default["kind"], {})} for default in PRIMARY_MODELS]
+    readiness = {"virtual_shg": shg_available(), "virtual_her2": available()}
+    for model in primary:
+        if model["kind"] in readiness:
+            model["model_available"] = readiness[model["kind"]]
+    analysis_models = [*models]
+    for model in primary:
+        if model["kind"] not in by_kind:
+            analysis_models.append(model)
+        else:
+            analysis_models = [model if row["kind"] == model["kind"] else row for row in analysis_models]
+    models = primary
+
+    # Derive counts from the five categories; do not overwrite CMS records.
     for stat in stats:
         if stat["label"] == "可体验模型":
             stat["value"] = str(len(models))
     for section in sections:
-        if section["key"] == "models" and section["title"] == "同一切片，五重洞察":
-            section["title"] = "同一切片，多模型洞察"
+        if section["key"] == "models" and section["title"] == "同一切片，多模型洞察":
+            section["title"] = "同一切片，五重洞察"
     for step in steps:
         if step["description"] == "切换五类模型结果，框选 ROI，在 20× 倍率下查看细节。":
             step["description"] = "切换已保存的模型结果，框选 ROI，放大查看细节。"
@@ -172,6 +196,7 @@ def portal_payload(db: Session) -> dict:
         "cancer_type_count": sum(len(o["cancer_types"]) for o in organs),
         "annotation_categories": categories,
         "showcase_models": models,
+        "analysis_models": analysis_models,
         "demo_slides": demo_slides,
         "steps": steps,
     }

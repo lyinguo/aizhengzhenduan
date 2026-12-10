@@ -119,7 +119,7 @@ export function ModelShowcase({ section, models, slides, index = '03' }: ModelSh
         <div className="max-w-2xl">
           <p className="font-mono text-xs tracking-[0.2em] text-ink-300">{t(index)}</p>
           <h2 className="mt-3 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-            {t(section?.title === '同一切片，五重洞察' ? '多模型病理分析' : section?.title || '模型展示')}
+            {t(section?.title || '同一切片，五重洞察')}
           </h2>
           {t(section?.subtitle ? (
             <p className="mt-3 text-sm leading-relaxed text-ink-500 sm:text-base">{t(section.subtitle)}</p>
