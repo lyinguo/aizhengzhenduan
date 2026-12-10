@@ -60,6 +60,13 @@ export function savedModelLabel(summary: Record<string, any> | null | undefined,
   return fallback
 }
 
+export function modelDisplayName(summary: Record<string, any> | null | undefined, fallback: string,
+  translate: (text: string) => string): string {
+  const saved = savedModelLabel(summary, '')
+  if (!saved) return translate(fallback)
+  return /[\u3400-\u9fff]/.test(saved) ? translate(saved) : saved
+}
+
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return '—'
   const date = new Date(iso)

@@ -145,7 +145,7 @@ def test_report_localization_does_not_change_measurements_original_or_provenance
         "evidence": [], "measurements": [{"evidence_id": "E1", "label": "细胞核数量", "value": 215, "unit": "个"}],
         "provenance": {"request_sha256": "source-hash"}}
     before = deepcopy(data)
-    monkeypatch.setattr(tr, "translate", lambda db, owner, text, target: {"text": "Translated " + text,
+    monkeypatch.setattr(tr, "translate", lambda db, owner, text, target, **kwargs: {"text": "Translated " + text,
                        "provenance": {"engine": "unit-test-only", "machine_translation": True}})
     translated = tr.localize_report(None, "owner", data, "en")
     assert data == before and translated["measurements"][0]["value"] == 215
@@ -153,14 +153,77 @@ def test_report_localization_does_not_change_measurements_original_or_provenance
     assert translated["translation"]["source_report_preserved"]
 
 
+def test_report_recommendations_cannot_be_translated_as_completed_reviews():
+    source = "对PathMNIST模型的组织分类结果进行人工复核，以确认图块分类的准确性。"
+    with pytest.raises(ValueError, match="completed action"):
+        tr.validate(source, "The PathMNIST tissue classification results were manually reviewed to confirm patch classification accuracy.", "en", "recommendation")
+    tr.validate(source, "Review the PathMNIST tissue classification results manually to verify patch classification accuracy.", "en", "recommendation")
+    tr.validate("已经对PathMNIST模型的组织分类结果进行人工复核。", "The PathMNIST tissue classification results were manually reviewed.", "en", "recommendation")
+    with pytest.raises(ValueError, match="completed action"):
+        tr.validate("Please review the nuclei count.", "已经复核了细胞核数量。", "zh", "recommendation")
+    tr.validate("Please review the nuclei count.", "请复核细胞核数量。", "zh", "recommendation")
+
+
+def test_report_domain_terms_reject_rectal_drawings_partitioning_and_reasoning():
+    source = "结直肠组织分类，使用图块进行分割和推理。"
+    with pytest.raises(ValueError, match="terminology"):
+        tr.validate(source, "Rectal organizational classification uses drawings for partitioning and reasoning.", "en", "report")
+    tr.validate(source, "Colorectal tissue classification uses patch segmentation and inference.", "en", "report")
+
+
+def test_nuclei_count_accepts_correct_denominators_but_not_cell_counts():
+    tr.validate("肿瘤性细胞核占50%。", "Neoplastic cell nuclei account for 50%.", "en", "report")
+    with pytest.raises(ValueError, match="neoplastic nuclei"):
+        tr.validate("肿瘤性细胞核占50%。", "Neoplastic cells account for 50%.", "en", "report")
+    source = "肿瘤性细胞核占细胞核数量的50%，死亡细胞核占50%。"
+    tr.validate(source, "50% of the nuclei are neoplastic nuclei and 50% are dead nuclei.", "en", "report")
+    with pytest.raises(ValueError, match="nuclei count"):
+        tr.validate(source, "50% of the cells are neoplastic nuclei and 50% are dead nuclei.", "en", "report")
+    tr.validate("细胞核数量为825个", "The number of nuclei is 825.", "en", "report")
+    with pytest.raises(ValueError, match="nuclei count"):
+        tr.validate("细胞核数量为825个", "The number of cells is 825.", "en", "report")
+
+
+def test_report_context_does_not_reuse_generic_translation_cache(translation_db, monkeypatch):
+    calls = []
+    monkeypatch.setattr(tr, "available", lambda: True)
+    def infer(text, target, purpose=None):
+        calls.append(purpose)
+        return "Review the tissue classification results.", {"purpose": purpose}
+    monkeypatch.setattr(tr, "infer_text", infer)
+    source = "请复核组织分类结果"
+    plain = tr.translate(translation_db, "owner", source, "en")
+    contextual = tr.translate(translation_db, "owner", source, "en", purpose="recommendation")
+    cached = tr.translate(translation_db, "owner", source, "en", purpose="recommendation")
+    assert plain["cache_id"] != contextual["cache_id"] == cached["cache_id"]
+    assert cached["cached"] and calls == [None, "recommendation"]
+    assert all(row.source_text == source for row in translation_db.scalars(select(TextTranslation)))
+
+
+def test_report_localization_routes_recommendations_with_their_original_modality(monkeypatch):
+    calls = []
+    def translated(db, owner, text, target, *, purpose=None):
+        calls.append((text, purpose))
+        return {"text": "Translated", "provenance": {"purpose": purpose}}
+    monkeypatch.setattr(tr, "translate", translated)
+    data = {"title": "科研报告", "narrative": "原文", "sections": {"summary": "分析摘要",
+        "observations": [{"text": "观察文本", "evidence_id": "E1"}], "recommendations": ["建议复核"], "limitations": ["未知尺度"]},
+        "evidence": [], "measurements": []}
+    tr.localize_report(None, "owner", data, "en")
+    assert ("建议复核", "recommendation") in calls
+    assert ("观察文本", "report") in calls and ("未知尺度", "report") in calls
+    assert data["sections"]["recommendations"] == ["建议复核"]
+
+
 def test_real_translation_models_and_validated_local_retranslation():
     if not os.environ.get("LAMINA_TEST_TRANSLATION_MODELS"):
         pytest.skip("Opt in only with both pinned real translation models and local report model")
     pytest.importorskip("torch")
-    samples = [("当前ROI中，肿瘤相关间质占42.8429%，共检测到215个细胞核。[E1]", "en"),
-               ("Public colorectal tissue region. Predicted inflammatory nuclei: 40 (4.8485%). [E2]", "zh")]
-    for source, language in samples:
-        result, trace = tr.infer_text(source, language)
-        tr.validate(source, result, language)
+    samples = [("当前ROI中，肿瘤相关间质占42.8429%，共检测到215个细胞核。[E1]", "en", None),
+               ("Public colorectal tissue region. Predicted inflammatory nuclei: 40 (4.8485%). [E2]", "zh", None),
+               ("对PathMNIST模型的组织分类结果进行人工复核，以确认图块分类的准确性。", "en", "recommendation")]
+    for source, language, purpose in samples:
+        result, trace = tr.infer_text(source, language, purpose)
+        tr.validate(source, result, language, purpose)
         assert trace["numeric_and_terminology_validation"] == "passed"
         assert source != result
