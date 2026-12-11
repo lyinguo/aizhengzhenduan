@@ -14,6 +14,7 @@ import DatasetCenter from './pages/console/DatasetCenter'
 import ModelCatalogPage from './pages/console/ModelCatalogPage'
 import TrainingCenter from './pages/console/TrainingCenter'
 import EvaluationCenter from './pages/console/EvaluationCenter'
+import ReleaseCenter from './pages/console/ReleaseCenter'
 import ModelsPage from './pages/console/ModelsPage'
 import JobsPage from './pages/console/JobsPage'
 import UsersPage from './pages/console/UsersPage'
@@ -49,6 +50,8 @@ export default function App() {
           <Route path="training/:runId" element={<TrainingCenter />} />
           <Route path="evaluations" element={<EvaluationCenter />} />
           <Route path="evaluations/:evaluationId" element={<EvaluationCenter />} />
+          <Route path="releases" element={<ReleaseCenter />} />
+          <Route path="portal-models" element={<ReleaseCenter />} />
           <Route path="models" element={<ModelsPage />} />
           <Route path="jobs" element={<JobsPage />} />
           <Route path="users" element={<UsersPage />} />

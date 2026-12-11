@@ -5,7 +5,7 @@ import { userStore } from '../../lib/api'
 import { SectionTitle, Tabs } from '../../components/ui'
 import ModelRegistry from '../../components/console/model-Registry'
 import OpenSourceWeights from '../../components/console/model-OpenSourceWeights'
-import TrainingBench from '../../components/console/model-TrainingBench'
+import TrainingCenter from './TrainingCenter'
 import Deployments from '../../components/console/model-Deployments'
 // localized-interface-v1
 import { t, useI18n } from "../../lib/i18n"
@@ -42,7 +42,7 @@ export default function ModelsPage() {
           <OpenSourceWeights isAdmin={isAdmin} />
         </div>
       ) : null)}
-      {t(tab === 'training' ? <TrainingBench onDeployed={() => setTab('deployments')} /> : null)}
+      {t(tab === 'training' ? <TrainingCenter /> : null)}
       {t(tab === 'deployments' ? <Deployments /> : null)}
     </div>
   )

@@ -255,6 +255,17 @@ class WorkerLoop:
                     ctx.params["_labels"] = labels
                     ctx.params["_model_info"] = info
                     ctx.params.setdefault("positive_label", params.get("positive_label", "tumor"))
+                elif kind == 'fine_tissue' and model_version_id:
+                    bundle,labels,info=resolve_classifier(db,model_version_id,self.device)
+                    if labels!=fine_tissue.LABELS:raise RuntimeError('FINE_TISSUE_LABELS_MISMATCH')
+                    ctx.params.update(_classifier=bundle,_model_info=info)
+                elif kind == 'lung_segmentation' and model_version_id:
+                    from app.models.lifecycle import ModelProfile
+                    from app.services.lifecycle_training import load_trained
+                    from app.models.entities import ModelVersion
+                    version=db.get(ModelVersion,model_version_id);profile=db.get(ModelProfile,version.model_id)
+                    model,labels=load_trained(version,profile,self.device)
+                    ctx.params.update(_lung_model=model,_model_info={'version_id':version.id,'version':version.version,'weights_sha256':version.weights_sha256,'source':(version.params_json or {}).get('training_data')})
                 elif kind == "similar_patches":
                     index_job_id = input_json.get("index_job_id")
                     if not index_job_id:

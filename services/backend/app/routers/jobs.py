@@ -173,6 +173,18 @@ def create_job(
         raise AppError("INVALID_PARAMETER", f"不支持的任务类型：{payload.kind}", 422)
 
     device = payload.device or settings.analysis_default_device
+    from app.services.model_releases import resolve_release_version,SUPPORTED
+    environment=payload.params.get('model_environment','production')
+    if environment not in {'portal_demo','production'}:raise AppError('INVALID_ENVIRONMENT','模型环境无效',422)
+    release_info=None
+    if payload.kind in SUPPORTED:
+        # Explicit legacy models remain usable; versioned training must pass release review.
+        from app.models.entities import ModelVersion
+        requested=db.get(ModelVersion,payload.model_version_id) if payload.model_version_id else None
+        must_review=bool(requested and (requested.params_json or {}).get('dataset_revision_id'))
+        if must_review or not payload.model_version_id:
+            version_id,release_info=resolve_release_version(db,payload.kind,environment,payload.model_version_id if must_review else None)
+            if not payload.model_version_id:payload.model_version_id=version_id
     if not _device_available(db, device):
         raise AppError("GPU_UNAVAILABLE", "所选设备暂不可用", 503)
 
@@ -204,6 +216,7 @@ def create_job(
             "height": slide.height0,
         },
         "app_version": settings.app_version,
+        "model_release":release_info,
     }
     if (slide.source_path or "").endswith(".gdc.json"):
         input_json["slide"]["provenance"] = get_reader(slide.source_path).metadata().extra
@@ -211,8 +224,9 @@ def create_job(
     if payload.kind in NEEDS_CLASSIFIER and not payload.model_version_id:
         from app.services.inference import active_deployment
 
-        if active_deployment(db) is None:
+        if active_deployment(db,device=device) is None:
             raise AppError("MODEL_NOT_DEPLOYED", "尚无已部署的分类模型，请先在模型管理中部署", 503)
+        payload.model_version_id=active_deployment(db,device=device).model_version_id
 
     if payload.kind == "nuclei_segmentation":
         area = _roi_pixel_area(scope) or slide.width0 * slide.height0

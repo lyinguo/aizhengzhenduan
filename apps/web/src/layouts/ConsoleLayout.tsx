@@ -28,6 +28,7 @@ const NAV = [
   { to: '/console/catalog', label: '预置模型库', icon: Cpu },
   { to: '/console/training', label: '训练中心', icon: Cpu },
   { to: '/console/evaluations', label: '独立模型评估', icon: ListChecks },
+  { to: '/console/releases', label: '模型上架管理', icon: Cpu },
   { to: '/console/models', label: '模型与训练台', icon: Cpu },
   { to: '/console/jobs', label: '任务中心', icon: ListChecks },
   { to: '/console/users', label: '用户与权限', icon: Users },

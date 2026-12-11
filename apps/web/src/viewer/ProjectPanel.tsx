@@ -32,6 +32,8 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   const [kind, setKind] = useState(defaultKind)
   const [scope, setScope] = useState<'whole_slide' | 'rect'>(() => slide.width * slide.height > 4_000_000 ? 'rect' : 'whole_slide')
   const [device, setDevice] = useState<'cpu' | 'cuda'>('cpu')
+  const [version,setVersion]=useState('')
+  useEffect(()=>setVersion(''),[kind])
   useEffect(() => { setKind(defaultKind) }, [defaultKind])
   const current = kinds.find(item => item.kind === kind)
   const region = analysisRegion(scope, roi, slide)
@@ -49,7 +51,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   </div>
   if (exportOnly) return exportControl
   const number = (n: number) => n.toLocaleString('en-US')
-  const submit = () => { if (!busy && !issue && region) onCreateJob(analysisBody(kind, scope, region, device)) }
+  const submit = () => { if (!busy && !issue && region) onCreateJob({...analysisBody(kind, scope, region, device),model_version_id:version||undefined,params:{model_environment:current?.model_environment||'production'}}) }
   return <section id="model-analysis-controls" aria-label={t('模型识别控制栏')} className="space-y-3 border-b border-sand-300 bg-pine-50/60 p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-sm font-semibold text-pine-700">{t('模型识别')}</h2>
@@ -70,6 +72,8 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       </Button>
     </div>
     <div className="flex flex-wrap items-center gap-2 text-xs">
+      {current?.model_versions?.length ? <Field label={t('模型版本')}><Select aria-label={t('模型版本')} value={version} disabled={busy} onChange={e=>setVersion(e.target.value)}><option value="">{t('当前默认模型')} · {current.current_model?.version||t('原始配置')}</option>{current.model_versions.map(v=><option value={v.model_version_id} key={v.model_version_id}>{v.model_name} · {v.version} · {v.weights_sha256.slice(0,8)}</option>)}</Select></Field> : null}
+      <span>{t('当前演示模型')}：{current?.current_model ? current.current_model.model_name+' · '+current.current_model.version : t('原始配置')}</span>
       <Button size="sm" variant="secondary" onClick={() => { setScope('rect'); onDrawRoi?.() }} disabled={busy || current?.supports_roi === false} icon={<Scan className="h-3.5 w-3.5" />}>{t(roi ? '重新框选区域' : '框选识别区域')}</Button>
       {saved && onUseSavedRegion ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => { setScope('rect'); onUseSavedRegion(saved) }}>{t('沿用上次范围')}</Button> : null}
       <span>{t('本次范围')}：{region ? `${region.width} × ${region.height} px · ${number(region.width * region.height)} px` : t('尚未框选')}</span>

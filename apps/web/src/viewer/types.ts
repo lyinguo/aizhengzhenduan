@@ -193,6 +193,9 @@ export interface JobKindItem {
   kind: string
   label: string
   needs_classifier: boolean
+  model_environment?: 'portal_demo' | 'production'
+  current_model?: {model_version_id:string;model_name:string;version:string} | null
+  model_versions?: Array<{model_version_id:string;model_name:string;version:string;weights_sha256:string}>
   supports_roi: boolean
   scope_note?: string
   available_devices?: string[]
@@ -220,6 +223,8 @@ export interface JobCreate {
   kind: string
   scope: { type: 'whole_slide' } | { type: 'rect'; geometry: Record<string, number> }
   device?: 'cpu' | 'cuda'
+  model_version_id?: string
+  params?: Record<string, unknown>
 }
 
 /** 视口状态：bounds 为 level 0 像素（世界坐标 = level 0 像素）。 */

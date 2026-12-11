@@ -74,8 +74,8 @@ def check_version(db,id,device='cpu'):
         if values.shape!=(1,len(labels)) or not np.isfinite(values).all():raise AppError('MODEL_SMOKE_FAILED','真实模型试推理失败',422)
         return {'loaded':True,'real_forward_pass':True,'shape':list(values.shape),'weights_sha256':version.weights_sha256,'device':device}
     if p.adapter=='lung_unet':
-        from app.services.analysis.lung import load_network
-        model,_=load_network(version.weights_path,version.weights_sha256,device)
+        from app.services.lifecycle_training import load_trained
+        model,_=load_trained(version,p,device)
         with torch.inference_mode():values=model(torch.zeros((1,3,128,128),device=device))
         if not torch.isfinite(values).all():raise AppError('MODEL_SMOKE_FAILED','真实分割试推理失败',422)
         return {'loaded':True,'real_forward_pass':True,'shape':list(values.shape),'weights_sha256':version.weights_sha256,'device':device}

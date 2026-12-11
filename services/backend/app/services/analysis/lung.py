@@ -92,7 +92,10 @@ def run(ctx: AnalysisContext):
         raise RuntimeError("肺分割目前支持整图与矩形 ROI")
     if (x1 - x0) * (y1 - y0) > settings.lung_max_pixels:
         raise RuntimeError("肺分割区域过大，请选择较小的矩形 ROI")
-    model, metadata = load_network(settings.lung_weights_path, settings.lung_weights_sha256, ctx.device)
+    info=ctx.params.get('_model_info');override=ctx.params.get('_lung_model')
+    if override is not None:
+        model=override;metadata={'steps':None,'source':info.get('source'),'source_license':'see versioned training provenance'}
+    else:model, metadata = load_network(settings.lung_weights_path, settings.lung_weights_sha256, ctx.device)
     rgb = get_reader(str(ctx.slide_path)).read_region(x0, y0, x1 - x0, y1 - y0, 0)[:, :, :3]
     start = time.monotonic()
     labels = predict(model, rgb, ctx.device, ctx.progress, ctx.cancelled)
@@ -109,6 +112,9 @@ def run(ctx: AnalysisContext):
                   "inference_patch_size": 128, "inference_stride": 96,
                   "source": metadata["source"], "source_license": metadata["source_license"], "heldout_test": metadata.get("heldout_test"),
                   "split_limitations": metadata.get("split_limitations")}}
+    if info:
+        summary['model']={**summary['model'],**info,'name':info['version']}
+        summary['algorithm_version']=info['version']
     write_json(ctx.artifact_dir / "summary.json", summary)
     write_json(ctx.artifact_dir / "manifest.json", {"schema_version": 1, "overlay": overlay, "summary": "summary.json",
         "image": "lung-mask.png", "coordinate_space": "level0_px", "label_encoding": {"0": "excluded", **{str(i + 1): label for i, label in enumerate(LABELS)}}})

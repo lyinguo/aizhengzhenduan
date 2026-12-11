@@ -588,6 +588,12 @@ def create_deployment(
         raise AppError("NOT_FOUND", "模型版本不存在", 404)
     if not version.weights_path or not Path(version.weights_path).exists():
         raise AppError("MODEL_WEIGHTS_MISSING", "模型权重文件不存在", 422)
+    if (version.params_json or {}).get('dataset_revision_id'):
+        from app.services.model_releases import resolve_release_version
+        from app.models.lifecycle import ModelProfile
+        profile=db.get(ModelProfile,version.model_id)
+        if not user.is_superuser:raise AppError('FORBIDDEN','训练版本正式部署需要管理员审核',403)
+        resolve_release_version(db,profile.kind,'production',version.id)
     active = db.scalar(
         select(Deployment).where(
             Deployment.model_version_id == version.id,

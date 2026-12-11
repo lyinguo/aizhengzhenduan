@@ -17,7 +17,7 @@ export default function TrainingCenter(){
  const bases=models.filter(m=>m.kind===kind&&m.adapter===model?.adapter).flatMap(m=>m.versions.filter((v:any)=>v.weights_state==='verified-local').map((v:any)=>({...v,model_name:m.name})))
  const field=(key:string,value:any)=>setConfig((c:any)=>({...c,[key]:value}))
  return <div className="space-y-5"><SectionTitle eyebrow="Training" title={t('版本化模型训练')} description={t('训练绑定真实数据版本与基础权重；验证集选择最佳检查点，测试集保留给独立评估。')}/>
- <div className="flex flex-wrap gap-4 text-sm"><Link to="/console/data-center">{t('数据集管理中心')}</Link><Link to="/console/catalog">{t('预置模型库')}</Link></div>
+ <div className="flex flex-wrap gap-4 text-sm"><Link to="/console/data-center">{t('数据集管理中心')}</Link><Link to="/console/catalog">{t('预置模型库')}</Link><Link to="/console/evaluations">{t('独立模型评估')}</Link></div>
  {error?<ErrorNotice error={error}/>:null}
  {!runId?<Card className="space-y-3"><div className="grid gap-3 md:grid-cols-2">
  <label>{t('训练任务名称')}<input className={input} aria-label={t('训练任务名称')} value={name} onChange={e=>setName(e.target.value)}/></label>
@@ -36,6 +36,7 @@ export default function TrainingCenter(){
  <Card><h3>{t('训练任务监控')}</h3><div className="max-h-64 overflow-auto">{runs.map(r=><button className="block w-full border-b border-sand-300 p-3 text-left text-sm" key={r.id} onClick={()=>setSelected(r.id)}><Link to={'/console/training/'+r.id}>{r.name}</Link> · {t(r.state)} · Epoch {r.epoch}/{r.total_epochs}<progress className="ml-3" value={r.progress||0} max={1}/></button>)}</div></Card>
  {detail?<Card className="space-y-3"><h3>{detail.name} · {t(detail.state)}</h3><p className="font-mono text-xs">{detail.id} · {detail.phase} · {detail.artifact_dir}</p>
  <div className="flex gap-3">{['pause','resume','cancel'].map(actionName=><Button key={actionName} variant="secondary" disabled={busy||!(actionName==='pause'?['queued','running']:actionName==='resume'?['paused','failed']:['queued','running','paused']).includes(detail.state)} onClick={()=>void action(()=>api.post('/lifecycle/training/'+detail.id+'/'+actionName,{}))}>{t(actionName==='pause'?'暂停训练':actionName==='resume'?'恢复训练':'取消训练')}</Button>)}</div>
+ {detail.model_version_id?<Link to={'/console/evaluations?version='+detail.model_version_id}>{t('开始独立评估')}</Link>:null}
  {detail.error?<p role="alert" className="text-coral-600">{detail.error}</p>:null}<pre className="max-h-64 overflow-auto text-xs">{JSON.stringify({config:detail.config,metrics:detail.metrics,model_version_id:detail.model_version_id},null,2)}</pre>
  <table className="w-full text-sm"><thead><tr><th>Epoch</th><th>Steps</th><th>Loss</th><th>{t('验证指标')}</th></tr></thead><tbody>{detail.history.map((h:any)=><tr key={h.epoch}><td>{h.epoch}</td><td>{h.steps}</td><td>{h.train_loss?.toFixed(6)}</td><td><pre>{JSON.stringify(h.validation)}</pre></td></tr>)}</tbody></table><pre className="max-h-48 overflow-auto text-xs">{detail.logs}</pre>
  </Card>:null}</div>

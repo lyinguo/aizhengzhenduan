@@ -73,7 +73,8 @@ def run(ctx: AnalysisContext):
     if (x1 - x0) * (y1 - y0) > settings.fine_tissue_max_pixels:
         raise RuntimeError("细组织分类区域过大，请选择较小 ROI")
     size, warnings = patch_size(ctx.mpp_x, ctx.mpp_y)
-    model = load_model(settings.fine_tissue_weights_path, ctx.device)
+    override=ctx.params.get('_classifier');info=ctx.params.get('_model_info')
+    model = None if override else load_model(settings.fine_tissue_weights_path, ctx.device)
     reader = get_reader(str(ctx.slide_path))
     grid_width, grid_height = math.ceil((x1 - x0) / size), math.ceil((y1 - y0) / size)
     labels = np.zeros((grid_height, grid_width), np.uint8)
@@ -90,7 +91,7 @@ def run(ctx: AnalysisContext):
             rgb = reader.read_region(x, y, min(size, x1-x), min(size, y1-y), 0)[:, :, :3]
             # Edge cells retain their available context; explicitly record sampling limits.
             images.append(Image.fromarray(rgb))
-        probabilities = predict(model, images, ctx.device)
+        probabilities = override.predict_proba([np.asarray(im) for im in images]) if override else predict(model, images, ctx.device)
         for (gx, gy), row in zip(batch, probabilities):
             labels[gy, gx], confidence[gy, gx] = int(row.argmax()) + 1, float(row.max())
         ctx.report("compute", min(index + 32, len(coordinates)), len(coordinates))
@@ -115,6 +116,9 @@ def run(ctx: AnalysisContext):
                   "source": "https://zenodo.org/records/7782114", "license": "CC BY 4.0", "code": "independent torchvision adapter",
                   "input": "RGB resized to 28x28, normalized by mean=.5/std=.5", "class_mapping": LABELS,
                   "training_context_micrometers": [112, 112], "source_patch_size": size, "input_mpp": [ctx.mpp_x, ctx.mpp_y]}}
+    if info:
+        summary['model']={**summary['model'],**info,'name':info['version']}
+        summary['algorithm_version']=info['version']
     write_json(ctx.artifact_dir / "summary.json", summary)
     write_json(ctx.artifact_dir / "manifest.json", {"schema_version": 1, "overlay": overlay, "summary": "summary.json",
         "image": "fine-tissue-labels.png", "coordinate_space": "level0_px", "label_encoding": {str(i+1): v for i,v in enumerate(LABELS)}})

@@ -103,6 +103,11 @@ async function loadShowcaseModels(): Promise<ShowcaseModel[]> {
   }
 }
 
+async function withPublishedModels(items:JobKindItem[],environment:'portal_demo'|'production'){
+ const bindings=await api.get<{items:any[]}>('/lifecycle/portal-models',{environment})
+ return items.map(item=>{const b=bindings.items.find(b=>b.kind===item.kind);return {...item,model_environment:environment,current_model:b?.current,model_versions:b?.versions||[]}})
+}
+
 /** 浏览无需登录；发起/轮询/导出分析委托到已有项目，并保留其权限检查。 */
 export function createDemoSource(slideId: string, selectedJobId?: string | null): ViewerSource {
   const base = `/portal/demo/slides/${slideId}`
@@ -153,9 +158,9 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null)
       project = null
       const context = await api.get<{project_id: string; items: JobKindItem[]}>(`${base}/analysis-context`)
       project = createProjectSource(context.project_id, slideId)
-      return context.items
+      return withPublishedModels(context.items,'portal_demo')
     },
-    async createJob(body) { return requireProject().createJob!(body) },
+    async createJob(body) { return requireProject().createJob!({...body,params:{...body.params,model_environment:'portal_demo'}}) },
     async getJob(id) {
       const job = await requireProject().getJob!(id) as JobBrief & {slide_id: string}
       if (job.slide_id !== slideId) throw new Error('任务不属于当前切片')
@@ -300,7 +305,7 @@ export function createProjectSource(projectId: string, slideId: string, selected
     },
     async getKinds() {
       const data = await api.get<{ items: JobKindItem[] }>(`/projects/${projectId}/kinds`)
-      return data.items || []
+      return withPublishedModels(data.items || [],'production')
     },
     async createJob(body: JobCreate) {
       return api.post<JobBrief>(`${slideBase}/jobs`, body)
