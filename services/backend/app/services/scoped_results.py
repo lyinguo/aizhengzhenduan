@@ -185,6 +185,20 @@ def summarize_job(job, slide, scope: dict | None = None) -> dict:
         if sampling["missing_pixels"]:
             warnings.append("结果瓦片不完整，缺失像素未参与统计。")
         if overlay.get("type") == "heatmap":
+            sampling["basis"] = "native_saved_scalar_heatmap_grid"
+            sampling["resolution_note"] = "统计保存的原始热图网格；不是原始WSI像素、组织标签或细胞数量。"
+            summary["intensity_histogram"] = {"counts": hist.astype(int).tolist(), "unit": "saved_heatmap_grid"}
+            summary["intensity_sampled_pixels"] = total
+            summary["intensity_mean"] = round(float(np.dot(hist, np.arange(256))) / total, 6) if total else None
+            summary["value_contract"] = {
+                "source": "patch_classifier_softmax_uint8" if str(summary.get("algorithm_version", "")).startswith("patch_classifier@") else "unverified_saved_scalar_uint8",
+                "encoding": "round(positive_class_softmax * 255)" if str(summary.get("algorithm_version", "")).startswith("patch_classifier@") else "uint8; upstream score definition unverified",
+                "positive_label": summary.get("positive_label"),
+                "denominator": "available_saved_heatmap_grid_including_zero",
+                "high_score_threshold_uint8": 128,
+                "clinically_calibrated": False,
+                "zero_semantics": "Background, skipped tissue and quantized zero scores cannot be separated in legacy scalar tiles",
+            }
             summary["zero_intensity_pixels"] = int(hist[0])
             summary["annotated_pixels"] = None
             summary["unannotated_pixels"] = None
@@ -193,6 +207,8 @@ def summarize_job(job, slide, scope: dict | None = None) -> dict:
                  "percent": round(float(hist[lo:hi + 1].sum()) * 100 / total, 4) if total else 0}
                 for lo, hi in ((0, 50), (51, 101), (102, 152), (153, 203), (204, 255))]
             summary["positive_fraction"] = float(hist[128:].sum()) / total if total else None
+            summary["high_score_fraction"] = summary["positive_fraction"]
+            warnings.append("热图统计单位为保存的分析网格；零值可能包含空白或未分类网格，不是病理确诊阳性率。")
             # Legacy heatmap artifacts contain probabilities, not class labels.
             if scope["type"] != "whole_slide":
                 summary.pop("tissue_cells", None)

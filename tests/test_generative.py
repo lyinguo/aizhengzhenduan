@@ -104,6 +104,26 @@ def test_metric_grounding_respects_displayed_decimal_precision(display):
     generative.validate_grounding(result, source)
 
 
+def test_heatmap_report_preserves_score_grid_unit_without_clinical_probability():
+    from app.services.reports import measurement_rows
+    source = generative.evidence_input({'slide': {}}, [{'job_id': 'heatmap', 'kind': 'tumor_heatmap',
+        'positive_fraction': .5, 'value_contract': {'clinically_calibrated': False}}], {'type': 'whole_slide'}, '')
+    record = source['evidence'][0]
+    assert record['high_score_percent_of_saved_heatmap_grid'] == 50
+    assert record['raw_uint8_threshold'] == 128
+    assert 'positive_probability_area_percent_of_sampled_pixels' not in record
+    rows = measurement_rows({'provenance': {'input_snapshot': source}})
+    assert rows[0]['label'] == '热图高分网格占比（原始值≥128）'
+    result = generative.GeneratedSections.model_validate({
+        'summary': 'Review of the uncalibrated saved score grid.',
+        'observations': [{'evidence_id': 'E1', 'text': '患癌概率为50%。'}],
+        'limitations': ['Not clinically calibrated'], 'evidence_ids': ['E1']})
+    with pytest.raises(generative.ReportGenerationError, match='METRIC_UNIT_MISMATCH'):
+        generative.validate_grounding(result, source)
+    result.observations[0].text = '热图高分网格占比50%，不是患癌概率。'
+    generative.validate_grounding(result, source)
+
+
 def test_tissue_area_cannot_be_described_as_a_cell_fraction():
     source = {"evidence": [{"evidence_id": "E1", "kind": "tissue_semantic",
                            "class_area_percent_of_classified_pixels": [{"label": "tumor", "percent": 83.3992}]}]}

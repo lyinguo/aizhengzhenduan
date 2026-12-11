@@ -212,7 +212,7 @@ function LayersTab({
             </div>
             {t(isHeatmap ? (
               <p className="mt-1 text-[11px] leading-relaxed text-ink-400">
-                {t("热图为连续概率图，不按类别过滤；颜色由低到高表示阳性概率。")}</p>
+                {t("热图为连续模型分数，不按类别筛选；0至255表示保存的原始分数。")}</p>
             ) : null)}
             {t(overlay.ramp?.length ? (
               <div className="mt-2">
@@ -227,7 +227,7 @@ function LayersTab({
                 />
                 <div className="mt-1 flex justify-between font-mono text-[10px] text-ink-400">
                   <span>0</span>
-                  <span>{t("概率")}</span>
+                  <span>{t("模型分数")}</span>
                   <span>255</span>
                 </div>
               </div>
@@ -361,24 +361,34 @@ function StatsTab({ result, visibleClasses, onSelectClass, intensityRange, onSel
       <div className="space-y-4">
         <div className="rounded-xl border border-sand-300/70 bg-white px-3 py-2">
           <p className="lamina-label">{t(summary.result_name || '类别分布')}</p>
-          <StatRow label={t(kind === 'lung_segmentation' ? '已分类标签像素' : kind === 'fine_tissue' ? '已分类图块' : '组织网格')} value={formatInt(summary.tissue_cells)} />
-          <StatRow label={t(kind === 'lung_segmentation' ? '有效标签像素' : kind === 'fine_tissue' ? '有效图块' : '有效网格')} value={formatInt(summary.valid_cells)} />
+          {kind !== 'tumor_heatmap' && <StatRow label={t(kind === 'lung_segmentation' ? '已分类标签像素' : kind === 'fine_tissue' ? '已分类图块' : '组织网格')} value={formatInt(summary.tissue_cells)} />}
+          <StatRow label={t(kind === 'tumor_heatmap' ? '已保存热图网格（含零值）' : kind === 'lung_segmentation' ? '有效标签像素' : kind === 'fine_tissue' ? '有效图块' : '有效网格')} value={formatInt(summary.valid_cells)} />
           {t(kind === 'tumor_heatmap' ? (
             <StatRow
-              label={t(`阳性占比（${summary.positive_label || 'tumor'}）`)}
+              label={t('高分网格占比（原始值≥128）')}
               value={formatPercent(summary.positive_fraction)}
             />
           ) : null)}
         </div>
 
-        <div className="space-y-2">
-          <p className="lamina-label">{t(kind === 'tumor_heatmap' ? '热图原始数值分布' : '类别占比')}</p>
+        {kind === 'tumor_heatmap' && <section className="rounded-xl border border-sand-300/70 bg-white px-3 py-2" aria-label={t('热图来源与数值定义')}>
+          <p className="lamina-label">{t('热图来源与数值定义')}</p>
+          <StatRow label={t('算法')} value={summary.algorithm_version || '—'} />
+          <StatRow label={t('模型')} value={summary.model?.name || summary.model?.arch || '—'} />
+          <StatRow label={t('版本')} value={summary.model?.version || '—'} />
+          <StatRow label={t('阳性类别')} value={summary.positive_label || '—'} />
+          <p className="mt-2 text-xs text-ink-500">{t(summary.value_contract?.source === 'patch_classifier_softmax_uint8'
+            ? '本结果来自本机图块分类器，数值为目标类别softmax分数乘255后取整；不是TCGACancerMaps原始结果，也不是已校准的患癌概率。'
+            : '此历史热图的上游数值定义未核准；保留原始数值，不将其解释为患癌概率。')}</p>
+        </section>}
+
+        {kind === 'tumor_heatmap' ? <IntensityDistribution kind="heatmap" summary={summary} selected={intensityRange} onSelect={onSelectIntensity} /> : <div className="space-y-2">
+          <p className="lamina-label">{t('类别占比')}</p>
           {t(distribution.map((row) => {
             const key = statisticClassKey(row, resultLegend(result))
-            const isRange = kind === 'tumor_heatmap' && row.low !== undefined && row.high !== undefined
-            const selected = isRange ? intensityRange?.low === row.low && intensityRange?.high === row.high : visibleClasses.length === 1 && visibleClasses[0] === key
-            return <button type="button" key={row.label} disabled={!isRange && key === undefined} aria-pressed={selected}
-              onClick={() => isRange ? onSelectIntensity({ low: row.low!, high: row.high! }) : key !== undefined && onSelectClass(key)}
+            const selected = visibleClasses.length === 1 && visibleClasses[0] === key
+            return <button type="button" key={row.label} disabled={key === undefined} aria-pressed={selected}
+              onClick={() => key !== undefined && onSelectClass(key)}
               className={`block w-full space-y-1 rounded-lg border p-2 text-left disabled:cursor-default ${selected ? 'border-pine-600 bg-pine-50' : 'border-transparent hover:border-pine-600'}`}>
               <div className="flex items-baseline justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-xs text-ink">
@@ -401,7 +411,7 @@ function StatsTab({ result, visibleClasses, onSelectClass, intensityRange, onSel
               </div>
             </button>
           }))}
-        </div>
+        </div>}
         <p className="text-[11px] leading-relaxed text-ink-400">{t(summary.note)}</p>
       </div>
     )
@@ -759,7 +769,7 @@ export default function RightPanel({
           <p className="text-xs font-medium">{t("统计范围：")}{t(roi ? '当前 ROI' : '整张切片')}</p>
           {t(statsLoading ? <Spinner label={t("正在重算选区统计…")} /> : statsError ? <ErrorNotice error={statsError} /> : <>
             {t(result?.summary?.sampling ? <div className="rounded-lg border border-sand-300 p-2 text-xs">
-              <StatRow label={t("采样像素")} value={formatInt(result.summary.sampled_pixels)} />
+              <StatRow label={t(result.kind === 'tumor_heatmap' ? '采样网格' : '采样像素')} value={formatInt(result.summary.sampled_pixels)} />
               {t(result.summary.annotated_pixels != null ? <StatRow label={t("已分类像素")} value={formatInt(result.summary.annotated_pixels)} /> : null)}
               {t(result.summary.unannotated_pixels != null ? <StatRow label={t("未分类像素（标签0）")} value={formatInt(result.summary.unannotated_pixels)} /> : null)}
               <p className="text-[11px] text-ink-400">{t(result.summary.sampling.resolution_note)}</p>

@@ -71,13 +71,14 @@ def generate(slide: dict, summaries: list[dict], scope: dict | None = None) -> d
                 frac = summary.get("positive_fraction")
                 findings.append(
                     {
-                        "label": "阳性区域占比",
+                        "label": "热图高分网格占比",
                         "value": _fmt_pct(frac),
-                        "detail": f"阳性类别：{summary.get('positive_label')}",
+                        "detail": f"保存原始值≥128；目标类别：{summary.get('positive_label')}；不是病理确诊阳性率",
                     }
                 )
                 if frac is not None and frac > 0.3:
-                    observations.append("阳性区域占比较高，建议在更高倍率下复核边界与异质性。")
+                    observations.append("热图高分网格较多，需结合原图人工复核，不能据此确认肿瘤存在。")
+                limitations.append("热图阈值统计来自量化模型分数，零值可能含空白或未分类网格；不是已校准患癌概率或病理确诊阳性率。")
             if len(dist) >= 2 and dist[1]["percent"] > 20:
                 observations.append(
                     f"次要类别「{dist[1]['label']}」占 {dist[1]['percent']}%，提示组织成分较为混合。"

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.core.config import get_settings
 
-PROMPT_VERSION = "pathology-evidence-report-v7"
+PROMPT_VERSION = "pathology-evidence-report-v8"
 
 
 class ReportGenerationError(RuntimeError):
@@ -39,7 +39,7 @@ def _canonical(value: object) -> str:
 def evidence_input(interpretation: dict, summaries: list[dict], scope: dict, context: str) -> dict:
     fields = {"job_id", "kind", "model", "algorithm_version", "scope", "query_scope", "sampling",
               "total_nuclei", "counts", "density_per_mm2",
-              "sampled_pixels", "annotated_pixels", "unannotated_pixels", "statistics_unavailable", "warnings"}
+              "sampled_pixels", "annotated_pixels", "unannotated_pixels", "statistics_unavailable", "warnings", "value_contract"}
     records = [{"evidence_id": f"E{i + 1}", **{key: row[key] for key in fields if key in row}}
                for i, row in enumerate(summaries)]
     for record, row in zip(records, summaries):
@@ -58,8 +58,9 @@ def evidence_input(interpretation: dict, summaries: list[dict], scope: dict, con
         if row.get("kind") == "tissue_mask" and row.get("coverage") is not None:
             record["foreground_coverage_percent_of_sampled_pixels"] = round(row["coverage"] * 100, 4)
         if row.get("kind") == "tumor_heatmap" and row.get("positive_fraction") is not None:
-            record["positive_probability_area_percent_of_sampled_pixels"] = round(row["positive_fraction"] * 100, 4)
-            record["probability_threshold"] = 0.5
+            record["high_score_percent_of_saved_heatmap_grid"] = round(row["positive_fraction"] * 100, 4)
+            record["raw_uint8_threshold"] = 128
+            record["measurement_definition"] = "保存热图原始值≥128的网格数量占比，分母包含零值网格；不是原始组织像素面积、病理阳性率或已校准患癌概率。"
     return {"slide": interpretation["slide"], "scope": scope, "evidence": records,
             "measurement_limitations": interpretation.get("limitations", []),
             "unverified_supplementary_context": context}
@@ -67,7 +68,7 @@ def evidence_input(interpretation: dict, summaries: list[dict], scope: dict, con
 
 def _percentages(record: dict) -> list[float]:
     values = [float(record[key]) for key in ("foreground_coverage_percent_of_sampled_pixels",
-              "positive_probability_area_percent_of_sampled_pixels") if key in record]
+              "positive_probability_area_percent_of_sampled_pixels", "high_score_percent_of_saved_heatmap_grid") if key in record]
     values += [float(row["percent"]) for row in record.get("class_area_percent_of_classified_pixels", []) if "percent" in row]
     values += [float(row["percent"]) for row in record.get("class_patch_percent_of_classified_samples", []) if "percent" in row]
     values += [float(row["percent"]) for row in record.get("counts", []) if "percent" in row]
@@ -81,6 +82,8 @@ def validate_grounding(sections: GeneratedSections, source: dict) -> None:
         raise ReportGenerationError("REPORT_INVALID_CITATION: 模型引用了不存在的证据，报告未发布。")
     for observation in sections.observations:
         record = records[observation.evidence_id]
+        if record.get("kind") == "tumor_heatmap" and re.search(r"(?:阳性率|患癌概率|癌症概率|恶性概率)\s*(?:为|是|[:：])?\s*\d|肿瘤阳性(?:区域|细胞|组织)?占比", observation.text):
+            raise ReportGenerationError("REPORT_METRIC_UNIT_MISMATCH: 热图高分网格不能描述为病理阳性率或患癌概率。")
         if record.get("kind") in {"tissue_semantic", "lung_segmentation", "fine_tissue"} and re.search(
                 r"细胞(?:数量|数)?(?:的)?(?:占比|比例)", observation.text):
             raise ReportGenerationError("REPORT_METRIC_UNIT_MISMATCH: 组织分类比例是已分类区域的像素面积占比，不能写成细胞数量或细胞占比。")

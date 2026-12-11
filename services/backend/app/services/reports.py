@@ -203,7 +203,8 @@ def measurement_rows(data: dict) -> list[dict]:
             continue
         prefix = {"evidence_id": item["evidence_id"], "kind": item.get("kind")}
         for key, label in (("foreground_coverage_percent_of_sampled_pixels", "前景覆盖率"),
-                           ("positive_probability_area_percent_of_sampled_pixels", "阳性概率区域占比")):
+                           ("positive_probability_area_percent_of_sampled_pixels", "阳性概率区域占比"),
+                           ("high_score_percent_of_saved_heatmap_grid", "热图高分网格占比（原始值≥128）")):
             if key in item:
                 rows.append({**prefix, "label": label, "value": item[key], "unit": "%"})
         for value in item.get("class_area_percent_of_classified_pixels", []):

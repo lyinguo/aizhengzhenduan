@@ -73,6 +73,20 @@ def test_heatmap_uses_roi_histogram_and_drops_unavailable_class_distribution(tmp
     assert result["unannotated_pixels"] is None
 
 
+def test_heatmap_preserves_full_scalar_histogram_and_explicit_zero_denominator(tmp_path):
+    job, slide = make_result(tmp_path, kind="tumor_heatmap", grid=np.array([[0, 127, 128, 255]], dtype=np.uint8))
+    job.result_json.update(algorithm_version='patch_classifier@1.0.0', positive_label='tumor')
+    result = summarize_job(job, slide)
+    counts = result['intensity_histogram']['counts']
+    assert len(counts) == 256 and sum(counts) == 4
+    assert counts[0] == counts[127] == counts[128] == counts[255] == 1
+    assert result['high_score_fraction'] == .5 and result['intensity_mean'] == 127.5
+    assert result['value_contract']['source'] == 'patch_classifier_softmax_uint8'
+    assert result['value_contract']['clinically_calibrated'] is False
+    assert result['value_contract']['denominator'] == 'available_saved_heatmap_grid_including_zero'
+    assert job.result_json.get('value_contract') is None  # History is not rewritten.
+
+
 def test_interpretation_deduplicates_history_and_uses_scoped_measurements(tmp_path):
     old, slide = make_result(tmp_path, kind="tissue_mask", job_id="old")
     new, _ = make_result(tmp_path, kind="tissue_mask", job_id="new", grid=np.array([[0, 0, 1, 1], [0, 0, 1, 1]], dtype=np.uint8))
