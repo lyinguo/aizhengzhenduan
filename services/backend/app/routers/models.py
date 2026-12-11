@@ -37,6 +37,7 @@ from app.models.entities import (
     new_id,
     utcnow,
 )
+from app.services.training_contract import require_training_target
 from app.services.inference import check_deployment, load_bundle, predict_images
 from app.services.model_zoo import download_phikon, download_sam, model_status
 
@@ -77,7 +78,7 @@ class OpenSourceDownload(BaseModel):
 
 
 class TrainConfigIn(BaseModel):
-    arch: str = "resnet18"
+    arch: str = Field(default="resnet18", pattern="^(resnet18|resnet34|mobilenet_v3_small)$")
     epochs: int = Field(default=8, ge=1, le=200)
     batch_size: int = Field(default=16, ge=1, le=128)
     learning_rate: float = Field(default=3e-4, ge=1e-6, le=1)
@@ -414,6 +415,7 @@ def create_training_run(
     model = db.get(MLModel, payload.model_id)
     if not model:
         raise AppError("NOT_FOUND", "模型不存在", 404)
+    require_training_target(model, dataset, payload.config.arch)
     label_count = (
         db.scalar(
             select(func.count(func.distinct(DatasetItem.label))).where(

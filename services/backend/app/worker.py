@@ -27,6 +27,8 @@ from app.core.security import new_token, sha256_file
 from app.models.entities import (
     ArtifactSet,
     AnalysisReport,
+    Dataset,
+    MLModel,
     DatasetItem,
     Job,
     JobAttempt,
@@ -37,6 +39,8 @@ from app.models.entities import (
     utcnow,
 )
 from app.services.analysis import nuclei, semantic, similar, tissue_mask, virtual_stain, lung, shg, fine_tissue
+from app.services.training_contract import require_training_target
+from app.core.errors import AppError
 from app.services.analysis.base import AnalysisContext
 from app.services.inference import load_bundle, resolve_classifier
 from app.services.model_zoo import model_status
@@ -371,6 +375,15 @@ class WorkerLoop:
             dataset_id = run.dataset_id
             model_id = run.model_id
             config_json = dict(run.config_json or {})
+            try:
+                require_training_target(db.get(MLModel, model_id), db.get(Dataset, dataset_id), config_json.get("arch", "resnet18"))
+            except AppError as exc:
+                run.state = "failed"
+                run.phase = None
+                run.error_message = f"{exc.code}: {exc.message}"
+                run.finished_at = utcnow()
+                db.commit()
+                return
             items = [
                 {
                     "image_path": item.image_path,
