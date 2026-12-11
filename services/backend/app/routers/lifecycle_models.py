@@ -1,0 +1,38 @@
+from fastapi import APIRouter
+from pydantic import BaseModel,Field
+from sqlalchemy import select
+from app.routers.lifecycle_data import DB,Admin,audit
+from app.models.entities import MLModel,ModelVersion
+from app.models.lifecycle import ModelProfile
+from app.core.errors import AppError
+from app.services.model_catalog import sync_catalog,catalog_payload,check_version,CLASSIFIERS
+from app.services.dataset_versions import KINDS
+router=APIRouter(prefix='/lifecycle',tags=['model-lifecycle'])
+class ModelCreate(BaseModel):
+    name:str=Field(min_length=1,max_length=128)
+    kind:str
+    adapter:str
+@router.get('/catalog')
+def catalog(db:DB,user:Admin):
+    sync_catalog(db);db.commit()
+    return {'items':[catalog_payload(db,db.get(MLModel,p.model_id),p) for p in db.scalars(select(ModelProfile))]}
+@router.get('/catalog/{id}')
+def detail(id:str,db:DB,user:Admin):
+    sync_catalog(db);db.commit();model=db.get(MLModel,id);profile=db.get(ModelProfile,id)
+    if not model or not profile:raise AppError('NOT_FOUND','预置模型不存在',404)
+    return catalog_payload(db,model,profile)
+@router.post('/catalog',status_code=201)
+def create(body:ModelCreate,db:DB,user:Admin):
+    import uuid
+    if body.kind not in KINDS or body.adapter not in CLASSIFIERS|{'lung_unet'}:raise AppError('UNSUPPORTED_ADAPTER','不支持的任务或真实适配器',422)
+    task='segmentation' if body.adapter=='lung_unet' else 'classification'
+    if KINDS[body.kind]!=task or body.adapter=='lung_unet' and body.kind!='lung_segmentation' or body.adapter=='pathmnist_resnet18' and body.kind!='fine_tissue':raise AppError('MODEL_TASK_MISMATCH','架构与任务类别不匹配',422)
+    template=db.scalar(select(ModelProfile).where(ModelProfile.adapter==body.adapter))
+    if not template:sync_catalog(db);template=db.scalar(select(ModelProfile).where(ModelProfile.adapter==body.adapter))
+    if not template:raise AppError('ADAPTER_NOT_CONFIGURED','适配器尚无可用契约',422)
+    original=db.get(MLModel,template.model_id)
+    model=MLModel(key='custom-'+uuid.uuid4().hex[:16],name=body.name,task=task,framework='pytorch',source_url=original.source_url,license=original.license,is_pretrained=False,trainable=False)
+    db.add(model);db.flush();p=ModelProfile(model_id=model.id,kind=body.kind,adapter=body.adapter,contract=dict(template.contract));db.add(p)
+    audit(db,user,'model.catalog.create',model.id);db.commit();return catalog_payload(db,model,p)
+@router.post('/versions/{id}/check')
+def check(id:str,db:DB,user:Admin):return check_version(db,id)

@@ -909,5 +909,12 @@
   "图像尺寸": "Image size", "归一化": "Normalization",
   "尺寸与归一化必须符合所选模型契约；增强在训练时执行。冻结版本不会随草稿修改而变化。": "Size and normalization must match the model contract. Augmentation runs during training. Frozen versions are independent of draft edits.",
   "校验并冻结版本": "Validate and freeze", "数据集使用追溯": "Dataset usage lineage",
-  "归档数据集": "Archive dataset", "恢复数据集": "Restore dataset"
+  "归档数据集": "Archive dataset", "恢复数据集": "Restore dataset",
+  "按现有任务类别管理真实架构、权重、输入输出及授权。": "Manage real architectures, weights, input/output contracts and licenses within existing task categories.",
+  "预置模型库": "Preset model library", "模型版本管理": "Model versions", "从预置架构创建模型": "Create a model from a preset architecture",
+  "新模型名称": "New model name", "模型架构": "Architecture", "创建模型": "Create model", "输入": "Input", "输出": "Output",
+  "支持的训练方式": "Supported training modes", "当前不可训练": "Training unavailable",
+  "数据及权重授权仍需核实": "Dataset and weight rights still require verification", "不允许未经授权的商业发布": "Commercial publication requires authorization",
+  "只有真实架构源码，尚无已登记权重；不宣称已预训练。": "Real architecture code is available, but no weights are registered; this is not a pretrained checkpoint.",
+  "实际加载并试推理": "Load and run real inference", "版本与训练追溯": "Version and training lineage"
 }

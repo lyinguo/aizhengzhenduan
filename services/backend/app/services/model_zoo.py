@@ -238,9 +238,10 @@ class ClassifierBundle:
         out: list[np.ndarray] = []
         with torch.inference_mode():
             for i in range(0, len(images), batch_size):
-                batch = torch.stack(
-                    [_to_tensor(img, self.input_size) for img in images[i : i + batch_size]]
-                ).to(self.device)
+                if self.arch == 'pathmnist_resnet18':
+                    batch=torch.stack([torch.from_numpy(np.asarray(Image.fromarray(img).convert('RGB').resize((28,28))).copy()).permute(2,0,1).float()/127.5-1 for img in images[i:i+batch_size]]).to(self.device)
+                else:
+                    batch = torch.stack([_to_tensor(img, self.input_size) for img in images[i : i + batch_size]]).to(self.device)
                 logits = self.model(batch)
                 out.append(torch.softmax(logits, dim=1).cpu().numpy().astype(np.float32))
         return np.concatenate(out, axis=0)
@@ -249,7 +250,11 @@ class ClassifierBundle:
 def build_classifier(arch: str, num_classes: int, pretrained: bool = True) -> torch.nn.Module:
     import torchvision.models as tv
 
-    if arch == "resnet34":
+    if arch == 'pathmnist_resnet18':
+        model=tv.resnet18(weights=None,num_classes=num_classes)
+        model.conv1=torch.nn.Conv2d(3,64,3,stride=1,padding=1,bias=False)
+        model.maxpool=torch.nn.Identity()
+    elif arch == "resnet34":
         weights = tv.ResNet34_Weights.IMAGENET1K_V1 if pretrained else None
         model = tv.resnet34(weights=weights)
         model.fc = torch.nn.Linear(model.fc.in_features, num_classes)
@@ -281,8 +286,11 @@ def load_classifier(
             download_torchvision_weights()
         model = build_classifier(arch, len(labels), pretrained=weights_path is None)
         if weights_path:
-            payload = torch.load(weights_path, map_location="cpu", weights_only=False)
-            state = payload.get("state_dict", payload) if isinstance(payload, dict) else payload
+            payload = torch.load(weights_path, map_location="cpu", weights_only=True)
+            if arch=='pathmnist_resnet18' and isinstance(payload,dict) and 'net' in payload:
+                state={key.replace('.shortcut.','.downsample.').replace('linear.','fc.'):value for key,value in payload['net'].items()}
+            else:
+                state = payload.get("state_dict", payload) if isinstance(payload, dict) else payload
             model.load_state_dict(state)
         model.eval().to(device)
         bundle = ClassifierBundle(

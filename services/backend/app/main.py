@@ -12,7 +12,7 @@ from app.core.db import SessionLocal
 from app.core.errors import install_error_handlers
 from app.routers import admin, auth, jobs, portal, projects, slides, uploads
 from app.routers import datasets, models as models_router, system, reports, translations
-from app.routers import lifecycle_data
+from app.routers import lifecycle_data,lifecycle_models
 from app.services.runtime_registry import sync_runtime_registry
 from app.services.seed import create_schema, seed_all
 
@@ -72,6 +72,7 @@ for router in (
     reports.router,
     translations.router,
     lifecycle_data.router,
+    lifecycle_models.router,
 ):
     app.include_router(router, prefix=settings.api_prefix)
 

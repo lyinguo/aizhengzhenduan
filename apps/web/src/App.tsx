@@ -11,6 +11,7 @@ import CmsPage from './pages/console/CmsPage'
 import SlidesPage from './pages/console/SlidesPage'
 import DatasetsPage from './pages/console/DatasetsPage'
 import DatasetCenter from './pages/console/DatasetCenter'
+import ModelCatalogPage from './pages/console/ModelCatalogPage'
 import ModelsPage from './pages/console/ModelsPage'
 import JobsPage from './pages/console/JobsPage'
 import UsersPage from './pages/console/UsersPage'
@@ -38,6 +39,9 @@ export default function App() {
           <Route path="datasets" element={<DatasetsPage />} />
           <Route path="data-center" element={<DatasetCenter />} />
           <Route path="data-center/:datasetId" element={<DatasetCenter />} />
+          <Route path="catalog" element={<ModelCatalogPage />} />
+          <Route path="catalog/:modelId" element={<ModelCatalogPage />} />
+          <Route path="model-versions" element={<ModelCatalogPage versionsOnly />} />
           <Route path="models" element={<ModelsPage />} />
           <Route path="jobs" element={<JobsPage />} />
           <Route path="users" element={<UsersPage />} />
