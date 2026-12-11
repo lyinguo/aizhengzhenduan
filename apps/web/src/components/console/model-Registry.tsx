@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Plus, RefreshCw } from 'lucide-react'
 import { api } from '../../lib/api'
+import { licenseDisplayValue } from '../../lib/technicalText'
 import {
   Badge,
   Button,
@@ -219,7 +220,7 @@ export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
                     {t(model.has_healthy_deployment ? <Badge tone="teal">{t("已部署")}</Badge> : null)}
                   </div>
                   <p className="mt-1 font-mono text-xs text-ink-400">
-                    {t(model.key)} · {t(model.framework)} · {t(model.id)}
+                    {model.key} · {model.framework} · {model.id}
                   </p>
                   {t(model.description ? (
                     <p className="mt-2 max-w-3xl text-xs leading-relaxed text-ink-500">
@@ -227,8 +228,8 @@ export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
                     </p>
                   ) : null)}
                   <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-400">
-                    <span>{t("来源仓库：")}{t(model.source_repo || '—')}</span>
-                    <span>{t("许可证：")}{t(model.license || '—')}</span>
+                    <span>{t("来源仓库：")}{model.source_repo || '—'}</span>
+                    <span>{t("许可证：")}{licenseDisplayValue(model.license, t)}</span>
                     <span className="font-mono">{t("创建于")}{t(formatDateTime(model.created_at))}</span>
                   </div>
                 </div>
@@ -265,13 +266,13 @@ export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
                       {t(model.versions.map((version) => (
                         <tr key={version.id}>
                           <td className="py-2 pr-3">
-                            <p className="font-mono text-ink">{t(version.version)}</p>
+                            <p className="font-mono text-ink">{version.version}</p>
                             {t(version.weights_path ? (
                               <p
                                 className="max-w-[220px] truncate font-mono text-[11px] text-ink-300"
-                                title={t(version.weights_path)}
+                                title={version.weights_path}
                               >
-                                {t(version.weights_path)}
+                                {version.weights_path}
                               </p>
                             ) : null)}
                           </td>

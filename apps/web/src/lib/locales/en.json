@@ -868,5 +868,6 @@
   "正在显示旧结果；新任务完成后才会替换。": "The previous result remains visible until the new task completes.",
   "前往图像上方的识别控制栏": "Go to the analysis controls above the image",
   "暂无结果不代表权重未安装。请使用图像上方的识别控制栏选择模型、框选ROI并开始识别。": "No result does not mean weights are missing. Use the controls above the image to select a model, draw an ROI and start analysis.",
-  "沿用上次范围": "Reuse saved region"
+  "沿用上次范围": "Reuse saved region",
+  "未声明许可证": "License unspecified"
 }
