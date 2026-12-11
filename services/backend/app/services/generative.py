@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.core.config import get_settings
 
-PROMPT_VERSION = "pathology-evidence-report-v9"
+PROMPT_VERSION = "pathology-evidence-report-v10"
 
 
 class ReportGenerationError(RuntimeError):
@@ -77,6 +77,21 @@ def _percentages(record: dict) -> list[float]:
     return values
 
 
+def _asserts_cell_fraction(text: str) -> bool:
+    """Allow explicit absence statements, while still rejecting asserted units."""
+    pattern = r"细胞(?:数量|数)?(?:的)?(?:占比|比例)"
+    for clause in re.split(r"[，。；！？\n]", text):
+        for match in re.finditer(pattern, clause):
+            # Numerical claims remain strict, including contradictory negations.
+            if re.search(r"\d|[%％]", clause):
+                return True
+            prefix = clause[:match.start()]
+            absent = re.search(r"(?:未(?:提供|测量|计算|统计)|没有(?:提供|测量|计算|统计)|不(?:表示|代表|等于|等同于)|不能(?:表示|代表|等同于|视为)|并非|不是)[^，。；！？%％\d]{0,24}$", prefix)
+            if not absent:
+                return True
+    return False
+
+
 def validate_grounding(sections: GeneratedSections, source: dict) -> None:
     records = {row["evidence_id"]: row for row in source["evidence"]}
     cited = set(sections.evidence_ids) | {row.evidence_id for row in sections.observations}
@@ -86,8 +101,7 @@ def validate_grounding(sections: GeneratedSections, source: dict) -> None:
         record = records[observation.evidence_id]
         if record.get("kind") == "tumor_heatmap" and re.search(r"(?:阳性率|患癌概率|癌症概率|恶性概率)\s*(?:为|是|[:：])?\s*\d|肿瘤阳性(?:区域|细胞|组织)?占比", observation.text):
             raise ReportGenerationError("REPORT_METRIC_UNIT_MISMATCH: 热图高分网格不能描述为病理阳性率或患癌概率。")
-        if record.get("kind") in {"tissue_semantic", "lung_segmentation", "fine_tissue"} and re.search(
-                r"细胞(?:数量|数)?(?:的)?(?:占比|比例)", observation.text):
+        if record.get("kind") in {"tissue_semantic", "lung_segmentation", "fine_tissue"} and _asserts_cell_fraction(observation.text):
             raise ReportGenerationError("REPORT_METRIC_UNIT_MISMATCH: 组织分类比例是已分类区域的像素面积占比，不能写成细胞数量或细胞占比。")
         percentages = _percentages(record)
         if record.get("kind") == "nuclei_segmentation":

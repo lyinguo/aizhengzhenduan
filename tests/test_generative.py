@@ -143,3 +143,16 @@ def test_unobserved_classes_are_not_presented_to_the_model_as_observed_tissue():
         {"type": "roi"}, "")
     observed = source["evidence"][0]["class_area_percent_of_classified_pixels"]
     assert observed == [{"label": "tumor", "percent": 83.4}]
+
+
+def test_explicit_absence_of_cell_measurements_is_not_a_false_unit_error():
+    source = {"evidence": [{"evidence_id": "E1", "kind": "fine_tissue"}]}
+    result = generative.GeneratedSections.model_validate({
+        "summary": "依据已保存的组织图块研究预测进行复核。",
+        "observations": [{"evidence_id": "E1", "text": "模型将图像分为九类结直肠组织，按图块判断而非细胞分型或逐像素分割，未提供细胞计数或细胞比例。"}],
+        "limitations": ["需人工复核"], "evidence_ids": ["E1"]})
+    generative.validate_grounding(result, source)
+    for invalid in ("肿瘤细胞占比偏高。", "未提供细胞比例；肿瘤细胞占比为83%。", "不能排除肿瘤细胞占比偏高。", "未提供细胞比例但估计细胞占比83%。"):
+        result.observations[0].text = invalid
+        with pytest.raises(generative.ReportGenerationError, match="REPORT_METRIC_UNIT_MISMATCH"):
+            generative.validate_grounding(result, source)
