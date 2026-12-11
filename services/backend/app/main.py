@@ -12,6 +12,7 @@ from app.core.db import SessionLocal
 from app.core.errors import install_error_handlers
 from app.routers import admin, auth, jobs, portal, projects, slides, uploads
 from app.routers import datasets, models as models_router, system, reports, translations
+from app.services.runtime_registry import sync_runtime_registry
 from app.services.seed import create_schema, seed_all
 
 settings = get_settings()
@@ -23,6 +24,9 @@ async def lifespan(app: FastAPI):
     if settings.seed_on_startup:
         with SessionLocal() as db:
             seed_all(db)
+    with SessionLocal() as db:
+        sync_runtime_registry(db)
+        db.commit()
     yield
 
 

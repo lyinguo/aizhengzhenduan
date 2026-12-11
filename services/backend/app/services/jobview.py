@@ -49,6 +49,7 @@ def job_result(job: Job) -> dict:
             manifest = json.loads(path.read_text(encoding="utf-8"))
     return {
         "job_id": job.id,
+        "model_version_id": job.model_version_id,
         "kind": job.kind,
         "state": job.state,
         "algorithm_version": algorithm_version(job),

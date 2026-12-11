@@ -39,6 +39,7 @@ from app.models.entities import (
     utcnow,
 )
 from app.services.analysis import nuclei, semantic, similar, tissue_mask, virtual_stain, lung, shg, fine_tissue
+from app.services.runtime_registry import bind_result_version
 from app.services.training_contract import require_training_target
 from app.core.errors import AppError
 from app.services.analysis.base import AnalysisContext
@@ -320,6 +321,7 @@ class WorkerLoop:
                 row.state = "succeeded"
                 row.phase = None
                 row.finished_at = utcnow()
+                bind_result_version(db, row, result.summary)
                 row.result_json = result.summary
                 row.algorithm_version = result.summary.get("algorithm_version") or row.algorithm_version
                 row.artifact_dir = str(published)

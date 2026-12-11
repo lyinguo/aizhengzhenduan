@@ -870,5 +870,14 @@
   "暂无结果不代表权重未安装。请使用图像上方的识别控制栏选择模型、框选ROI并开始识别。": "No result does not mean weights are missing. Use the controls above the image to select a model, draw an ROI and start analysis.",
   "沿用上次范围": "Reuse saved region",
   "未声明许可证": "License unspecified",
-  "CUDA（当前不可用）": "CUDA (currently unavailable)"
+  "CUDA（当前不可用）": "CUDA (currently unavailable)",
+  "专用分析已接入": "Dedicated analysis connected",
+  "专用分析可调用": "Dedicated analysis available",
+  "专用分析不可用": "Dedicated analysis unavailable",
+  "已有真实推理记录": "Saved real inference evidence",
+  "尚无匹配推理记录": "No matching inference evidence",
+  "权重SHA256已核验": "Checkpoint SHA256 verified",
+  "专用服务标识匹配": "Dedicated service identity matched",
+  "运行资源检查未通过": "Runtime resource check failed",
+  "虚拟成像": "Virtual imaging"
 }

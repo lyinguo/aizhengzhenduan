@@ -24,7 +24,7 @@ import { TASK_LABEL, pickMetric, type ModelItem } from './model-types'
 import { t, useI18n } from "../../lib/i18n"
 
 
-const MODEL_TASKS = ['classification', 'segmentation', 'embedding', 'instance']
+const MODEL_TASKS = ['classification', 'segmentation', 'embedding', 'instance', 'image-to-image']
 
 const SOURCE_LABEL: Record<string, string> = {
   pretrained: '预训练',
@@ -210,13 +210,14 @@ export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-base font-semibold text-ink">{t(model.name)}</h3>
+                    <h3 className="text-base font-semibold text-ink">{model.name}</h3>
                     <Badge tone="neutral">{t(TASK_LABEL[model.task] ?? model.task)}</Badge>
                     {t(model.trainable ? (
                       <Badge tone="pine">{t("可训练")}</Badge>
                     ) : (
                       <Badge tone="neutral">{t("仅推理")}</Badge>
                     ))}
+                    {model.versions.some(version => version.runtime?.available) ? <Badge tone="pine">{t('专用分析已接入')}</Badge> : null}
                     {t(model.has_healthy_deployment ? <Badge tone="teal">{t("已部署")}</Badge> : null)}
                   </div>
                   <p className="mt-1 font-mono text-xs text-ink-400">
@@ -267,6 +268,12 @@ export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
                         <tr key={version.id}>
                           <td className="py-2 pr-3">
                             <p className="font-mono text-ink">{version.version}</p>
+                            {version.weights_sha256 ? <p className="font-mono text-[11px] text-ink-400" title={version.weights_sha256}>SHA256 {version.weights_sha256.slice(0, 16)}…</p> : null}
+                            {version.runtime ? <div className="mt-1 space-y-1 text-xs">
+                              <Badge tone={version.runtime.available ? 'pine' : 'coral'}>{t(version.runtime.available ? '专用分析可调用' : '专用分析不可用')}</Badge>
+                              <p>{t(version.runtime.last_inference_job ? '已有真实推理记录' : '尚无匹配推理记录')}{version.runtime.last_inference_job ? ` · ${version.runtime.last_inference_job.slice(0, 8)}` : ''}</p>
+                              <p className="text-ink-400">{t(version.runtime.verification === 'weights-sha256' ? '权重SHA256已核验' : version.runtime.verification === 'service-identity' ? '专用服务标识匹配' : '运行资源检查未通过')}</p>
+                            </div> : null}
                             {t(version.weights_path ? (
                               <p
                                 className="max-w-[220px] truncate font-mono text-[11px] text-ink-300"

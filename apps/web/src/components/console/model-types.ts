@@ -6,6 +6,8 @@ export interface ModelVersionItem {
   version: string
   source: string
   status: string
+  weights_sha256?: string | null
+  runtime?: {kind: string; available: boolean; verification: string; last_inference_job?: string | null; algorithm_version: string} | null
   weights_path?: string | null
   metrics: Record<string, number>
   created_at?: string | null
@@ -146,6 +148,7 @@ export const ARCH_OPTIONS = [
 
 export const TASK_LABEL: Record<string, string> = {
   classification: '图块分类',
+  'image-to-image': '虚拟成像',
   segmentation: '语义分割',
   embedding: '嵌入检索',
   instance: '实例分割',

@@ -37,6 +37,7 @@ from app.models.entities import (
     new_id,
     utcnow,
 )
+from app.services.runtime_registry import sync_runtime_registry
 from app.services.execution_devices import device_status
 from app.services.training_contract import require_training_target
 from app.services.inference import check_deployment, load_bundle, predict_images
@@ -55,7 +56,7 @@ TERMINAL_RUN_STATES = ("succeeded", "failed", "canceled")
 class ModelCreate(BaseModel):
     key: str = Field(min_length=1, max_length=64)
     name: str = Field(min_length=1, max_length=128)
-    task: str = Field(pattern="^(segmentation|classification|embedding|instance)$")
+    task: str = Field(pattern="^(segmentation|classification|embedding|instance|image-to-image)$")
     framework: str = "pytorch"
     source_repo: str | None = None
     source_url: str | None = None
@@ -152,6 +153,8 @@ def _version_payload(version: ModelVersion) -> dict:
         "source": version.source,
         "status": version.status,
         "weights_path": version.weights_path,
+        "weights_sha256": version.weights_sha256,
+        "runtime": (version.params_json or {}).get("runtime"),
         "metrics": _metrics_summary(version.metrics_json),
         "created_at": _iso(version.created_at),
     }
@@ -214,6 +217,8 @@ def list_models(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
 ) -> dict:
+    sync_runtime_registry(db)
+    db.commit()
     models = list(db.scalars(select(MLModel).order_by(MLModel.created_at)))
     versions = list(db.scalars(select(ModelVersion).order_by(ModelVersion.created_at)))
     by_model: dict[str, list[ModelVersion]] = {}
