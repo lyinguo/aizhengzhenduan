@@ -13,18 +13,37 @@ from app.services.slide_io import get_reader
 
 CHECKPOINT = "0c75821cfc2a0a49f7f75ebb57a4e4842f9ddd67798841180a6e3d8091261ed0"
 TYPE_KEYS = ["neoplastic", "inflammatory", "connective", "dead", "epithelial"]
+LIZARD_CHECKPOINT = "606f3f99c29d247c3c23ede4ca6751d9d413bf790fbf61f7c92fb6ec8d56d9fa"
+LIZARD_KEYS = ["neutrophil", "epithelial-cell", "lymphocyte", "plasma-cell", "eosinophil", "connective-tissue-cell", "mitosis"]
+PROFILES = {CHECKPOINT: ("pannuke-tiny-fold1", TYPE_KEYS), LIZARD_CHECKPOINT: ("lizard-mitosis-tiny", LIZARD_KEYS)}
+CONTRACTS = {"pannuke": (CHECKPOINT, .25, 4_000_000, 4_000_000),
+             "lizard-mitosis": (LIZARD_CHECKPOINT, .5, 32_000_000, 8_000_000)}
+
+
+def validate_region(width, height, mpp_x, mpp_y, profile_name, max_pixels):
+    if profile_name not in CONTRACTS:
+        raise ValueError("未核准的细胞模型配置")
+    _, target, source_max, inference_max = CONTRACTS[profile_name]
+    if min(width, height) <= 0 or width * height > min(source_max, max_pixels):
+        raise ValueError("细胞分析范围超过模型输入上限，请选择较小ROI")
+    scaled = (max(1, round(width*mpp_x/target)), max(1, round(height*mpp_y/target))) if mpp_x and mpp_y else (width, height)
+    if scaled[0] * scaled[1] > inference_max:
+        raise ValueError("细胞分析按像素尺度转换后超过推理上限，请选择较小ROI")
+    return scaled
 
 
 def validate_prediction(data, width, height):
-    if data.get("model", {}).get("weights_sha256") != CHECKPOINT:
+    digest = data.get("model", {}).get("weights_sha256")
+    if digest not in PROFILES:
         raise RuntimeError("细胞模型返回的检查点摘要不匹配")
-    if [row.get("key") for row in data.get("types", [])] != TYPE_KEYS:
+    type_keys = PROFILES[digest][1]
+    if [row.get("key") for row in data.get("types", [])] != type_keys:
         raise RuntimeError("细胞模型类别映射不匹配")
     instances = deepcopy(data.get("instances", []))
     if len(instances) > 20000:
         raise RuntimeError("细胞实例数量超出范围")
     for row in instances:
-        if row.get("type") not in TYPE_KEYS or not (0 <= row.get("score", -1) <= 1):
+        if row.get("type") not in type_keys or not (0 <= row.get("score", -1) <= 1):
             raise RuntimeError("细胞分类结果无效")
         if not (math.isfinite(float(row.get("area_px", 0))) and row["area_px"] > 0):
             raise RuntimeError("细胞面积无效")
@@ -49,8 +68,7 @@ def run(ctx):
         raise RuntimeError("细胞模型目前支持矩形 ROI")
     x0, y0, x1, y1 = roi_bounds(ctx.roi, ctx.width0, ctx.height0)
     width, height = x1-x0, y1-y0
-    if width * height > 4_000_000:
-        raise RuntimeError("细胞分析范围过大，请选择较小 ROI")
+    validate_region(width, height, ctx.mpp_x, ctx.mpp_y, settings.hovernext_profile, settings.hovernext_max_pixels)
     if ctx.cancelled():
         raise RuntimeError("CANCELLED")
     rgb = get_reader(str(ctx.slide_path)).read_region(x0, y0, width, height, 0)[:, :, :3]
@@ -69,20 +87,23 @@ def run(ctx):
     if ctx.cancelled():
         raise RuntimeError("CANCELLED")
     instances = validate_prediction(data, width, height)
+    if data["model"]["weights_sha256"] != CONTRACTS[settings.hovernext_profile][0]:
+        raise RuntimeError("细胞服务返回的模型与当前任务配置不符")
     for row in instances:
         for point in [row["centroid"], *row["points"]]:
             point[0] = round(point[0] + x0, 3); point[1] = round(point[1] + y0, 3)
         row["area_um2"] = round(row["area_px"] * ctx.mpp_x * ctx.mpp_y, 3) if ctx.mpp_x and ctx.mpp_y else None
-    counts = {key: sum(row["type"] == key for row in instances) for key in TYPE_KEYS}
+    profile_name, type_keys = PROFILES[data["model"]["weights_sha256"]]
+    counts = {key: sum(row["type"] == key for row in instances) for key in type_keys}
     total = len(instances)
     area_mm2 = width * height * ctx.mpp_x * ctx.mpp_y / 1e6 if ctx.mpp_x and ctx.mpp_y else None
-    summary = {"kind": "nuclei_segmentation", "algorithm_version": "hovernext-pannuke-tiny-fold1@cpu256-center224-v1",
-        "result_name": "五类细胞核分割与分型", "model": data["model"], "scope": ctx.roi or {"type": "whole_slide"},
+    summary = {"kind": "nuclei_segmentation", "algorithm_version": f"hovernext-{profile_name}@cpu256-center224-v1",
+        "result_name": "七类细胞核分割与分型" if len(type_keys) == 7 else "五类细胞核分割与分型", "model": data["model"], "scope": ctx.roi or {"type": "whole_slide"},
         "region": {"x": x0, "y": y0, "width": width, "height": height}, "total_nuclei": total,
         "counts": [{**row, "count": counts[row["key"]], "percent": round(counts[row["key"]]*100/total, 4) if total else 0}
                    for row in data["types"]], "density_per_mm2": round(total/area_mm2, 3) if area_mm2 else None,
         "region_area_mm2": area_mm2, "warnings": data.get("warnings", []), "truncated": False,
-        "note": "真实HoVer-NeXt分类头判断五类细胞；炎性细胞不等于淋巴细胞。分型准确率未验收。",
+        "note": ("真实HoVer-NeXt Lizard-Mitosis分类头判断七类；结直肠训练域之外的效果未验收。" if len(type_keys) == 7 else "真实HoVer-NeXt分类头判断五类细胞；炎性细胞不等于淋巴细胞。") + "分型准确率未验收。",
         "device": {"type": "cpu"}, "elapsed_seconds": round(time.monotonic()-start, 3)}
     write_json(ctx.artifact_dir / "nuclei.json", {"coordinate_space": "level0_px", "slide_id": ctx.slide_id,
         "types": data["types"], "instances": instances})

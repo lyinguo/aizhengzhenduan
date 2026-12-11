@@ -450,7 +450,8 @@ export default function ViewerPage() {
   }
 
   const canvas = () => {
-    if (loading || (!isProject && !params.slideId && fallbackSlideId === null)) {
+    // Keep the existing viewer mounted during a same-slide result refresh.
+    if ((loading && (!slide || source?.slideId !== slide.id)) || (!isProject && !params.slideId && fallbackSlideId === null)) {
       return (
         <div className="flex h-full items-center justify-center bg-canvas">
           <div className="rounded-xl bg-sand-50 px-6">

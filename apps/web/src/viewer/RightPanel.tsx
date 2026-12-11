@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { ChevronRight, Eraser, Maximize2, BookmarkPlus } from 'lucide-react'
 import { Button, EmptyState, Input, Tabs, ErrorNotice, Spinner, type TabItem } from '../components/ui'
-import { MAX_NUCLEI } from './VectorLayer'
+import { MAX_NUCLEI } from './nucleiSelection'
 import InterpretationPanel from './InterpretationPanel'
 import ProjectPanel from './ProjectPanel'
 import ReportPanel from './ReportPanel'
@@ -273,7 +273,7 @@ function LayersTab({
           <StatRow label={t("实例数")} value={formatInt(nuclei.instances.length)} />
           {t(nuclei.instances.length > MAX_NUCLEI ? (
             <p className="py-1 text-[11px] leading-relaxed text-coral-600">
-              {t("超过")}{t(MAX_NUCLEI)} {t("个，仅绘制前")}{t(MAX_NUCLEI)} {t("个。")}</p>
+              {t('完整实例已保存，每个视野最多绘制')}{MAX_NUCLEI}{t('个轮廓；放大后会显示该区域的其他实例。')}</p>
           ) : null)}
           <div className="mt-1 space-y-0.5">
             {t(nuclei.types.map((type) => (

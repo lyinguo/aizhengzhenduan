@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -76,6 +77,8 @@ class Settings(BaseSettings):
     fine_tissue_weights_path: str = ""
     fine_tissue_max_pixels: int = 16_000_000
     hovernext_base_url: str = ""
+    hovernext_max_pixels: int = 32_000_000
+    hovernext_profile: Literal["pannuke", "lizard-mitosis"] = "pannuke"
     translation_enabled: bool = False
     translation_models_path: str = ""
     translation_max_per_hour: int = 1000

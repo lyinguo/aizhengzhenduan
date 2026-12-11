@@ -750,5 +750,21 @@
   "导览已完成": "Guide completed",
   "导览未启动": "Guide not started",
   "导览播放中": "Guide playing",
-  "导览已暂停": "Guide paused"
+  "导览已暂停": "Guide paused",
+  "中性粒细胞": "Neutrophils",
+  "上皮细胞": "Epithelial cells",
+  "浆细胞": "Plasma cells",
+  "嗜酸性粒细胞": "Eosinophils",
+  "结缔组织细胞": "Connective tissue cells",
+  "有丝分裂": "Mitoses",
+  "七类细胞核分割与分型": "Seven-class nuclei segmentation and typing",
+  "当前视野细胞超过显示上限，按模型分数绘制前": "Visible nuclei exceed the display limit; showing the top-scoring ",
+  "个；缩放或平移会重新选择，统计包含全部实例。": " instances. Zooming or panning updates the selection; statistics include every instance.",
+  "完整实例已保存，每个视野最多绘制": "All instances are saved. Each view displays up to ",
+  "个轮廓；放大后会显示该区域的其他实例。": " contours. Zoom in to see other instances in that area.",
+  "细胞模型会校验原始区域和按像素尺度换算后的推理尺寸；范围过大时请缩小ROI。": "The cell model checks both the source region and the calibrated inference dimensions. Select a smaller ROI if either exceeds the model limit.",
+  "缺少校准值": "Calibration unavailable",
+  "真实细胞模型预测，准确率和跨设备泛化尚未验收，需人工复核。": "Real cell-model predictions. Accuracy and generalization across scanners have not been validated; manual review is required.",
+  "缺少输入像素尺度，使用原生像素推理；细胞大小和分类效果待验证，不输出物理密度。": "Pixel calibration is unavailable. Inference uses native pixels; cell size and classification performance are unverified. Physical density is not reported.",
+  "真实HoVer-NeXt Lizard-Mitosis分类头判断七类；结直肠训练域之外的效果未验收。分型准确率未验收。": "Seven types are predicted by the learned HoVer-NeXt Lizard-Mitosis class head. Typing accuracy and performance outside the colorectal training domain have not been validated."
 }

@@ -8,6 +8,7 @@ import {
   isNucleiVector,
   isSimilarVector,
   type NucleiVector,
+  type NucleusInstance,
   type SimilarMatch,
   type SimilarVector,
   type VectorPayload,
@@ -15,24 +16,19 @@ import {
 } from './types'
 // localized-interface-v1
 import { t, useI18n } from "../lib/i18n"
-import { selectVisibleNuclei } from './layerSelection'
-
-
-/** 细胞核实例绘制上限（与后端 MAX_INSTANCES 一致）。 */
-export const MAX_NUCLEI = 3000
 
 interface VectorLayerProps {
   svgRef: React.RefObject<SVGSVGElement>
   info: ViewportInfo | null
   vector: VectorPayload | null
   visible: boolean
-  visibleClasses: string[]
+  nucleiInstances: NucleusInstance[]
   /** 相似图块检索的查询 ROI（level 0 像素） */
   query?: { x: number; y: number; size: number } | null
   onSelectMatch?: (match: SimilarMatch) => void
 }
 
-const NucleiGeometry = memo(function NucleiGeometry({ vector, visibleClasses }: { vector: NucleiVector; visibleClasses: string[] }) {
+const NucleiGeometry = memo(function NucleiGeometry({ vector, instances }: { vector: NucleiVector; instances: NucleusInstance[] }) {
   useI18n()
   const colorByType = useMemo(() => {
     const map = new Map<string, string>()
@@ -42,13 +38,13 @@ const NucleiGeometry = memo(function NucleiGeometry({ vector, visibleClasses }: 
 
   const polygons = useMemo(
     () =>
-      selectVisibleNuclei(vector.instances, visibleClasses).slice(0, MAX_NUCLEI).map((instance, index) => ({
+      instances.map((instance, index) => ({
         key: index,
         type: instance.type,
         color: colorByType.get(instance.type) || '#9CCC65',
         points: instance.points.map((point) => `${point[0]},${point[1]}`).join(' '),
       })),
-    [vector.instances, colorByType, visibleClasses],
+    [instances, colorByType],
   )
 
   return (
@@ -152,7 +148,7 @@ export default function VectorLayer({
   info,
   vector,
   visible,
-  visibleClasses,
+  nucleiInstances,
   query,
   onSelectMatch,
 }: VectorLayerProps) {
@@ -173,7 +169,7 @@ export default function VectorLayer({
       preserveAspectRatio="none"
       aria-hidden="true"
     >
-      {t(nuclei ? <NucleiGeometry vector={nuclei} visibleClasses={visibleClasses} /> : null)}
+      {t(nuclei ? <NucleiGeometry vector={nuclei} instances={nucleiInstances} /> : null)}
       {t(similar ? (
         <SimilarGeometry vector={similar} scale={pxPerLevel0} query={query} onSelectMatch={onSelectMatch} />
       ) : null)}

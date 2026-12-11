@@ -27,6 +27,30 @@ equivalent to lymphocyte. PanNuke target scale is 0.25 µm/pixel. Known input
 calibration is resampled to that scale; uncalibrated images retain native pixels
 and explicitly report that scale and density cannot be validated.
 
+The additional `lizard-mitosis` profile loads the real official
+`lizard_convnextv2_tiny/train/best_model` (SHA256
+`606f3f99c29d247c3c23ede4ca6751d9d413bf790fbf61f7c92fb6ec8d56d9fa`).
+It has eight learned class channels including background, with seven foreground
+types in the exact author order: neutrophil, epithelial-cell, lymphocyte,
+plasma-cell, eosinophil, connective-tissue-cell and mitosis. See upstream
+`src/constants.py`; target scale is **0.5 µm/pixel**, not PanNuke's 0.25.
+Thresholds use the six `liz_test_param_dict.json` lizard-metric entries plus the
+mitosis entry from `mit_test_param_dict.json`, as in upstream
+`get_pp_params(..., mit_eval=True)`. The last foreground/seed values are 0.6/0.1.
+Class area thresholds are the published Lizard constants. CPU tiling still
+retains 224 of each 256 pixels without TTA or an ensemble; clinical accuracy
+and cross-organ generalization are not established by integration tests.
+
+Select `HOVERNEXT_PROFILE=lizard-mitosis` and point
+`HOVERNEXT_WEIGHTS_FILE` to that externally downloaded checkpoint before using
+`compose.cells.yml`. PanNuke remains the default standalone profile for backward
+compatibility; an unknown profile, wrong checkpoint hash or wrong head shape
+fails explicitly. Lizard admits at most 32 million input pixels and 8 million
+calibrated inference pixels; PanNuke retains its 4 million limit. Input images
+without calibration cannot bypass the inference pixel bound. Requests are
+serialized to bound CPU/RAM use. Historical five-type or SAM jobs retain their
+original identity; changing the service never relabels saved results.
+
 Build with `docker build -f research/hovernext/Dockerfile .`, mount the external
 checkpoint read-only at `/models/best_model.pth`, set `HOVERNEXT_WEIGHTS_PATH`, and
 connect only to the private Compose network. No public host port is required.

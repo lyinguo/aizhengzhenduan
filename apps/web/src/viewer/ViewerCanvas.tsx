@@ -4,7 +4,7 @@
  * 切换模型时先移除旧图层再添加新图层，并用代数标记处理异步回调竞态。
  */
 import OpenSeadragon from 'openseadragon'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { pushToast } from '../components/ui'
 import { downloadBlob } from '../lib/download'
 import AnnotationLayer from './AnnotationLayer'
@@ -12,7 +12,8 @@ import CompareDivider from './CompareView'
 import Minimap from './Minimap'
 import RoiLayer from './RoiLayer'
 import ScaleBar from './ScaleBar'
-import VectorLayer, { MAX_NUCLEI } from './VectorLayer'
+import VectorLayer from './VectorLayer'
+import { indexNuclei, selectNucleiInView, MAX_NUCLEI } from './nucleiSelection'
 import { createBaseTileSource, createOverlayTileSource } from './tileSources'
 import { isNucleiVector, isSimilarVector } from './types'
 import { viewportStore } from './viewportStore'
@@ -484,7 +485,9 @@ export default function ViewerCanvas({
 
   // ---------------------------------------------------------------- 渲染
   const query = (result?.summary?.query as { x: number; y: number; size: number } | undefined) ?? null
-  const nucleiTruncated = isNucleiVector(vector) && vector.instances.length > MAX_NUCLEI
+  const nucleiIndex = useMemo(() => indexNuclei(isNucleiVector(vector) ? vector.instances : []), [vector])
+  const displayedNuclei = useMemo(() => selectNucleiInView(nucleiIndex, visibleClasses, info?.bounds || null), [nucleiIndex, visibleClasses, info])
+  const nucleiTruncated = overlayVisible && displayedNuclei.truncated
   const showVector = overlayVisible && !!vector
   const stainBounds = overlayVisible ? partialStainBounds(result, slide) : null
   const roiClip = roi && info ? `inset(${Math.max(0, (roi.y - info.bounds.y) * info.pxPerLevel0)}px ${Math.max(0, info.width - (roi.x + roi.width - info.bounds.x) * info.pxPerLevel0)}px ${Math.max(0, info.height - (roi.y + roi.height - info.bounds.y) * info.pxPerLevel0)}px ${Math.max(0, (roi.x - info.bounds.x) * info.pxPerLevel0)}px)` : undefined
@@ -515,7 +518,7 @@ export default function ViewerCanvas({
           info={info}
           vector={vector}
           visible={showVector}
-          visibleClasses={visibleClasses}
+          nucleiInstances={displayedNuclei.instances}
           query={isSimilarVector(vector) ? query : null}
           onSelectMatch={handleSelectMatch}
         />
@@ -547,7 +550,7 @@ export default function ViewerCanvas({
 
       {t(nucleiTruncated ? (
         <div className="pointer-events-none absolute left-3 top-12 z-10 rounded-lg border border-amber-400/40 bg-canvas/85 px-2.5 py-1 text-[11px] text-amber-200">
-          {t("细胞核实例超过")}{t(MAX_NUCLEI)} {t("个，仅绘制置信度最高的")}{t(MAX_NUCLEI)} {t("个")}</div>
+          {t('当前视野细胞超过显示上限，按模型分数绘制前')}{MAX_NUCLEI}{t('个；缩放或平移会重新选择，统计包含全部实例。')}</div>
       ) : null)}
 
       <ScaleBar info={info} mpp={slide.mpp_x} />

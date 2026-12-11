@@ -5,6 +5,7 @@ import csv
 import hashlib
 import io
 import json
+import math
 import uuid
 import zipfile
 from pathlib import Path
@@ -33,7 +34,7 @@ from app.services.interpretation import generate, slide_context
 from app.services.jobview import job_brief, job_result, read_vector
 from app.services.slide_io import dzi_max_level
 from app.services.scoped_results import normalize_scope, scoped_summaries
-from app.services.analysis import virtual_stain, lung, shg, fine_tissue
+from app.services.analysis import virtual_stain, lung, shg, fine_tissue, hovernext
 
 settings = get_settings()
 router = APIRouter(prefix="/projects/{project_id}", tags=["jobs"])
@@ -215,7 +216,17 @@ def create_job(
 
     if payload.kind == "nuclei_segmentation":
         area = _roi_pixel_area(scope) or slide.width0 * slide.height0
-        if area > 4_000_000:
+        if settings.research_models_enabled and settings.hovernext_base_url:
+            if scope.get("roi_type") == "polygon":
+                raise AppError("INVALID_SCOPE", "细胞研究模型目前支持整图与矩形 ROI", 422)
+            geom = scope.get("geometry") or {}
+            width = math.ceil(geom["max_x"]) - math.floor(geom["min_x"]) if "min_x" in geom else slide.width0
+            height = math.ceil(geom["max_y"]) - math.floor(geom["min_y"]) if "min_y" in geom else slide.height0
+            try:
+                hovernext.validate_region(width, height, slide.mpp_x, slide.mpp_y, settings.hovernext_profile, settings.hovernext_max_pixels)
+            except ValueError as exc:
+                raise AppError("SCOPE_TOO_LARGE", str(exc), 422) from exc
+        elif area > 4_000_000:
             raise AppError("SCOPE_TOO_LARGE", "细胞核分割请选择不超过 400 万像素的区域", 422)
 
     if payload.kind == "tissue_mask":

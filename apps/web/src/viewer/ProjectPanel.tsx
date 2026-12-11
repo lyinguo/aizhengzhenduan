@@ -2,7 +2,6 @@
 import { useEffect, useState } from 'react'
 import { Play, Package } from 'lucide-react'
 import { Button, Field, Select, Spinner } from '../components/ui'
-import { formatInt } from './format'
 import type { JobBrief, JobCreate, JobKindItem, RoiRect, ViewerSlide } from './types'
 // localized-interface-v1
 import { t, useI18n } from "../lib/i18n"
@@ -53,9 +52,6 @@ export default function ProjectPanel({
 
   const current = kinds.find((item) => item.kind === kind)
   const supportsRoi = current ? current.supports_roi : true
-  const roiPixels = roi ? roi.width * roi.height : 0
-  const nucleiTooLarge = kind === 'nuclei_segmentation' && scope === 'rect' && roiPixels > 4_000_000
-  const nucleiWholeSlide = kind === 'nuclei_segmentation' && scope === 'whole_slide'
 
   const submit = () => {
     if (scope === 'rect' && roi) {
@@ -119,13 +115,9 @@ export default function ProjectPanel({
           </Select>
         </Field>
 
-        {t(nucleiWholeSlide ? (
+        {t(kind === 'nuclei_segmentation' ? (
           <p className="text-[11px] leading-relaxed text-coral-600">
-            {t("细胞核分割对区域大小敏感（上限 400 万像素），建议先框选 ROI 再发起。")}</p>
-        ) : null)}
-        {t(nucleiTooLarge ? (
-          <p className="text-[11px] leading-relaxed text-coral-600">
-            {t("当前 ROI 约")}{t(formatInt(roiPixels))} {t("像素，超过细胞核分割上限 4,000,000 像素。")}</p>
+            {t('细胞模型会校验原始区域和按像素尺度换算后的推理尺寸；范围过大时请缩小ROI。')}</p>
         ) : null)}
         {t(current?.needs_classifier ? (
           <p className="text-[11px] leading-relaxed text-ink-400">{t("该类型需要已部署的分类模型。")}</p>
@@ -137,7 +129,7 @@ export default function ProjectPanel({
           className="w-full"
           onClick={submit}
           loading={creating}
-          disabled={!kinds.length || (scope === 'rect' && !roi) || nucleiTooLarge}
+          disabled={!kinds.length || (scope === 'rect' && !roi)}
           icon={<Play className="h-3.5 w-3.5" />}
           aria-label={t("发起分析")}
         >

@@ -3,12 +3,14 @@ services:
   api:
     environment:
       HOVERNEXT_BASE_URL: http://hovernext:8000
+      HOVERNEXT_PROFILE: ${HOVERNEXT_PROFILE:-pannuke}
     depends_on:
       hovernext:
         condition: service_healthy
   worker:
     environment:
       HOVERNEXT_BASE_URL: http://hovernext:8000
+      HOVERNEXT_PROFILE: ${HOVERNEXT_PROFILE:-pannuke}
     depends_on:
       hovernext:
         condition: service_healthy
@@ -21,9 +23,10 @@ services:
     restart: unless-stopped
     environment:
       HOVERNEXT_WEIGHTS_PATH: /models/best_model.pth
+      HOVERNEXT_PROFILE: ${HOVERNEXT_PROFILE:-pannuke}
       TORCH_NUM_THREADS: 4
     volumes:
-      - ${RESEARCH_MODELS_DIR:-./runtime/research}/hovernext/best_model.pth:/models/best_model.pth:ro
+      - ${HOVERNEXT_WEIGHTS_FILE:-${RESEARCH_MODELS_DIR:-./runtime/research}/hovernext/best_model.pth}:/models/best_model.pth:ro
     networks: [internal]
     mem_limit: 6g
     cpus: 4
