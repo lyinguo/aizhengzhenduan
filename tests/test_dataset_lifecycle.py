@@ -104,6 +104,23 @@ def test_category_contract_masks_pairs_and_group_split(lifecycle_app,tmp_path):
     assert any(x['code']=='INVALID_SAMPLE' for x in validate_items(items,profile)['errors'])
     profile.kind='virtual_her2'
     assert any(x['code']=='INVALID_SAMPLE' for x in validate_items(items,profile)['errors'])
+
+def test_recoverable_trash_metadata_and_real_slide_patch_extraction(lifecycle_app,tmp_path):
+    from app.models.entities import Slide
+    client,db,_=lifecycle_app;id=create(client)
+    image=tmp_path/'slide.tiff';Image.fromarray(np.random.default_rng(7).integers(0,255,(96,96,3),dtype=np.uint8)).save(image)
+    slide=Slide(project_id='test-project',name='synthetic engineering slide',state='ready',width0=96,height0=96,source_path=str(image),format='tiff')
+    db.add(slide);db.commit()
+    assert client.get('/api/v1/lifecycle/source-slides').json()['items'][0]['id']==slide.id
+    response=client.post(f'/api/v1/lifecycle/datasets/{id}/import-slide',json={'slide_id':slide.id,'label':'a','group_id':'source-slide-1','width':64,'height':64,'x':0,'y':0,'patch_size':32})
+    assert response.status_code==201 and response.json()['created']==4
+    rows=list(db.scalars(select(DatasetItem).where(DatasetItem.dataset_id==id)))
+    assert all(Image.open(r.image_path).size==(32,32) for r in rows)
+    assert all(r.meta_json['label_source'].startswith('administrator') for r in rows)
+    assert client.post(f'/api/v1/lifecycle/datasets/{id}/trash',json={'archived':True}).json()['state']=='deleted'
+    assert client.post(f'/api/v1/lifecycle/datasets/{id}/validate').status_code==409
+    assert all(Path(r.image_path).is_file() for r in rows)
+    assert client.post(f'/api/v1/lifecycle/datasets/{id}/trash',json={'archived':False}).json()['state']=='pending'
 @pytest.mark.parametrize('kind,asset',[('lung_segmentation','mask_path'),('virtual_her2','paired_path'),('nuclei_segmentation','annotation_path')])
 def test_real_task_specific_annotation_validation(tmp_path,kind,asset):
     rows=[]

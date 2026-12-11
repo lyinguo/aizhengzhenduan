@@ -25,7 +25,7 @@ def get_dataset(db,id):
     return row
 def editable(db,id):
     row=get_dataset(db,id)
-    if row.state=='archived':raise AppError('DATASET_ARCHIVED','请先恢复归档数据集',409)
+    if row.state in {'archived','deleted'}:raise AppError('DATASET_ARCHIVED','请先恢复归档或回收站数据集',409)
     return row
 def audit(db,user,action,id,detail=None):record_audit(db,actor_id=user.id,action=action,resource_type='dataset',resource_id=id,detail=detail or {})
 def payload(db,row):
@@ -78,7 +78,7 @@ def detail(id:str,db:DB,user:Admin):return payload(db,get_dataset(db,id))
 def update(id:str,body:Create,db:DB,user:Admin):
     row=editable(db,id);p=profile_for(db,row)
     if body.kind!=p.kind:raise AppError('CATEGORY_IMMUTABLE','数据集类别不能变更，请创建新的数据集',422)
-    row.name=body.name;row.description=body.description;p.source_info=body.source_info;p.label_schema=body.label_schema;p.validation={};row.state='pending'
+    row.name=body.name;row.description=body.description;p.source_info=body.source_info;p.label_schema=body.label_schema;p.data_type=body.data_type;p.validation={};row.state='pending'
     audit(db,user,'dataset.lifecycle.update',id);db.commit();return payload(db,row)
 @router.post('/datasets/{id}/import',status_code=201)
 def upload(id:str,db:DB,user:Admin,file:Annotated[UploadFile,File()]):
@@ -91,6 +91,9 @@ def import_slide(id:str,body:SlideImport,db:DB,user:Admin):
     from PIL import Image
     import uuid
     row=editable(db,id);slide=db.get(Slide,body.slide_id)
+    if KINDS[profile_for(db,row).kind]!='classification':raise AppError('ANNOTATIONS_REQUIRED','该提取入口只接受已人工标注的分类区域；分割和配对任务须导入对应标注文件',422)
+    import math
+    if math.ceil(body.width/body.patch_size)*math.ceil(body.height/body.patch_size)>1024:raise AppError('PATCH_LIMIT','单次提取最多1024图块',422)
     if not slide or slide.state!='ready':raise AppError('SLIDE_NOT_READY','切片不存在或不可读',422)
     if body.x+body.width>slide.width0 or body.y+body.height>slide.height0:raise AppError('INVALID_ROI','提取范围超出切片',422)
     reader=get_reader(slide.source_path);root=root_for(id)/'patches'/uuid.uuid4().hex;root.mkdir(parents=True)
@@ -126,6 +129,13 @@ def freeze(id:str,body:RevCreate,db:DB,user:Admin):
 @router.post('/datasets/{id}/archive')
 def archive(id:str,body:State,db:DB,user:Admin):
     row=get_dataset(db,id);row.state='archived' if body.archived else 'pending';audit(db,user,'dataset.archive',id,{'archived':body.archived});db.commit();return payload(db,row)
+@router.post('/datasets/{id}/trash')
+def trash(id:str,body:State,db:DB,user:Admin):
+    row=get_dataset(db,id);row.state='deleted' if body.archived else 'pending'
+    audit(db,user,'dataset.trash',id,{'deleted':body.archived});db.commit();return payload(db,row)
+@router.get('/source-slides')
+def source_slides(db:DB,user:Admin):
+    return {'items':[{'id':s.id,'name':s.name,'width':s.width0,'height':s.height0,'project_id':s.project_id} for s in db.scalars(select(Slide).where(Slide.state=='ready'))]}
 @router.get('/datasets/{id}/usage')
 def usage(id:str,db:DB,user:Admin):
     get_dataset(db,id)
