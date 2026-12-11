@@ -55,6 +55,7 @@ export function AnnotationDistribution({
   }, [organs, totalInstances])
 
   const maxCategory = categories.reduce((acc, item) => Math.max(acc, item.instances || 0), 0)
+  const title = !section?.title || section.title === '有效标注实例' ? '标注实例分布（配置统计）' : section.title
 
   return (
     <section id="annotations" className="scroll-mt-16 border-b border-sand-300/70">
@@ -63,19 +64,20 @@ export function AnnotationDistribution({
           <div className="max-w-2xl">
             <p className="font-mono text-xs tracking-[0.2em] text-ink-300">{t(index)}</p>
             <h2 className="mt-3 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-              {t(section?.title || '有效标注实例')}
+              {t(title)}
             </h2>
             {t(section?.subtitle ? (
               <p className="mt-3 text-sm leading-relaxed text-ink-500 sm:text-base">
                 {t(section.subtitle)}
               </p>
             ) : null)}
+            <p className="mt-3 rounded-lg border border-sand-300 bg-sand-50 p-3 text-xs leading-relaxed text-ink-500">{t('数据来源：后台维护的标注统计与类别配置，包含平台样例；不是本机AI自动检出数，也不等于当前可浏览切片数量。')}</p>
           </div>
           <div className="text-left">
             <p className="text-4xl font-semibold tabular-nums text-ink sm:text-5xl">
               {t(formatCount(total))}
             </p>
-            <p className="mt-1 text-xs text-ink-400">{t(section?.title || '')}</p>
+            <p className="mt-1 text-xs text-ink-400">{t('配置统计实例合计')}</p>
           </div>
         </div>
 
@@ -104,7 +106,7 @@ export function AnnotationDistribution({
                   onSelect={setSelected}
                   onHover={setHovered}
                   ariaLabel="各器官有效标注实例占比环形图"
-                  centerLabel={section?.title || ''}
+                  centerLabel={title}
                   centerValue={formatCount(total)}
                 />
               </div>

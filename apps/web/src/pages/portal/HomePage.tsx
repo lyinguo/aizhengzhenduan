@@ -8,7 +8,7 @@ import { ErrorNotice, Spinner } from '../../components/ui'
 import { AnnotationDistribution } from '../../components/portal/AnnotationDistribution'
 import { HeroSection } from '../../components/portal/HeroSection'
 import { ModelShowcase } from '../../components/portal/ModelShowcase'
-import { OrganCoverage } from '../../components/portal/OrganCoverage'
+import { CoverageCatalog } from '../../components/portal/CoverageCatalog'
 import { PortalLink } from '../../components/portal/PortalLink'
 import { WorkflowSteps } from '../../components/portal/WorkflowSteps'
 import {
@@ -160,10 +160,10 @@ export default function HomePage() {
       ) : (
         <>
           <StatsBand section={findSection(data, 'stats')} stats={(data?.stats || []).filter((stat) => stat.label !== '可体验模型')} />
-          <OrganCoverage
+          <CoverageCatalog
             section={findSection(data, 'coverage')}
             organs={organs}
-            instancesLabel={annotationsSection?.title ?? undefined}
+            slides={slides}
           />
           <AnnotationDistribution
             section={annotationsSection}
