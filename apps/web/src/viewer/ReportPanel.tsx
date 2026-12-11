@@ -3,6 +3,8 @@ import { api, apiFetch, apiUrl, withToken } from '../lib/api'
 import { downloadBlob } from '../lib/download'
 import { Button, ErrorNotice } from '../components/ui'
 import { scopeForRoi } from './useScopedStatistics'
+import { reportPrintUrl } from './reportPrint'
+import { loadReportLanguage } from './reportLoading'
 import type { JobResult, RoiRect, ViewerSource } from './types'
 // localized-interface-v1
 import { t, useI18n } from "../lib/i18n"
@@ -38,6 +40,7 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence }: 
   onLocateEvidence?: (geometry: Record<string, number>, kind: string) => void }) {
   const { locale } = useI18n()
   const [showOriginal, setShowOriginal] = useState(false)
+  const [translationFallback, setTranslationFallback] = useState(false)
   const [loadingReport, setLoadingReport] = useState(false)
   const reportText = <T,>(value: T): T => showOriginal ? value : t(value)
   const [items, setItems] = useState<ReportItem[]>([])
@@ -57,7 +60,7 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence }: 
     setRetention(data.retention_hours)
   }, [source.slideId])
   useEffect(() => {
-    setSelected(''); setDetail(null); setItems([]); setContext(''); setError(null)
+    setSelected(''); setDetail(null); setItems([]); setContext(''); setError(null); setTranslationFallback(false)
     void refresh().catch(setError)
     api.get<{ report_service?: { engine: string; configured: boolean; external_transmission: boolean } }>('/capabilities')
       .then((data) => { setEngine(data.report_service?.engine || 'rule-based-v1'); setExternal(!!data.report_service?.external_transmission); setConfigured(!!data.report_service?.configured) })
@@ -69,8 +72,10 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence }: 
     let timer = 0
     const poll = async () => {
       try {
-        const data = await api.get<ReportDetail>(`/reports/${selected}`, { language: showOriginal ? undefined : locale })
+        const loaded = await loadReportLanguage(language => api.get<ReportDetail>(`/reports/${selected}`, { language }), showOriginal ? undefined : locale)
         if (stopped) return
+        const data = loaded.data
+        if (loaded.originalFallback) { setTranslationFallback(true); setShowOriginal(true) }
         setDetail(data)
         await refresh()
         if (!stopped && (data.state === 'queued' || data.state === 'running')) timer = window.setTimeout(poll, 2000)
@@ -88,6 +93,7 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence }: 
         scope: scopeForRoi(roi), clinical_context: context })
       setSelected(data.id)
       setShowOriginal(false)
+      setTranslationFallback(false)
       await refresh()
     } catch (err) { setError(err) } finally { setBusy(false) }
   }
@@ -113,19 +119,21 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence }: 
       <div className="max-h-44 space-y-1 overflow-auto">
         {t(!items.length ? <p className="text-xs text-ink-400">{t("暂无历史报告")}</p> : null)}
         {t(items.map((item) => <button type="button" key={item.id} onClick={() => {
-          setError(null); setSelected(item.id); setLoadAttempt((attempt) => attempt + 1)
+          setError(null); setSelected(item.id); setTranslationFallback(false); setLoadAttempt((attempt) => attempt + 1)
         }}
           className={`w-full rounded-lg border p-2 text-left text-xs ${selected === item.id ? 'border-pine-600' : 'border-sand-300'}`}>
           {t(STATES[item.state])} · {t(item.scope.type === 'roi' ? '当前 ROI' : '整张切片')}<br />{t(new Date(item.created_at).toLocaleString())}
         </button>))}
       </div>
-      {selected ? <Button size="sm" variant="ghost" onClick={() => setShowOriginal((value) => !value)}>{t(showOriginal ? '返回当前语言' : '查看原文')}</Button> : null}
+      {selected ? <Button size="sm" variant="ghost" onClick={() => { setTranslationFallback(false); setShowOriginal((value) => !value) }}>{t(showOriginal ? '返回当前语言' : '查看原文')}</Button> : null}
+      {translationFallback ? <p role="status" className="text-xs text-coral-600">{t('语言版本暂不可用，已显示已保存原文；可重试当前语言。')}</p> : null}
       {loadingReport ? <p role="status" className="text-xs text-ink-400">{t('正在加载报告及语言版本…')}</p> : null}
       {t(detail?.error_message ? <p role="alert" className="text-xs text-coral-600">{t(detail.error_message)}</p> : null)}
       {t(detail?.result ? <article className="space-y-3" aria-label={t("完整报告预览")}>
         <p className="text-xs">{t(detail.result.engine)}</p>
         <div className="flex flex-wrap gap-2">{t((['pdf', 'md', 'html'] as const).map((format) =>
-          <Button key={format} size="sm" disabled={busy} onClick={() => void exportFile(format)}>{t(`导出 ${format.toUpperCase()}`)}</Button>))}</div>
+          <Button key={format} size="sm" disabled={busy} onClick={() => void exportFile(format)}>{t(`导出 ${format.toUpperCase()}`)}</Button>))}
+          <a className="rounded-lg border border-pine-600 px-3 py-1 text-xs text-pine-700" href={reportPrintUrl(selected, showOriginal ? undefined : locale)} target="_blank" rel="noopener noreferrer">{t('打印报告')}</a></div>
         {detail.result.translation?.machine_translation ? <p className="text-xs text-ink-500">{t('机器翻译须人工复核，原始报告已保留。')}</p> : null}
         <p className="whitespace-pre-wrap text-xs leading-relaxed">{reportText(detail.result.narrative)}</p>
         {detail.result.measurements?.length ? <div className="overflow-auto">

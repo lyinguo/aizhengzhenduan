@@ -4,6 +4,7 @@ import PortalLayout from './layouts/PortalLayout'
 import ConsoleLayout from './layouts/ConsoleLayout'
 import HomePage from './pages/portal/HomePage'
 import ViewerPage from './pages/portal/ViewerPage'
+import ReportPrintPage from './pages/portal/ReportPrintPage'
 import LoginPage from './pages/console/LoginPage'
 import DashboardPage from './pages/console/DashboardPage'
 import CmsPage from './pages/console/CmsPage'
@@ -22,6 +23,7 @@ export default function App() {
   return (
     <I18nProvider>
       <Routes>
+        <Route path="/report-print/:reportId" element={<ReportPrintPage />} />
         <Route element={<PortalLayout />}>
           <Route path="/" element={<HomePage />} />
           <Route path="/viewer" element={<ViewerPage />} />

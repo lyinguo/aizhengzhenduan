@@ -888,5 +888,14 @@
   "按质心选择实例并累计完整掩码面积；占比以有效实例总面积为分母，不是细胞数量或ROI组织面积。": "Select instances by centroid and sum their complete saved mask areas. Percentages use total valid instance area, not cell counts or ROI tissue area.",
   "细胞核总面积": "Total nuclear area",
   "该结果缺少有效实例面积，无法计算面积占比。": "This result has no valid instance areas; area composition is unavailable.",
-  "缺少面积的实例未计入面积统计：": "Instances without valid areas excluded:"
+  "缺少面积的实例未计入面积统计：": "Instances without valid areas excluded:",
+  "正在准备打印报告…": "Preparing report for printing…",
+  "打印 / 保存为PDF": "Print / Save as PDF",
+  "打印报告": "Print report",
+  "浏览器阻止了打印窗口，请允许本站弹出窗口后重试。": "Your browser blocked the print window. Allow pop-ups for this site and try again.",
+  "打印窗口已关闭，请重新打印。": "The print window was closed. Please try again.",
+  "报告打印内容为空或不完整": "The printable report is empty or incomplete",
+  "语言版本暂不可用，已显示已保存原文；可重试当前语言。": "The translated version is unavailable. Showing the saved original; you can retry the current language.",
+  "报告打印内容": "Printable report content",
+  "报告打印内容尚未加载完成": "The printable report has not finished loading"
 }
