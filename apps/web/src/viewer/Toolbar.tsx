@@ -6,6 +6,7 @@ import {
   Layers,
   Maximize2,
   Minimize2,
+  CircleHelp,
   Scan,
   ScanEye,
   ZoomIn,
@@ -30,6 +31,7 @@ interface ToolbarProps {
   onGoHome: () => void
   fullscreen: boolean
   onFullscreenToggle: () => void
+  onHelp: () => void
   disabled?: boolean
 }
 
@@ -75,6 +77,7 @@ export default function Toolbar({
   onGoHome,
   fullscreen,
   onFullscreenToggle,
+  onHelp,
   disabled,
 }: ToolbarProps) {
   useI18n()
@@ -169,6 +172,7 @@ export default function Toolbar({
         disabled={disabled}
         onClick={onFullscreenToggle}
       />
+      <ToolButton label={t('使用指南')} icon={<CircleHelp className="h-4 w-4" />} onClick={onHelp} />
       <div
         className="ml-auto flex shrink-0 items-center gap-2 rounded-lg bg-pine-50 px-3 py-2 text-xs text-ink-400"
         aria-label={t("当前倍率")}

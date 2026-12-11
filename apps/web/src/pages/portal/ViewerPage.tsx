@@ -22,6 +22,8 @@ import { useVectorData, useViewerData } from '../../viewer/useSlideData'
 import { scopeForRoi, useScopedStatistics } from '../../viewer/useScopedStatistics'
 import { TOUR_PHASES, useViewerTour } from '../../viewer/useViewerTour'
 import { useViewerFullscreen } from '../../viewer/useViewerFullscreen'
+import ViewerHelp from '../../viewer/ViewerHelp'
+import { viewerShortcut } from '../../viewer/shortcuts'
 import SlidePicker from '../../viewer/SlidePicker'
 import type {
   Interpretation,
@@ -128,6 +130,7 @@ export default function ViewerPage() {
   const [panelTab, setPanelTab] = useState<PanelTab>('layers')
   const [panelOpen, setPanelOpen] = useState(true)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
 
   const apiRef = useRef<ViewerApi | null>(null)
   const fullscreen = useViewerFullscreen()
@@ -361,25 +364,35 @@ export default function ViewerPage() {
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
-      const tag = target?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-      if (event.key === 'Escape') {
+      const action = viewerShortcut(event, {
+        editing: Boolean(target?.closest('input,textarea,select,[contenteditable="true"]') || target?.isContentEditable),
+        interactive: Boolean(target?.closest('button,a,[role="button"],[role="tab"],[role="checkbox"],[role="slider"]')),
+        dialog: Boolean(document.querySelector('[role="dialog"][aria-modal="true"]')),
+      })
+      if (!action) return
+      if (action === 'escape') {
         tour.stop()
         setRoiTool(false)
+        setHelpOpen(false)
+        setDrawerOpen(false)
         return
       }
+      if (action === 'play') { tour.toggle(); event.preventDefault(); return }
       const viewer = apiRef.current
       if (!viewer) return
-      if (event.key === '+' || event.key === '=') {
+      if (action === 'roi') {
+        tour.stop()
+        setRoiTool(current => !current)
+        event.preventDefault()
+      } else if (action === 'in') {
         tour.stop()
         viewer.zoomIn()
         event.preventDefault()
-      } else if (event.key === '-' || event.key === '_') {
+      } else if (action === 'out') {
         tour.stop()
         viewer.zoomOut()
         event.preventDefault()
-      } else if (event.key === '0') {
+      } else if (action === 'home') {
         tour.stop()
         viewer.goHome()
         event.preventDefault()
@@ -387,7 +400,7 @@ export default function ViewerPage() {
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [])
+  }, [tour.toggle, tour.stop])
 
   const handleSlideChange = useCallback(
     (nextSlideId: string) => {
@@ -579,6 +592,7 @@ export default function ViewerPage() {
           onGoHome={() => { tour.stop(); apiRef.current?.goHome() }}
           fullscreen={fullscreen.active}
           onFullscreenToggle={() => { tour.stop(); void fullscreen.toggle() }}
+          onHelp={() => { tour.stop(); setHelpOpen(true) }}
           disabled={!slide}
         />
 
@@ -612,6 +626,7 @@ export default function ViewerPage() {
         <div className="grid gap-3 sm:grid-cols-4">{TOUR_PHASES.map((phase, index) => <button key={phase} type="button" disabled={!slide || loading} onClick={() => handleGuideStep(index)} className="rounded-xl border border-sand-300 bg-white p-4 text-left hover:border-pine-600 disabled:opacity-40"><span className="text-xs text-ink-400">0{index + 1}</span><span className="mt-1 block text-sm font-semibold text-pine-700">{t(phase)}</span></button>)}</div>
       </section>
 
+      <ViewerHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
       {t(drawerOpen && slide ? (
         <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true" aria-label={t("结果面板")}>
           <div className="fixed inset-0 bg-ink/50" onClick={() => setDrawerOpen(false)} />
