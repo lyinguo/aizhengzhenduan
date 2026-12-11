@@ -579,6 +579,10 @@ export default function ViewerPage() {
         onTogglePanel={() => setDrawerOpen(true)}
       />
 
+      {slide?.levels.source?.provider === 'NCI-GDC' ? <div role="status" aria-label={t('公开原片来源')} className="border-b border-sand-300 bg-pine-50 px-3 py-2 text-xs leading-relaxed text-pine-700">
+        <strong>{t('GDC公开真实切片')}</strong> · {t('按需读取官方原片瓦片，加载速度取决于网络；未运行模型时不显示分析结果。')}{' '}
+        <a href={slide.levels.source.source_url} target="_blank" rel="noreferrer" className="underline">{t('查看GDC原始资料')}</a>
+      </div> : null}
       <ModelTabs
         models={models}
         activeKey={activeModel?.key || ''}

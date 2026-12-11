@@ -58,6 +58,20 @@ def test_read_region_alignment(tmp_path: Path):
     reader.close()
 
 
+def test_native_transparent_border_is_white_and_opaque_pixels_unchanged():
+    import threading
+    from types import SimpleNamespace
+    from PIL import Image
+    rgba = Image.new('RGBA', (5, 5), (0, 0, 0, 0))
+    rgba.putpixel((2, 2), (10, 20, 30, 255))
+    reader = SlideReader.__new__(SlideReader)
+    reader._lock = threading.Lock()
+    reader._osr = SimpleNamespace(level_dimensions=[(5, 5)], read_region=lambda *args: rgba.copy())
+    pixels = reader.read_region(-1, -1, 5, 5)
+    assert pixels[0, 0].tolist() == [255, 255, 255]
+    assert pixels[2, 2].tolist() == [10, 20, 30]
+
+
 def test_overlay_pyramid(tmp_path: Path):
     top = np.zeros((300, 400), dtype=np.uint8)
     top[100:200, 50:150] = 1

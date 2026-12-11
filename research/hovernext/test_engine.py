@@ -60,6 +60,26 @@ def test_wrong_probability_head_and_unknown_profile_are_rejected():
         get_profile("unverified")
 
 
+def test_calibrated_border_contours_stay_inside_source_roi():
+    from profiles import LIZARD
+    values = np.zeros((10, 40, 50), np.float32)
+    values[0] = 1
+    # Four independent learned epithelial instances touch each image edge.
+    for ys, xs in [(slice(0, 10), slice(0, 10)), (slice(0, 10), slice(40, 50)),
+                   (slice(30, 40), slice(0, 10)), (slice(30, 40), slice(40, 50))]:
+        values[0, ys, xs] = .01
+        values[1, ys, xs] = .99
+        values[4, ys, xs] = .99
+    sx, sy = 50/107, 40/89
+    rows = instances_from_probabilities(values, sx, sy, True, LIZARD)
+    assert len(rows) == 4
+    for row in rows:
+        assert row['type'] == 'epithelial-cell'
+        assert row['area_px'] == round(100/(sx*sy), 3)
+        assert all(0 <= x <= 107 and 0 <= y <= 89 for x, y in row['points'])
+    assert any(x == 0 and y == 0 for row in rows for x, y in row['points'])
+
+
 def test_wrong_checkpoint_is_rejected_before_inference(tmp_path):
     import pytest
     from engine import load_model

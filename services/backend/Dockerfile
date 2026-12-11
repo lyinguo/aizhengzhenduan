@@ -8,10 +8,10 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# OpenSlide 为可选依赖：用于读取 Aperio SVS 等厂商格式；安装失败时回退到 tifffile
+# OpenSlide Python及官方二进制由requirements安装；这里仅补基础数学运行库。
 RUN (apt-get update && apt-get install -y --no-install-recommends \
-        libopenslide0 libgomp1 && rm -rf /var/lib/apt/lists/*) || \
-    echo "跳过 OpenSlide 安装，将使用 tifffile 读取通用金字塔 TIFF"
+        libgomp1 && rm -rf /var/lib/apt/lists/*) || \
+    echo "基础运行库安装不可用，使用Python发行包自带运行库"
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu

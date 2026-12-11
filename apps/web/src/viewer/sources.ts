@@ -51,6 +51,7 @@ function normalizeLevels(raw: unknown, width: number, height: number): SlideLeve
     overlap: num(source.overlap) ?? 1,
     levels: Array.isArray(source.levels) ? source.levels : undefined,
     backend: typeof source.backend === 'string' ? source.backend : undefined,
+    source: source.source?.provider === 'NCI-GDC' ? source.source : undefined,
   }
 }
 

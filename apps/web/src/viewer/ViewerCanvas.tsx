@@ -17,6 +17,7 @@ import { indexNuclei, selectNucleiInView, MAX_NUCLEI } from './nucleiSelection'
 import { createBaseTileSource, createOverlayTileSource } from './tileSources'
 import { isNucleiVector, isSimilarVector } from './types'
 import { viewportStore } from './viewportStore'
+import { formatMagnification } from './format'
 import { isRasterOverlay, partialStainBounds } from './overlayGeometry'
 import type {
   AnnotationItem,
@@ -539,7 +540,7 @@ export default function ViewerCanvas({
 
       {t(info ? (
         <div className="pointer-events-none absolute bottom-14 left-3 z-10 rounded-lg bg-canvas/85 px-2.5 py-1 font-mono text-[11px] text-sand-100">
-          <span className="tabular-nums">{t(info.pxPerLevel0.toFixed(info.pxPerLevel0 < 1 ? 2 : 1))}×</span>
+          <span className="tabular-nums">{formatMagnification(info.pxPerLevel0)}×</span>
           {t(slide.mpp_x ? (
             <span className="ml-2 text-sand-300">
               {t((slide.mpp_x / info.pxPerLevel0).toFixed(3))} µm/px

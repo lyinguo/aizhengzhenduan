@@ -9,6 +9,8 @@ python-multipart>=0.0.12
 pyjwt>=2.9
 bcrypt>=4.2
 pillow>=10.4
+openslide-python==1.4.7
+openslide-bin==4.0.1.2
 numpy>=1.26
 tifffile>=2024.8
 zarr>=2.18

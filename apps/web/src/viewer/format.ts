@@ -5,6 +5,12 @@ export function formatInt(value: number | null | undefined): string {
   return Math.round(value).toLocaleString('zh-CN')
 }
 
+/** Real large WSI overview scales must not round down to a misleading 0.00×. */
+export function formatMagnification(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '—'
+  return value < .1 ? value.toPrecision(2) : value.toFixed(value < 1 ? 2 : 1)
+}
+
 export function formatPercent(value: number | null | undefined, digits = 1): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
   return `${(value * 100).toFixed(digits)}%`

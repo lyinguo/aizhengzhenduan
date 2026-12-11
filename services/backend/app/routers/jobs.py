@@ -33,6 +33,7 @@ from app.services import tiles
 from app.services.interpretation import generate, slide_context
 from app.services.jobview import job_brief, job_result, read_vector
 from app.services.slide_io import dzi_max_level
+from app.services.slide_io import get_reader
 from app.services.scoped_results import normalize_scope, scoped_summaries
 from app.services.analysis import virtual_stain, lung, shg, fine_tissue, hovernext
 
@@ -207,6 +208,8 @@ def create_job(
         },
         "app_version": settings.app_version,
     }
+    if (slide.source_path or "").endswith(".gdc.json"):
+        input_json["slide"]["provenance"] = get_reader(slide.source_path).metadata().extra
 
     if payload.kind in NEEDS_CLASSIFIER and not payload.model_version_id:
         from app.services.inference import active_deployment

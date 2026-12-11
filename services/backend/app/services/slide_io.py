@@ -85,8 +85,14 @@ class SlideReader:
         if HAS_OPENSLIDE and suffix in {".svs", ".ndpi", ".mrxs", ".scn", ".vms", ".tif", ".tiff"}:
             try:
                 self._osr = openslide.OpenSlide(str(self.path))
-                self.backend = "openslide"
-                return
+                # OpenSlide exposes only the base IFD of our generic SubIFD TIFFs.
+                # Preserve the existing tifffile pyramid reader for that format.
+                if HAS_TIFFFILE and self._osr.properties.get("openslide.vendor") == "generic-tiff":
+                    self._osr.close()
+                    self._osr = None
+                else:
+                    self.backend = "openslide"
+                    return
             except Exception:
                 self._osr = None
         if not HAS_TIFFFILE:
@@ -178,7 +184,10 @@ class SlideReader:
         if self._osr is not None:
             with self._lock:
                 region = self._osr.read_region((int(x), int(y)), level, (out_w, out_h))
-            return np.asarray(region.convert("RGB"))
+            # OpenSlide returns transparent pixels outside the source, while
+            # this reader's contract and the tifffile backend pad with white.
+            background = Image.new("RGBA", region.size, "white")
+            return np.asarray(Image.alpha_composite(background, region).convert("RGB"))
 
         arr = self._zarr_levels[level]
         h, w = arr.shape[:2]
@@ -212,6 +221,9 @@ class SlideReader:
 
 @lru_cache(maxsize=24)
 def get_reader(path: str) -> SlideReader:
+    if path.endswith(".gdc.json"):
+        from app.services.gdc_slide_io import GdcSlideReader
+        return GdcSlideReader(path)
     return SlideReader(path)
 
 

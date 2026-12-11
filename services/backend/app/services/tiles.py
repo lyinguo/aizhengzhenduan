@@ -75,7 +75,7 @@ def slide_thumbnail(slide_id: str, source_path: str, max_size: int = 512) -> byt
 def slide_levels(source_path: str) -> dict:
     reader = get_reader(source_path)
     meta = reader.metadata()
-    return {
+    payload = {
         "width": meta.width0,
         "height": meta.height0,
         "zmax": dzi_max_level(meta.width0, meta.height0),
@@ -86,6 +86,9 @@ def slide_levels(source_path: str) -> dict:
         "mpp_y": meta.mpp_y,
         "backend": meta.backend,
     }
+    if meta.extra:
+        payload["source"] = meta.extra
+    return payload
 
 
 # ------------------------------------------------------------------ 叠加层

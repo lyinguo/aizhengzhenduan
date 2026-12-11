@@ -95,7 +95,13 @@ def instances_from_probabilities(values, sx=1., sy=1., calibrated=False, profile
         if len(contour) < 4:
             continue
         yy, xx = np.nonzero(mask)
-        points = [[round((x0 + p[1] - 1) / sx, 3), round((y0 + p[0] - 1) / sy, 3)] for p in contour]
+        # Marching squares closes a border cell half a working pixel outside
+        # the image. At sub-native scales that can exceed one source pixel.
+        # Clip only the drawn contour to the actual source footprint; keep
+        # learned types, masks, centroids and area measurements unchanged.
+        source_w, source_h = values.shape[2] / sx, values.shape[1] / sy
+        points = [[round(float(np.clip((x0 + p[1] - 1) / sx, 0, source_w)), 3),
+                   round(float(np.clip((y0 + p[0] - 1) / sy, 0, source_h)), 3)] for p in contour]
         area = float(mask.sum())
         probability = float(classes[predicted_class, y0:y1, x0:x1][mask].mean())
         instances.append({"id": len(instances) + 1, "type": profile["types"][predicted_class]["key"], "points": points,

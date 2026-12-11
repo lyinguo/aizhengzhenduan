@@ -1,0 +1,8 @@
+[
+  {"file_id":"d46167af-6c29-49c7-95cf-3a801181aca4","file_name":"TCGA-3C-AALI-01Z-00-DX1.F6E9A5DF-D8FB-45CF-B4BD-C6B76294C291.svs","cohort":"BRCA","title":"乳腺 · TCGA-3C-AALI","width":101184,"height":74432,"file_size":1706305510,"md5":"e2ae6d543180fb8004c30a8f13fde42d"},
+  {"file_id":"87f0ecc4-584b-42b0-b4d4-7f5a4bf98f5b","file_name":"TCGA-C4-A0F0-01Z-00-DX1.8EBBC2EF-DA6F-4901-838D-C1AC80E83E92.svs","cohort":"BLCA","title":"膀胱 · TCGA-C4-A0F0","width":49408,"height":63744,"file_size":869014620,"md5":"f6aa33b26ff4e6e637741b02c61f24f7"},
+  {"file_id":"ed5f8c30-29e3-4144-948b-b8658564f2d6","file_name":"TCGA-3L-AA1B-01Z-00-DX1.8923A151-A690-40B7-9E5A-FCBEDFC2394F.svs","cohort":"COAD","title":"结肠 · TCGA-3L-AA1B","width":95615,"height":74462,"file_size":1228418533,"md5":"1f0cdb5cacd17c3dbf99f82ac41339dd"},
+  {"file_id":"7d3a1bd9-4326-4879-8770-12abfeebab2b","file_name":"TCGA-4B-A93V-01Z-00-DX1.C263DC1C-298D-47ED-AAF8-128043828530.svs","cohort":"LUAD","title":"肺 · TCGA-4B-A93V","width":87647,"height":74788,"file_size":1550876913,"md5":"2c09cc9edfaab43fd22348f853270d2d"},
+  {"file_id":"0b3cff7b-bbe2-40ab-aee6-cb0554940eaa","file_name":"TCGA-05-4244-01Z-00-DX1.d4ff32cd-38cf-40ea-8213-45c2b100ac01.svs","cohort":"LUAD","title":"肺 · TCGA-05-4244","width":46336,"height":44288,"file_size":235267370,"md5":"edf03aaf67014c7cbb627cbe717216dd","mpp_x":0.2325,"mpp_y":0.2325,"objective_power":20,"calibration_source":"pinned from the matching MD5-verified raw SVS OpenSlide properties"},
+  {"file_id":"0876ab3c-67df-459e-9e4d-181697a0430d","file_name":"TCGA-2J-AAB1-01Z-00-DX1.F3B4818F-9C3B-4C66-8241-0570B2873EC9.svs","cohort":"PAAD","title":"胰腺 · TCGA-2J-AAB1","width":129479,"height":70141,"file_size":1586853857,"md5":"6357d49f02d301123169d17d20e814fe"}
+]

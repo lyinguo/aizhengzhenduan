@@ -35,6 +35,7 @@ export interface SlideLevels {
   overlap: number
   levels?: Array<Record<string, unknown>>
   backend?: string
+  source?: { provider: string; mode: string; file_id: string; source_url: string; file_checksum_locally_verified: boolean }
 }
 
 export interface ViewerSlide {

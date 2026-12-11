@@ -13,6 +13,7 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import { useViewportInfo } from './viewportStore'
+import { formatMagnification } from './format'
 import type { ViewMode } from './types'
 // localized-interface-v1
 import { t, useI18n } from "../lib/i18n"
@@ -178,7 +179,7 @@ export default function Toolbar({
         aria-label={t("当前倍率")}
       >
         <span className="font-mono text-xs tabular-nums text-pine-700">
-          {t(info ? `${info.pxPerLevel0.toFixed(info.pxPerLevel0 < 1 ? 2 : 1)}×` : '—')}
+          {t(info ? `${formatMagnification(info.pxPerLevel0)}×` : '—')}
         </span>
         <span>{t("倍率")}</span>
       </div>

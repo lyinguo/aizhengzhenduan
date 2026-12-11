@@ -766,5 +766,9 @@
   "缺少校准值": "Calibration unavailable",
   "真实细胞模型预测，准确率和跨设备泛化尚未验收，需人工复核。": "Real cell-model predictions. Accuracy and generalization across scanners have not been validated; manual review is required.",
   "缺少输入像素尺度，使用原生像素推理；细胞大小和分类效果待验证，不输出物理密度。": "Pixel calibration is unavailable. Inference uses native pixels; cell size and classification performance are unverified. Physical density is not reported.",
-  "真实HoVer-NeXt Lizard-Mitosis分类头判断七类；结直肠训练域之外的效果未验收。分型准确率未验收。": "Seven types are predicted by the learned HoVer-NeXt Lizard-Mitosis class head. Typing accuracy and performance outside the colorectal training domain have not been validated."
+  "真实HoVer-NeXt Lizard-Mitosis分类头判断七类；结直肠训练域之外的效果未验收。分型准确率未验收。": "Seven types are predicted by the learned HoVer-NeXt Lizard-Mitosis class head. Typing accuracy and performance outside the colorectal training domain have not been validated.",
+  "公开原片来源": "Public source slide",
+  "GDC公开真实切片": "Real public GDC slide",
+  "按需读取官方原片瓦片，加载速度取决于网络；未运行模型时不显示分析结果。": "Official source tiles are streamed on demand; loading speed depends on the network. No analysis results are shown until a model has run.",
+  "查看GDC原始资料": "View the original GDC record"
 }
