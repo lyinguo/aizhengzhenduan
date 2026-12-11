@@ -128,6 +128,7 @@ export default function ViewerPage() {
   const stainBounds = partialStainBounds(result, slide)
   const showStainRegion = () => { if (stainBounds) apiRef.current?.fitRect(stainBounds, true) }
   const handleViewModeChange = (mode: ViewMode) => {
+    tour.stop()
     setViewMode(mode)
     if (mode !== 'original') showStainRegion()
   }
@@ -135,7 +136,15 @@ export default function ViewerPage() {
   const statistics = useScopedStatistics(source, results, roi)
   const panelResult = result ? { ...result, summary: statistics.summaries[result.job_id] || (roi ? null : result.summary) } : null
   const tourModels = primaryModels(models).map(model => groupModel(models, results, model.kind))
-  const tour = useViewerTour(tourModels, results, slide, roi, apiRef, handleModelSelect, setViewMode)
+  const tour = useViewerTour(tourModels, results, `${source?.mode}:${source?.projectId || ''}:${source?.slideId}`, modelKey, viewMode, handleModelSelect, setViewMode)
+  const handleGuideStep = (phase: number) => {
+    tour.stop()
+    if (phase === 0) apiRef.current?.fitWindow()
+    else if (phase === 1) {
+      if (roi) apiRef.current?.fitRect(roi)
+      else apiRef.current?.zoomIn()
+    } else setViewMode(phase === 2 ? 'overlay' : 'compare')
+  }
 
   const { vector, loading: vectorLoading } = useVectorData(
     source,
@@ -346,18 +355,22 @@ export default function ViewerPage() {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return
       if (event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key === 'Escape') {
+        tour.stop()
         setRoiTool(false)
         return
       }
       const viewer = apiRef.current
       if (!viewer) return
       if (event.key === '+' || event.key === '=') {
+        tour.stop()
         viewer.zoomIn()
         event.preventDefault()
       } else if (event.key === '-' || event.key === '_') {
+        tour.stop()
         viewer.zoomOut()
         event.preventDefault()
       } else if (event.key === '0') {
+        tour.stop()
         viewer.goHome()
         event.preventDefault()
       }
@@ -484,7 +497,10 @@ export default function ViewerPage() {
         <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">LAMINA · PATHOLOGY EXPLORER</p>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-pine-700">{t('同一切片，五重洞察')}</h1>
           <p className="mt-2 text-sm text-ink-500">{t('锁定一处组织，在已保存的模型结果之间切换，复核局部证据。')}</p></div>
-        <Button disabled={!tour.available} onClick={tour.start} className="rounded-full bg-pine-600 px-6 text-white hover:bg-pine-700">{t('自动演示')}</Button>
+        <div className="space-y-1 text-right">
+          <Button disabled={!tour.available} onClick={tour.toggle} className="rounded-full bg-pine-600 px-6 text-white hover:bg-pine-700">{t(tour.running ? '暂停演示' : '播放多模态演示')}</Button>
+          <p className="text-xs text-ink-400">{t('播放保持当前视野')}</p>
+        </div>
       </div>
       <div className={`grid items-start gap-5 ${panelOpen ? 'lg:grid-cols-[minmax(0,1fr)_330px]' : ''}`}>
       <div className="min-w-0 overflow-hidden rounded-2xl border border-white bg-white/70 shadow-card">
@@ -515,13 +531,13 @@ export default function ViewerPage() {
           viewMode={viewMode}
           onViewModeChange={handleViewModeChange}
           roiTool={roiTool}
-          onRoiToolToggle={() => setRoiTool((value) => !value)}
-          onClearRoi={() => setRoi(null)}
+          onRoiToolToggle={() => { tour.stop(); setRoiTool((value) => !value) }}
+          onClearRoi={() => { tour.stop(); setRoi(null) }}
           hasRoi={Boolean(roi)}
-          onZoomIn={() => apiRef.current?.zoomIn()}
-          onZoomOut={() => apiRef.current?.zoomOut()}
-          onFitWindow={() => apiRef.current?.fitWindow()}
-          onGoHome={() => apiRef.current?.goHome()}
+          onZoomIn={() => { tour.stop(); apiRef.current?.zoomIn() }}
+          onZoomOut={() => { tour.stop(); apiRef.current?.zoomOut() }}
+          onFitWindow={() => { tour.stop(); apiRef.current?.fitWindow() }}
+          onGoHome={() => { tour.stop(); apiRef.current?.goHome() }}
           disabled={!slide}
         />
 
@@ -529,7 +545,7 @@ export default function ViewerPage() {
           <span>{t('虚拟染色仅覆盖已分析区域')} · X {stainBounds.x} · Y {stainBounds.y} · {stainBounds.width} × {stainBounds.height} px</span>
           <button type="button" onClick={() => handleViewModeChange('overlay')} className="shrink-0 rounded-lg border border-pine-600 px-2 py-1">{t('查看结果区域')}</button>
         </div> : null}
-        <div className="relative h-[520px] min-h-[360px] min-w-0 bg-canvas lg:h-[560px]" onPointerDown={tour.stop}>
+        <div className="relative h-[520px] min-h-[360px] min-w-0 bg-canvas lg:h-[560px]" onPointerDown={tour.stop} onWheel={tour.stop}>
           {t(canvas())}
           {t(!panelOpen ? (
             <button
@@ -545,17 +561,17 @@ export default function ViewerPage() {
 
         {!result && slide ? <div className="border-t border-sand-300 p-4 text-sm text-ink-500">{t('当前切片没有此模型的已保存结果。')} {!isProject ? <a href="/console" className="text-pine-700 underline">{t('登录工作台，上传切片并运行真实分析')}</a> : t('请在分析面板发起任务。')}</div> : null}
       </div>
-      {panelOpen && slide ? <div className="hidden h-[820px] min-w-0 overflow-hidden rounded-2xl border border-white shadow-card lg:block">{panel}</div> : null}
+      {panelOpen && slide ? <div onPointerDown={tour.stop} className="hidden h-[820px] min-w-0 overflow-hidden rounded-2xl border border-white shadow-card lg:block">{panel}</div> : null}
       </div>
       <section className="mt-6 rounded-2xl border border-sand-300 bg-white/60 p-5" aria-label={t('操作导览')}>
-        <div className="mb-4 flex flex-wrap items-center gap-2"><Button size="sm" disabled={!tour.available} onClick={tour.toggle}>{t(tour.running ? '暂停演示' : '继续演示')}</Button><Button size="sm" onClick={tour.stop}>{t('停止演示')}</Button><span aria-live="polite" className="text-xs text-ink-500">{t(tour.running ? tour.label : '')}</span></div>
-        <div className="grid gap-3 sm:grid-cols-4">{TOUR_PHASES.map((phase, index) => <button key={phase} type="button" disabled={!tour.available} onClick={() => tour.seek(index)} className="rounded-xl border border-sand-300 bg-white p-4 text-left hover:border-pine-600 disabled:opacity-40"><span className="text-xs text-ink-400">0{index + 1}</span><span className="mt-1 block text-sm font-semibold text-pine-700">{t(phase)}</span></button>)}</div>
+        <p className="mb-4 text-xs text-ink-500">{t('以下引导仅在点击时执行')}</p>
+        <div className="grid gap-3 sm:grid-cols-4">{TOUR_PHASES.map((phase, index) => <button key={phase} type="button" disabled={!slide || loading} onClick={() => handleGuideStep(index)} className="rounded-xl border border-sand-300 bg-white p-4 text-left hover:border-pine-600 disabled:opacity-40"><span className="text-xs text-ink-400">0{index + 1}</span><span className="mt-1 block text-sm font-semibold text-pine-700">{t(phase)}</span></button>)}</div>
       </section>
 
       {t(drawerOpen && slide ? (
         <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true" aria-label={t("结果面板")}>
           <div className="fixed inset-0 bg-ink/50" onClick={() => setDrawerOpen(false)} />
-          <div className="relative z-10 ml-auto h-full w-[340px] max-w-[90vw] shadow-panel">{t(panel)}</div>
+          <div onPointerDown={tour.stop} className="relative z-10 ml-auto h-full w-[340px] max-w-[90vw] shadow-panel">{t(panel)}</div>
         </div>
       ) : null)}
     </section>

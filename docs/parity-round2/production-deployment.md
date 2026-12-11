@@ -4,6 +4,8 @@
 
 ## 运行和启动
 
+2026-12-11后续：[修复演示突然放大](playback-view-fix.md)。顶部只轮播已保存模型并保持视野，四步引导手动执行。仅更新Web，API/worker、数据库及模型服务不变。
+
 2026-12-11更新：[修复旧SHG/HER2叠加无显示及局部结果定位](legacy-stain-overlay-fix.md)，完整服务器101项回归、原链接实际浏览器及PNG导出验收通过；原预测和五项入口保留。
 
 - 服务器现有Web端口8080，本机现有SSH隧道转发至18080：[首页](http://127.0.0.1:18080/)、[登录](http://127.0.0.1:18080/console/login)。现有账号和认证配置保留，没有更改密码。
@@ -51,7 +53,7 @@ ssh -N -F NUL -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes -i C:\Users\lyg\
 | 服务 | 实际镜像 | 镜像ID |
 |---|---|---|
 | api / worker | lamina-workbench-api:stain-overlay-20261211 | 693445c78a6c17b16e6732052357408267112ee78ab07eeb5c0b8fd1e4b526e8 |
-| web | lamina-workbench-web:stain-overlay-20261211 | b5bd92a78b408bd3f5141e885521e304b9fc58eed773f3d963700ef4e9417257 |
+| web | lamina-workbench-web:playback-view-20261211 | 6733c745436da14c0ce947aa7221b0424e3b9b0b54a7a07073e67de64bfe8615 |
 | report-llm | lamina-report-llm:b12977 | bf168ef701f2ad4370784ce8c4eaf698cfb7020b82328d0d7df9c69be218e8bd |
 | hovernext | lamina-hovernext:round2 | a7e6e6812ac54c6bd8bda99ca297a36b7988b7047d01c92acf30ad36bd3473de |
 | mysql（原容器） | docker.m.daocloud.io/library/mysql:8.0 | 6cd09145362dfe6831b14545de3d5fd6cc75c37cfd6ef8561429c1fc73518b39 |

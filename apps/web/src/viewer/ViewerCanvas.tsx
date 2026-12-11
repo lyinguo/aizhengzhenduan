@@ -16,7 +16,7 @@ import VectorLayer, { MAX_NUCLEI } from './VectorLayer'
 import { createBaseTileSource, createOverlayTileSource } from './tileSources'
 import { isNucleiVector, isSimilarVector } from './types'
 import { viewportStore } from './viewportStore'
-import { isRasterOverlay, partialStainBounds } from './overlayGeometry'
+import { isRasterOverlay } from './overlayGeometry'
 import type {
   AnnotationItem,
   JobResult,
@@ -103,7 +103,6 @@ export default function ViewerCanvas({
   const [overlayItem, setOverlayItem] = useState<OpenSeadragon.TiledImage | null>(null)
   const [compareItem, setCompareItem] = useState<OpenSeadragon.TiledImage | null>(null)
   const [info, setInfo] = useState<ViewportInfo | null>(null)
-  const focusedStainJob = useRef<string | null>(null)
 
   const classesKey = visibleClasses.join(',')
   const overlay = result?.overlay ?? null
@@ -233,13 +232,6 @@ export default function ViewerCanvas({
     // 透明度由下面的 effect 单独更新，避免拖动滑块时重建图层
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewer, baseItem, source, slide.width, jobId, overlayKey, overlayVisible, classesKey])
-
-  useEffect(() => {
-    const region = partialStainBounds(result, slide)
-    if (!viewer || !baseItem || !overlayItem || !overlayVisible || !region || roi || focusedStainJob.current === jobId) return
-    focusedStainJob.current = jobId
-    viewer.viewport.fitBounds(baseItem.imageToViewportRectangle(region.x, region.y, region.width, region.height), true)
-  }, [viewer, baseItem, overlayItem, overlayVisible, jobId, result, slide, roi])
 
   useEffect(() => {
     if (!overlayItem) return
