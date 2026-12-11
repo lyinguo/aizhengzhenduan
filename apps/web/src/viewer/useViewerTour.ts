@@ -4,7 +4,7 @@ import { createModelPlayback } from './modelPlayback'
 
 export const TOUR_PHASES = ['全景浏览', '细节探索', '结果揭示', '原图对照']
 
-/** Top playback cycles saved models; the four guide actions are explicitly manual. */
+/** Top playback cycles saved models; camera navigation belongs to the separately started guide. */
 export function useViewerTour(models: ShowcaseModel[], results: JobResult[], scopeKey: string, activeKey: string, mode: ViewMode,
   onModel: (key: string) => void, onMode: (mode: ViewMode) => void) {
   const [running, setRunning] = useState(false)

@@ -737,5 +737,18 @@
   "点击分布统计条目可仅显示该类别或亮度段，再次点击或选择显示全部结果恢复；统计分母保持不变。": "Click a distribution row to show only that class or intensity band. Click again or choose Show all results to reset. The statistics denominator stays unchanged.",
   "全屏查看优先使用浏览器原生全屏，不支持时占满当前窗口。滑动对比左侧为原图、右侧为结果。": "Fullscreen uses the browser API when supported, otherwise fills the current window. Comparison shows the original on the left and results on the right.",
   "顶部多模态演示仅切换已保存模型，不自动缩放。下方四步导览为单独的操作流程。": "Top model playback cycles saved results without automatic zoom. The four-step guide below is a separate flow.",
-  "保存当前视图会导出当前画布叠加结果；分析面板可下载任务产物和报告。虚拟染色亮度不是阳性率，研究模型结果需要人工复核。": "Save current view exports the canvas with its overlays. Download analysis artifacts and reports from the analysis panel. Virtual-stain luminance is not a positivity rate; research predictions require manual review."
+  "保存当前视图会导出当前画布叠加结果；分析面板可下载任务产物和报告。虚拟染色亮度不是阳性率，研究模型结果需要人工复核。": "Save current view exports the canvas with its overlays. Download analysis artifacts and reports from the analysis panel. Virtual-stain luminance is not a positivity rate; research predictions require manual review.",
+  "顶部多模态演示仅切换已保存模型，不自动缩放。连续四步导览需要单独启动，会缩放视野；空格控制最近选择的播放流程，手动操作会停止导览。": "Top model playback cycles saved results without zooming. Start the four-step guide separately; it changes the view. Space controls the most recently selected playback mode. Manual actions stop the guide.",
+  "连续四步导览": "Continuous four-step guide",
+  "单独启动后会缩放视野；手动操作会停止导览。": "Starting this guide changes the view; manual actions stop it.",
+  "暂停导览": "Pause guide",
+  "重新播放导览": "Replay guide",
+  "继续导览": "Resume guide",
+  "播放四步导览": "Play four-step guide",
+  "停止导览": "Stop guide",
+  "导览进度": "Guide progress",
+  "导览已完成": "Guide completed",
+  "导览未启动": "Guide not started",
+  "导览播放中": "Guide playing",
+  "导览已暂停": "Guide paused"
 }

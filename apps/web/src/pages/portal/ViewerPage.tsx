@@ -24,6 +24,7 @@ import { TOUR_PHASES, useViewerTour } from '../../viewer/useViewerTour'
 import { useViewerFullscreen } from '../../viewer/useViewerFullscreen'
 import ViewerHelp from '../../viewer/ViewerHelp'
 import { viewerShortcut } from '../../viewer/shortcuts'
+import { useViewerGuide } from '../../viewer/useViewerGuide'
 import SlidePicker from '../../viewer/SlidePicker'
 import type {
   Interpretation,
@@ -136,12 +137,12 @@ export default function ViewerPage() {
   const fullscreen = useViewerFullscreen()
   const coverage = stainCoverage(result, slide)
   const handleViewModeChange = (mode: ViewMode) => {
-    tour.stop()
+    stopPlayback()
     setViewMode(mode)
   }
   const handleLocateStainRegion = () => {
     if (!coverage?.partial) return
-    tour.stop()
+    stopPlayback()
     setViewMode('overlay')
     apiRef.current?.fitRect(coverage.bounds)
   }
@@ -150,14 +151,21 @@ export default function ViewerPage() {
   const panelResult = result ? { ...result, summary: statistics.summaries[result.job_id] || (roi ? null : result.summary) } : null
   const tourModels = primaryModels(models).map(model => groupModel(models, results, model.kind))
   const tour = useViewerTour(tourModels, results, `${source?.mode}:${source?.projectId || ''}:${source?.slideId}`, modelKey, viewMode, handleModelSelect, setViewMode)
-  const handleGuideStep = (phase: number) => {
-    tour.stop()
-    if (phase === 0) apiRef.current?.fitWindow()
+  const applyGuidePhase = (phase: number) => {
+    if (phase === 0) { setViewMode('original'); apiRef.current?.fitWindow() }
     else if (phase === 1) {
       if (roi) apiRef.current?.fitRect(roi)
       else apiRef.current?.zoomIn()
     } else setViewMode(phase === 2 ? 'overlay' : 'compare')
   }
+
+  const guide = useViewerGuide(`${source?.mode}:${source?.projectId || ''}:${source?.slideId}`, Boolean(slide && result && !loading), applyGuidePhase)
+  const lastPlayback = useRef<'model' | 'guide'>('model')
+  const stopPlayback = useCallback(() => { tour.stop(); guide.stop() }, [tour.stop, guide.stop])
+  const handleModelPlayback = () => { lastPlayback.current = 'model'; guide.stop(); tour.toggle() }
+  const handleGuidePlayback = () => { lastPlayback.current = 'guide'; tour.stop(); setRoiTool(false); guide.toggle() }
+  const togglePlayback = () => lastPlayback.current === 'guide' ? handleGuidePlayback() : handleModelPlayback()
+  const handleGuideStep = (phase: number) => { lastPlayback.current = 'guide'; tour.stop(); setRoiTool(false); guide.select(phase) }
 
   const { vector, loading: vectorLoading } = useVectorData(
     source,
@@ -371,36 +379,36 @@ export default function ViewerPage() {
       })
       if (!action) return
       if (action === 'escape') {
-        tour.stop()
+        stopPlayback()
         setRoiTool(false)
         setHelpOpen(false)
         setDrawerOpen(false)
         return
       }
-      if (action === 'play') { tour.toggle(); event.preventDefault(); return }
+      if (action === 'play') { togglePlayback(); event.preventDefault(); return }
       const viewer = apiRef.current
       if (!viewer) return
       if (action === 'roi') {
-        tour.stop()
+        stopPlayback()
         setRoiTool(current => !current)
         event.preventDefault()
       } else if (action === 'in') {
-        tour.stop()
+        stopPlayback()
         viewer.zoomIn()
         event.preventDefault()
       } else if (action === 'out') {
-        tour.stop()
+        stopPlayback()
         viewer.zoomOut()
         event.preventDefault()
       } else if (action === 'home') {
-        tour.stop()
+        stopPlayback()
         viewer.goHome()
         event.preventDefault()
       }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [tour.toggle, tour.stop])
+  }, [togglePlayback, stopPlayback])
 
   const handleSlideChange = useCallback(
     (nextSlideId: string) => {
@@ -412,7 +420,7 @@ export default function ViewerPage() {
   )
 
   const handleToggleClass = useCallback((key: string) => {
-    tour.stop()
+    stopPlayback()
     setIntensityRange(null)
     setViewMode('overlay')
     setVisibleClasses((current) =>
@@ -422,20 +430,20 @@ export default function ViewerPage() {
   const handleSelectClass = (key: string) => {
     const available = resultClassKeys(result)
     if (!available.includes(key)) return
-    tour.stop()
+    stopPlayback()
     setVisibleClasses(current => toggleSingleClass(current, key, available))
     setIntensityRange(null)
     setViewMode('overlay')
     setOpacity(current => current || 60)
   }
   const handleSelectIntensity = (range: IntensityRange) => {
-    tour.stop()
+    stopPlayback()
     setIntensityRange(current => toggleIntensityRange(current, range))
     setViewMode('overlay')
     setOpacity(current => current || 60)
   }
   const handleResetFilters = () => {
-    tour.stop()
+    stopPlayback()
     setVisibleClasses(resultClassKeys(result))
     setIntensityRange(null)
     setViewMode('overlay')
@@ -550,7 +558,7 @@ export default function ViewerPage() {
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-pine-700">{t('同一切片，五重洞察')}</h1>
           <p className="mt-2 text-sm text-ink-500">{t('锁定一处组织，在已保存的模型结果之间切换，复核局部证据。')}</p></div>
         <div className="space-y-1 text-right">
-          <Button disabled={!tour.available} onClick={tour.toggle} className="rounded-full bg-pine-600 px-6 text-white hover:bg-pine-700">{t(tour.running ? '暂停演示' : '播放多模态演示')}</Button>
+          <Button disabled={!tour.available} onClick={handleModelPlayback} className="rounded-full bg-pine-600 px-6 text-white hover:bg-pine-700">{t(tour.running ? '暂停演示' : '播放多模态演示')}</Button>
           <p className="text-xs text-ink-400">{t('播放保持当前视野')}</p>
         </div>
       </div>
@@ -575,24 +583,24 @@ export default function ViewerPage() {
         activeKey={activeModel?.key || ''}
         results={results}
         source={source}
-        onSelect={(key) => { tour.stop(); handleModelSelect(key) }}
+        onSelect={(key) => { stopPlayback(); handleModelSelect(key) }}
       />
 
-      {!isProject ? <div className="border-b border-sand-300 px-3 py-2"><SlidePicker onSelect={(id) => { tour.stop(); handleSlideChange(id) }} /></div> : null}
+      {!isProject ? <div className="border-b border-sand-300 px-3 py-2"><SlidePicker onSelect={(id) => { stopPlayback(); handleSlideChange(id) }} /></div> : null}
         <Toolbar
           viewMode={viewMode}
           onViewModeChange={handleViewModeChange}
           roiTool={roiTool}
-          onRoiToolToggle={() => { tour.stop(); setRoiTool((value) => !value) }}
-          onClearRoi={() => { tour.stop(); setRoi(null) }}
+          onRoiToolToggle={() => { stopPlayback(); setRoiTool((value) => !value) }}
+          onClearRoi={() => { stopPlayback(); setRoi(null) }}
           hasRoi={Boolean(roi)}
-          onZoomIn={() => { tour.stop(); apiRef.current?.zoomIn() }}
-          onZoomOut={() => { tour.stop(); apiRef.current?.zoomOut() }}
-          onFitWindow={() => { tour.stop(); apiRef.current?.fitWindow() }}
-          onGoHome={() => { tour.stop(); apiRef.current?.goHome() }}
+          onZoomIn={() => { stopPlayback(); apiRef.current?.zoomIn() }}
+          onZoomOut={() => { stopPlayback(); apiRef.current?.zoomOut() }}
+          onFitWindow={() => { stopPlayback(); apiRef.current?.fitWindow() }}
+          onGoHome={() => { stopPlayback(); apiRef.current?.goHome() }}
           fullscreen={fullscreen.active}
-          onFullscreenToggle={() => { tour.stop(); void fullscreen.toggle() }}
-          onHelp={() => { tour.stop(); setHelpOpen(true) }}
+          onFullscreenToggle={() => { stopPlayback(); void fullscreen.toggle() }}
+          onHelp={() => { stopPlayback(); setHelpOpen(true) }}
           disabled={!slide}
         />
 
@@ -603,7 +611,7 @@ export default function ViewerPage() {
           </div>
           {coverage.partial ? <button type="button" onClick={handleLocateStainRegion} className="shrink-0 rounded-lg border border-pine-600 px-2 py-1">{t('定位已分析区域（缩放）')}</button> : null}
         </div> : null}
-        <div className="viewer-stage relative h-[520px] min-h-[360px] min-w-0 bg-canvas lg:h-[560px]" onPointerDown={tour.stop} onWheel={tour.stop}>
+        <div className="viewer-stage relative h-[520px] min-h-[360px] min-w-0 bg-canvas lg:h-[560px]" onPointerDown={stopPlayback} onWheel={stopPlayback}>
           {t(canvas())}
           {t(!panelOpen ? (
             <button
@@ -619,18 +627,23 @@ export default function ViewerPage() {
 
         {!result && slide ? <div className="border-t border-sand-300 p-4 text-sm text-ink-500">{t('当前切片没有此模型的已保存结果。')} {!isProject ? <a href="/console" className="text-pine-700 underline">{t('登录工作台，上传切片并运行真实分析')}</a> : t('请在分析面板发起任务。')}</div> : null}
       </div>
-      {panelOpen && slide ? <div onPointerDown={tour.stop} className="viewer-panel hidden h-[820px] min-w-0 overflow-hidden rounded-2xl border border-white shadow-card lg:block">{panel}</div> : null}
+      {panelOpen && slide ? <div onPointerDown={stopPlayback} className="viewer-panel hidden h-[820px] min-w-0 overflow-hidden rounded-2xl border border-white shadow-card lg:block">{panel}</div> : null}
       </div>
       <section className="viewer-guide mt-6 rounded-2xl border border-sand-300 bg-white/60 p-5" aria-label={t('操作导览')}>
-        <p className="mb-4 text-xs text-ink-500">{t('以下引导仅在点击时执行')}</p>
-        <div className="grid gap-3 sm:grid-cols-4">{TOUR_PHASES.map((phase, index) => <button key={phase} type="button" disabled={!slide || loading} onClick={() => handleGuideStep(index)} className="rounded-xl border border-sand-300 bg-white p-4 text-left hover:border-pine-600 disabled:opacity-40"><span className="text-xs text-ink-400">0{index + 1}</span><span className="mt-1 block text-sm font-semibold text-pine-700">{t(phase)}</span></button>)}</div>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="text-sm font-semibold text-pine-700">{t('连续四步导览')}</h2><p className="mt-1 text-xs text-ink-500">{t('单独启动后会缩放视野；手动操作会停止导览。')}</p></div>
+          <div className="flex items-center gap-2"><Button disabled={!guide.available} onClick={handleGuidePlayback} size="sm">{t(guide.running ? '暂停导览' : guide.finished ? '重新播放导览' : guide.phase >= 0 ? '继续导览' : '播放四步导览')}</Button>
+            <Button disabled={guide.phase < 0} onClick={guide.stop} size="sm" variant="secondary">{t('停止导览')}</Button></div>
+        </div>
+        <p role="status" aria-label={t('导览进度')} className="mb-3 text-xs text-ink-500">{t(guide.finished ? '导览已完成' : guide.phase < 0 ? '导览未启动' : guide.running ? '导览播放中' : '导览已暂停')}{guide.phase >= 0 ? ` · ${guide.phase + 1}/4 · ${t(TOUR_PHASES[guide.phase])}` : ''}</p>
+        <div className="grid gap-3 sm:grid-cols-4">{TOUR_PHASES.map((phase, index) => <button key={phase} type="button" disabled={!guide.available} aria-pressed={guide.phase === index} onClick={() => handleGuideStep(index)} className={`rounded-xl border p-4 text-left hover:border-pine-600 disabled:opacity-40 ${guide.phase === index ? 'border-pine-600 bg-pine-50' : 'border-sand-300 bg-white'}`}><span className="text-xs text-ink-400">0{index + 1}</span><span className="mt-1 block text-sm font-semibold text-pine-700">{t(phase)}</span></button>)}</div>
       </section>
 
       <ViewerHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
       {t(drawerOpen && slide ? (
         <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true" aria-label={t("结果面板")}>
           <div className="fixed inset-0 bg-ink/50" onClick={() => setDrawerOpen(false)} />
-          <div onPointerDown={tour.stop} className="relative z-10 ml-auto h-full w-[340px] max-w-[90vw] shadow-panel">{t(panel)}</div>
+          <div onPointerDown={stopPlayback} className="relative z-10 ml-auto h-full w-[340px] max-w-[90vw] shadow-panel">{t(panel)}</div>
         </div>
       ) : null)}
     </section>
