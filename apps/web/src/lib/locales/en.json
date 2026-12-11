@@ -720,5 +720,8 @@
   "仅显示": "Showing only",
   "个类别": "classes",
   "显示全部结果": "Show all results",
-  "筛选只改变图层显示，不改变统计分母。": "Filtering changes the overlay display only, not the statistics denominator."
+  "筛选只改变图层显示，不改变统计分母。": "Filtering changes the overlay display only, not the statistics denominator.",
+  "全屏查看": "Fullscreen viewer",
+  "退出全屏": "Exit fullscreen",
+  "退出全屏（Esc）": "Exit fullscreen (Esc)"
 }

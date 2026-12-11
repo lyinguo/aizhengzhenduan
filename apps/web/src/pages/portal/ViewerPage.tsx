@@ -21,6 +21,7 @@ import { createDemoSource, createProjectSource } from '../../viewer/sources'
 import { useVectorData, useViewerData } from '../../viewer/useSlideData'
 import { scopeForRoi, useScopedStatistics } from '../../viewer/useScopedStatistics'
 import { TOUR_PHASES, useViewerTour } from '../../viewer/useViewerTour'
+import { useViewerFullscreen } from '../../viewer/useViewerFullscreen'
 import SlidePicker from '../../viewer/SlidePicker'
 import type {
   Interpretation,
@@ -129,6 +130,7 @@ export default function ViewerPage() {
   const [drawerOpen, setDrawerOpen] = useState(false)
 
   const apiRef = useRef<ViewerApi | null>(null)
+  const fullscreen = useViewerFullscreen()
   const coverage = stainCoverage(result, slide)
   const handleViewModeChange = (mode: ViewMode) => {
     tour.stop()
@@ -529,8 +531,8 @@ export default function ViewerPage() {
   )
 
   return (
-    <section id="workspace" className="lamina-container py-7 lg:py-9">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+    <section ref={fullscreen.ref} id="workspace" data-fullscreen-mode={fullscreen.mode} className={`lamina-container py-7 lg:py-9 ${fullscreen.active ? 'viewer-fullscreen' : ''}`}>
+      <div className="viewer-heading mb-6 flex flex-wrap items-center justify-between gap-4">
         <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">LAMINA · PATHOLOGY EXPLORER</p>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-pine-700">{t('同一切片，五重洞察')}</h1>
           <p className="mt-2 text-sm text-ink-500">{t('锁定一处组织，在已保存的模型结果之间切换，复核局部证据。')}</p></div>
@@ -539,8 +541,8 @@ export default function ViewerPage() {
           <p className="text-xs text-ink-400">{t('播放保持当前视野')}</p>
         </div>
       </div>
-      <div className={`grid items-start gap-5 ${panelOpen ? 'lg:grid-cols-[minmax(0,1fr)_330px]' : ''}`}>
-      <div className="min-w-0 overflow-hidden rounded-2xl border border-white bg-white/70 shadow-card">
+      <div className={`viewer-grid grid items-start gap-5 ${panelOpen ? 'lg:grid-cols-[minmax(0,1fr)_330px]' : ''}`}>
+      <div className="viewer-main min-w-0 overflow-hidden rounded-2xl border border-white bg-white/70 shadow-card">
       <InfoBar
         mode={isProject ? 'project' : 'demo'}
         slide={slide}
@@ -575,6 +577,8 @@ export default function ViewerPage() {
           onZoomOut={() => { tour.stop(); apiRef.current?.zoomOut() }}
           onFitWindow={() => { tour.stop(); apiRef.current?.fitWindow() }}
           onGoHome={() => { tour.stop(); apiRef.current?.goHome() }}
+          fullscreen={fullscreen.active}
+          onFullscreenToggle={() => { tour.stop(); void fullscreen.toggle() }}
           disabled={!slide}
         />
 
@@ -585,7 +589,7 @@ export default function ViewerPage() {
           </div>
           {coverage.partial ? <button type="button" onClick={handleLocateStainRegion} className="shrink-0 rounded-lg border border-pine-600 px-2 py-1">{t('定位已分析区域（缩放）')}</button> : null}
         </div> : null}
-        <div className="relative h-[520px] min-h-[360px] min-w-0 bg-canvas lg:h-[560px]" onPointerDown={tour.stop} onWheel={tour.stop}>
+        <div className="viewer-stage relative h-[520px] min-h-[360px] min-w-0 bg-canvas lg:h-[560px]" onPointerDown={tour.stop} onWheel={tour.stop}>
           {t(canvas())}
           {t(!panelOpen ? (
             <button
@@ -601,9 +605,9 @@ export default function ViewerPage() {
 
         {!result && slide ? <div className="border-t border-sand-300 p-4 text-sm text-ink-500">{t('当前切片没有此模型的已保存结果。')} {!isProject ? <a href="/console" className="text-pine-700 underline">{t('登录工作台，上传切片并运行真实分析')}</a> : t('请在分析面板发起任务。')}</div> : null}
       </div>
-      {panelOpen && slide ? <div onPointerDown={tour.stop} className="hidden h-[820px] min-w-0 overflow-hidden rounded-2xl border border-white shadow-card lg:block">{panel}</div> : null}
+      {panelOpen && slide ? <div onPointerDown={tour.stop} className="viewer-panel hidden h-[820px] min-w-0 overflow-hidden rounded-2xl border border-white shadow-card lg:block">{panel}</div> : null}
       </div>
-      <section className="mt-6 rounded-2xl border border-sand-300 bg-white/60 p-5" aria-label={t('操作导览')}>
+      <section className="viewer-guide mt-6 rounded-2xl border border-sand-300 bg-white/60 p-5" aria-label={t('操作导览')}>
         <p className="mb-4 text-xs text-ink-500">{t('以下引导仅在点击时执行')}</p>
         <div className="grid gap-3 sm:grid-cols-4">{TOUR_PHASES.map((phase, index) => <button key={phase} type="button" disabled={!slide || loading} onClick={() => handleGuideStep(index)} className="rounded-xl border border-sand-300 bg-white p-4 text-left hover:border-pine-600 disabled:opacity-40"><span className="text-xs text-ink-400">0{index + 1}</span><span className="mt-1 block text-sm font-semibold text-pine-700">{t(phase)}</span></button>)}</div>
       </section>

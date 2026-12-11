@@ -58,3 +58,16 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/* Native fullscreen and an embedded-browser fallback share the same viewer layout. */
+.viewer-fullscreen {
+  position: fixed; inset: 0; z-index: 100;
+  width: 100%; max-width: none; height: 100dvh;
+  padding: 12px; background: #f3f7f2; overflow: hidden;
+}
+.viewer-fullscreen > .viewer-heading,
+.viewer-fullscreen > .viewer-guide { display: none; }
+.viewer-fullscreen > .viewer-grid { height: 100%; min-height: 0; align-items: stretch; }
+.viewer-fullscreen .viewer-main { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.viewer-fullscreen .viewer-stage { flex: 1 1 0; min-height: 160px; height: auto; }
+.viewer-fullscreen .viewer-panel { height: 100%; min-height: 0; }

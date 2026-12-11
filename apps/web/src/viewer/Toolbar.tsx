@@ -5,6 +5,7 @@ import {
   Home,
   Layers,
   Maximize2,
+  Minimize2,
   Scan,
   ScanEye,
   ZoomIn,
@@ -27,6 +28,8 @@ interface ToolbarProps {
   onZoomOut: () => void
   onFitWindow: () => void
   onGoHome: () => void
+  fullscreen: boolean
+  onFullscreenToggle: () => void
   disabled?: boolean
 }
 
@@ -70,6 +73,8 @@ export default function Toolbar({
   onZoomOut,
   onFitWindow,
   onGoHome,
+  fullscreen,
+  onFullscreenToggle,
   disabled,
 }: ToolbarProps) {
   useI18n()
@@ -156,6 +161,14 @@ export default function Toolbar({
         onClick={onGoHome}
       />
 
+      <ToolButton
+        label={t(fullscreen ? '退出全屏' : '全屏查看')}
+        hint={fullscreen ? '退出全屏（Esc）' : '全屏查看'}
+        icon={fullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+        active={fullscreen}
+        disabled={disabled}
+        onClick={onFullscreenToggle}
+      />
       <div
         className="ml-auto flex shrink-0 items-center gap-2 rounded-lg bg-pine-50 px-3 py-2 text-xs text-ink-400"
         aria-label={t("当前倍率")}
