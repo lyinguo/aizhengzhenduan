@@ -63,7 +63,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       <Field label={t('识别范围')}><Select aria-label={t('识别范围')} value={scope} disabled={busy} onChange={event => setScope(event.target.value as typeof scope)}>
         <option value="rect" disabled={current?.supports_roi === false}>{t('当前 ROI')}</option><option value="whole_slide">{t('整张切片')}</option>
       </Select></Field>
-      <Field label={t('设备')}><Select aria-label={t('设备')} value={device} disabled={busy} onChange={event => setDevice(event.target.value as typeof device)}><option value="cpu">CPU</option><option value="cuda">CUDA</option></Select></Field>
+      <Field label={t('设备')}><Select aria-label={t('设备')} value={device} disabled={busy} onChange={event => setDevice(event.target.value as typeof device)}><option value="cpu">CPU</option><option value="cuda" disabled={!current?.available_devices?.includes('cuda')}>{t(current?.available_devices?.includes('cuda') ? 'CUDA' : 'CUDA（当前不可用）')}</option></Select></Field>
       <Button size="sm" variant="primary" onClick={submit} loading={creating} disabled={busy || Boolean(issue) || (scope === 'rect' && current?.supports_roi === false)}
         icon={result?.kind === kind ? <RefreshCw className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}>
         {t(creating ? '正在提交' : isAnalysisBusy(pendingJob) ? '任务处理中' : result?.kind === kind ? '重新识别' : '开始识别')}

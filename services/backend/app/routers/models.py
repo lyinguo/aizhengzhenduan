@@ -37,6 +37,7 @@ from app.models.entities import (
     new_id,
     utcnow,
 )
+from app.services.execution_devices import device_status
 from app.services.training_contract import require_training_target
 from app.services.inference import check_deployment, load_bundle, predict_images
 from app.services.model_zoo import download_phikon, download_sam, model_status
@@ -427,6 +428,8 @@ def create_training_run(
     if label_count < 2:
         raise AppError("DATASET_LABELS_INSUFFICIENT", "数据集至少需要两个类别", 422)
 
+    if payload.config.device and not device_status(db,payload.config.device)["available"]:
+        raise AppError("GPU_UNAVAILABLE", "所选训练设备不可用", 503)
     config_json = payload.config.model_dump(exclude_none=True)
     run = TrainingRun(
         project_id=payload.project_id,
@@ -557,7 +560,12 @@ def list_deployments(
     for deployment in deployments:
         version = versions.get(deployment.model_version_id)
         model = models.get(version.model_id) if version else None
+        if deployment.state == "healthy" and ((deployment.health_json or {}).get("schema_version") != 2 or not device_status(db,deployment.device)["available"]):
+            deployment.health_json=check_deployment(db,deployment)
+            deployment.last_health_at=utcnow()
+            deployment.state="healthy" if deployment.health_json["healthy"] else "error"
         items.append(_deployment_payload(deployment, model, version))
+    db.commit()
     return {"items": items}
 
 
@@ -601,7 +609,7 @@ def create_deployment(
     deployment.last_health_at = utcnow()
     deployment.state = "healthy" if health.get("healthy") else "error"
 
-    version.status = "deployed"
+    version.status = "deployed" if deployment.state == "healthy" else "ready"
     for other in db.scalars(
         select(ModelVersion).where(
             ModelVersion.model_id == version.model_id, ModelVersion.id != version.id

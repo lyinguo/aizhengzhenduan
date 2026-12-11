@@ -29,6 +29,7 @@ from app.models.entities import (
     Worker,
     utcnow,
 )
+from app.services.execution_devices import device_status
 from app.services import tiles
 from app.services.interpretation import generate, slide_context
 from app.services.jobview import job_brief, job_result, read_vector
@@ -70,14 +71,7 @@ class InterpretRequest(BaseModel):
 
 
 def _device_available(db: Session, device: str) -> bool:
-    if device == "cpu":
-        return True
-    cutoff = utcnow().timestamp() - 60
-    workers = db.scalars(select(Worker).where(Worker.device == device, Worker.state == "ready"))
-    for worker in workers:
-        if worker.last_heartbeat_at and worker.last_heartbeat_at.timestamp() >= cutoff:
-            return True
-    return False
+    return device_status(db, device)["available"]
 
 
 def _resolve_scope(db: Session, slide: Slide, scope: dict) -> dict:
@@ -601,6 +595,7 @@ def list_kinds(
     user: Annotated[User, Depends(get_current_user)],
 ) -> dict:
     require_project_access(project_id, db, user)
+    available_devices=[device for device in ("cpu", "cuda") if device_status(db,device)["available"]]
     scope_notes = {
         "tissue_semantic": "当前为已部署图块分类器，不能等同于跨器官18类逐像素分割；需按训练标签解释。",
         "tumor_heatmap": "当前为已部署分类器的肿瘤概率网格，不等同于TCGACancerMaps专用癌种模型。",
@@ -619,6 +614,7 @@ def list_kinds(
                 "label": label,
                 "needs_classifier": kind in NEEDS_CLASSIFIER,
                 "supports_roi": kind in ROI_KINDS,
+                "available_devices": available_devices,
                 "scope_note": scope_notes.get(kind),
                 "max_region_pixels": {
                     "virtual_shg": settings.shg_max_pixels,

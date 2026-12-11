@@ -146,6 +146,8 @@ function ScopeMetrics({ title, metrics }: { title: string; metrics?: EvalMetrics
 
 export default function TrainingBench({ onDeployed }: { onDeployed?: () => void }) {
   useI18n()
+  const [cudaAvailable, setCudaAvailable] = useState(false)
+  useEffect(() => { api.get<{devices: Array<{device: string; available: boolean}>}>('/capabilities').then(data => setCudaAvailable(Boolean(data.devices.find(d => d.device === 'cuda')?.available))).catch(() => setCudaAvailable(false)) }, [])
   const [datasets, setDatasets] = useState<DatasetSummary[]>([])
   const [models, setModels] = useState<ModelItem[]>([])
   const [runs, setRuns] = useState<Paged<TrainingRunItem> | null>(null)
@@ -843,7 +845,7 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
                 }
               >
                 <option value="cpu">CPU</option>
-                <option value="cuda">CUDA</option>
+                <option value="cuda" disabled={!cudaAvailable}>{t(cudaAvailable ? 'CUDA' : 'CUDA（当前不可用）')}</option>
               </Select>
             </Field>
           </div>
@@ -940,7 +942,7 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
               onChange={(event) => setDeployDevice(event.target.value as 'cpu' | 'cuda')}
             >
               <option value="cpu">CPU</option>
-              <option value="cuda">CUDA</option>
+              <option value="cuda" disabled={!cudaAvailable}>{t(cudaAvailable ? 'CUDA' : 'CUDA（当前不可用）')}</option>
             </Select>
           </Field>
         </div>

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.models.entities import Deployment, MLModel, ModelVersion
+from app.services.execution_devices import device_status, runtime_supports
 from app.services.model_zoo import ClassifierBundle, load_classifier
 
 
@@ -50,8 +51,10 @@ def load_bundle(version: ModelVersion, device: str = "cpu") -> tuple[ClassifierB
     return bundle, labels, info
 
 
-def active_deployment(db: Session, model_key: str | None = None) -> Deployment | None:
-    stmt = select(Deployment).where(Deployment.state == "healthy")
+def active_deployment(db: Session, model_key: str | None = None, device: str = "cpu") -> Deployment | None:
+    stmt = select(Deployment).where(Deployment.state == "healthy", Deployment.device == device)
+    if not runtime_supports(device):
+        return None
     deployments = list(db.scalars(stmt))
     if not deployments:
         return None
@@ -78,7 +81,7 @@ def resolve_classifier(
         if not version:
             raise AppError("NOT_FOUND", "模型版本不存在", 404)
     else:
-        dep = active_deployment(db)
+        dep = active_deployment(db, device=device)
         if dep:
             version = db.get(ModelVersion, dep.model_version_id)
     if version is None:
@@ -104,14 +107,36 @@ def predict_images(bundle: ClassifierBundle, labels: list[str], images: list[np.
 
 
 def check_deployment(db: Session, deployment: Deployment) -> dict:
-    version = db.get(ModelVersion, deployment.model_version_id)
-    if not version:
-        return {"healthy": False, "reason": "模型版本不存在"}
-    weights_ok = not version.weights_path or Path(version.weights_path).exists()
-    return {
-        "healthy": weights_ok,
-        "reason": None if weights_ok else "权重文件缺失",
-        "version_id": version.id,
-        "version": version.version,
-        "device": deployment.device,
-    }
+    started=time.monotonic()
+    checks={"device":False,"weights":False,"load":False,"inference":False}
+    result={"healthy":False,"schema_version":2,"device":deployment.device,"checks":checks}
+    try:
+        status=device_status(db,deployment.device)
+        if not status["available"]:
+            raise ValueError(status["reason"])
+        checks["device"]=True
+        version=db.get(ModelVersion,deployment.model_version_id)
+        if not version:
+            raise ValueError("模型版本不存在")
+        result.update({"version_id":version.id,"version":version.version})
+        model=db.get(MLModel,version.model_id)
+        if not model or model.task != "classification":
+            raise ValueError("此在线部署接口仅支持分类模型；其他模型通过专用分析服务运行")
+        if not version.weights_path or not Path(version.weights_path).is_file():
+            raise ValueError("模型权重文件缺失")
+        if version.weights_sha256:
+            from app.core.security import sha256_file
+            if sha256_file(version.weights_path) != version.weights_sha256:
+                raise ValueError("模型权重摘要校验失败")
+        checks["weights"]=True
+        bundle,labels,_=load_bundle(version,deployment.device)
+        checks["load"]=True
+        probs=bundle.predict_proba([np.full((224,224,3),127,np.uint8)])
+        if probs.shape != (1,len(labels)) or not np.isfinite(probs).all() or (probs<0).any() or (probs>1).any() or not np.allclose(probs.sum(axis=1),1,atol=.01):
+            raise ValueError("模型试推理返回无效分类概率")
+        checks["inference"]=True
+        result.update({"healthy":True,"reason":None})
+    except Exception as exc:
+        result["reason"]=str(exc)
+    result["elapsed_ms"]=round((time.monotonic()-started)*1000,2)
+    return result
