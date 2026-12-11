@@ -195,6 +195,9 @@ export interface JobKindItem {
   needs_classifier: boolean
   supports_roi: boolean
   scope_note?: string
+  max_region_pixels?: number | null
+  max_inference_pixels?: number | null
+  target_mpp?: number | null
 }
 
 export interface JobBrief {

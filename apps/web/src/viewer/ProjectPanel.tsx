@@ -1,11 +1,10 @@
-/** 授权分析面板：项目切片及公开切片复用真实任务、进度与产物导出。 */
+/** Real model launch controls shared by project and public-slide viewers. */
 import { useEffect, useState } from 'react'
-import { Play, Package } from 'lucide-react'
+import { Play, Package, Scan, RefreshCw } from 'lucide-react'
 import { Button, Field, Select, Spinner } from '../components/ui'
-import type { JobBrief, JobCreate, JobKindItem, RoiRect, ViewerSlide } from './types'
-// localized-interface-v1
-import { t, useI18n } from "../lib/i18n"
-
+import { analysisBody, analysisIssue, analysisRegion, analysisStatus, isAnalysisBusy, savedAnalysisRegion } from './analysisRequest'
+import type { JobBrief, JobCreate, JobKindItem, JobResult, RoiRect, ViewerSlide } from './types'
+import { t, useI18n } from '../lib/i18n'
 
 interface ProjectPanelProps {
   kinds: JobKindItem[]
@@ -19,170 +18,73 @@ interface ProjectPanelProps {
   exporting: boolean
   canExport: boolean
   publicSlide?: boolean
+  exportOnly?: boolean
+  result?: JobResult | null
+  error?: string | null
+  onKindChange?: (kind: string) => void
+  onDrawRoi?: () => void
+  onUseSavedRegion?: (region: RoiRect) => void
 }
 
-const STATE_LABEL: Record<string, string> = {
-  queued: '排队中',
-  running: '运行中',
-  cancel_requested: '取消中',
-  succeeded: '已完成',
-  failed: '失败',
-  canceled: '已取消',
-}
-
-export default function ProjectPanel({
-  kinds,
-  defaultKind,
-  roi,
-  slide,
-  creating,
-  pendingJob,
-  onCreateJob,
-  onExportJob,
-  exporting,
-  canExport,
-  publicSlide = false,
-}: ProjectPanelProps) {
+export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating, pendingJob, onCreateJob,
+  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onKindChange, onDrawRoi, onUseSavedRegion }: ProjectPanelProps) {
   useI18n()
   const [kind, setKind] = useState(defaultKind)
-  const [scope, setScope] = useState<'whole_slide' | 'rect'>(() => publicSlide || slide.width * slide.height > 4_000_000 ? 'rect' : 'whole_slide')
+  const [scope, setScope] = useState<'whole_slide' | 'rect'>(() => slide.width * slide.height > 4_000_000 ? 'rect' : 'whole_slide')
   const [device, setDevice] = useState<'cpu' | 'cuda'>('cpu')
-
-  useEffect(() => {
-    if (defaultKind) setKind(defaultKind)
-  }, [defaultKind])
-
-  const current = kinds.find((item) => item.kind === kind)
-  const supportsRoi = current ? current.supports_roi : true
-
-  const submit = () => {
-    if (scope === 'rect' && roi) {
-      onCreateJob({
-        kind,
-        device,
-        scope: {
-          type: 'rect',
-          geometry: {
-            min_x: Math.max(0, Math.floor(roi.x)),
-            min_y: Math.max(0, Math.floor(roi.y)),
-            max_x: Math.min(slide.width, Math.ceil(roi.x + roi.width)),
-            max_y: Math.min(slide.height, Math.ceil(roi.y + roi.height)),
-          },
-        },
-      })
-      return
-    }
-    onCreateJob({ kind, device, scope: { type: 'whole_slide' } })
-  }
-
-  const progress =
-    pendingJob && pendingJob.total_units
-      ? Math.min(100, Math.round(((pendingJob.done_units || 0) / pendingJob.total_units) * 100))
-      : null
-
-  return (
-    <div className="space-y-4">
-      <div className="space-y-3 rounded-xl border border-sand-300/70 bg-sand-100/70 p-3">
-        {publicSlide ? <p className="text-xs leading-relaxed text-ink-500">{t('大切片请用B框选小区域。CPU推理需要时间；安装权重不会自动为每张切片计算所有结果。')}</p> : null}
-        {current?.scope_note ? <p className="text-xs leading-relaxed text-coral-600">{t(current.scope_note)}</p> : null}
-        <Field label={t("分析类型")}>
-          <Select aria-label={t("分析类型")} value={kind} onChange={(event) => setKind(event.target.value)}>
-            {t(kinds.map((item) => (
-              <option key={item.kind} value={item.kind}>
-                {t(item.label)}
-              </option>
-            )))}
-          </Select>
-        </Field>
-
-        <Field label={t("分析范围")}>
-          <Select
-            aria-label={t("分析范围")}
-            value={scope}
-            onChange={(event) => setScope(event.target.value as 'whole_slide' | 'rect')}
-          >
-            <option value="whole_slide">{t("整张切片")}</option>
-            <option value="rect" disabled={!roi || !supportsRoi}>
-              {t(roi ? '当前 ROI' : '当前 ROI（请先框选）')}
-            </option>
-          </Select>
-        </Field>
-
-        <Field label={t("设备")}>
-          <Select
-            aria-label={t("设备")}
-            value={device}
-            onChange={(event) => setDevice(event.target.value as 'cpu' | 'cuda')}
-          >
-            <option value="cpu">CPU</option>
-            <option value="cuda">CUDA</option>
-          </Select>
-        </Field>
-
-        {t(kind === 'nuclei_segmentation' ? (
-          <p className="text-[11px] leading-relaxed text-coral-600">
-            {t('细胞模型会校验原始区域和按像素尺度换算后的推理尺寸；范围过大时请缩小ROI。')}</p>
-        ) : null)}
-        {t(current?.needs_classifier ? (
-          <p className="text-[11px] leading-relaxed text-ink-400">{t("该类型需要已部署的分类模型。")}</p>
-        ) : null)}
-
-        <Button
-          size="sm"
-          variant="primary"
-          className="w-full"
-          onClick={submit}
-          loading={creating}
-          disabled={!current || (scope === 'rect' && (!roi || !supportsRoi)) || pendingJob?.state === 'queued' || pendingJob?.state === 'running'}
-          icon={<Play className="h-3.5 w-3.5" />}
-          aria-label={t("发起分析")}
-        >
-          {t("发起分析")}</Button>
-        <p className="font-mono text-[11px] text-ink-400">
-          {t(`切片 ${slide.width}×${slide.height} px`)}
-        </p>
-      </div>
-
-      {t(pendingJob ? (
-        <div className="rounded-xl border border-sand-300/70 bg-white p-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-ink">{t(pendingJob.kind_label || pendingJob.kind)}</span>
-            <span className="font-mono text-[11px] text-ink-400">
-              {t(STATE_LABEL[pendingJob.state] || pendingJob.state)}
-            </span>
-          </div>
-          {t(progress !== null ? (
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-sand-200">
-              <div className="h-full rounded-full bg-pine-600 transition-all" style={{ width: `${progress}%` }} />
-            </div>
-          ) : null)}
-          {t(pendingJob.state === 'queued' || pendingJob.state === 'running' ? (
-            <div className="mt-2">
-              <Spinner label={t("每 2 秒轮询任务状态…")} />
-            </div>
-          ) : null)}
-          {t(pendingJob.error_message ? (
-            <p className="mt-2 text-[11px] leading-relaxed text-coral-600">{t(pendingJob.error_message)}</p>
-          ) : null)}
-        </div>
-      ) : null)}
-
-      <div className="space-y-2">
-        <p className="lamina-label">{t("产物导出")}</p>
-        <Button
-          size="sm"
-          variant="secondary"
-          className="w-full"
-          onClick={onExportJob}
-          loading={exporting}
-          disabled={!canExport}
-          icon={<Package className="h-3.5 w-3.5" />}
-          aria-label={t("导出任务产物")}
-        >
-          {t("导出当前结果产物（ZIP）")}</Button>
-        <p className="text-[11px] leading-relaxed text-ink-400">
-          {t("压缩包包含任务摘要、指标 CSV、清单与矢量产物，不含原始切片图像。")}</p>
-      </div>
+  useEffect(() => { setKind(defaultKind) }, [defaultKind])
+  const current = kinds.find(item => item.kind === kind)
+  const region = analysisRegion(scope, roi, slide)
+  const issue = analysisIssue(current, region, slide)
+  const busy = creating || isAnalysisBusy(pendingJob)
+  const status = error ? '识别请求异常' : analysisStatus(pendingJob, kind, result, creating)
+  const saved = savedAnalysisRegion(result?.kind === kind ? result : null, slide)
+  const sameRegion = Boolean(region && saved && ['x', 'y', 'width', 'height'].every(key => region[key as keyof RoiRect] === saved[key as keyof RoiRect]))
+  const progress = pendingJob?.total_units ? Math.min(100, Math.round((pendingJob.done_units || 0) / pendingJob.total_units * 100)) : null
+  const exportControl = <div className="space-y-2">
+    <p className="lamina-label">{t('产物导出')}</p>
+    <Button size="sm" variant="secondary" className="w-full" onClick={onExportJob} loading={exporting} disabled={!canExport}
+      icon={<Package className="h-3.5 w-3.5" />} aria-label={t('导出任务产物')}>{t('导出当前结果产物（ZIP）')}</Button>
+    <p className="text-[11px] leading-relaxed text-ink-400">{t('压缩包包含任务摘要、指标 CSV、清单与矢量产物，不含原始切片图像。')}</p>
+  </div>
+  if (exportOnly) return exportControl
+  const number = (n: number) => n.toLocaleString('en-US')
+  const submit = () => { if (!busy && !issue && region) onCreateJob(analysisBody(kind, scope, region, device)) }
+  return <section id="model-analysis-controls" aria-label={t('模型识别控制栏')} className="space-y-3 border-b border-sand-300 bg-pine-50/60 p-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-sm font-semibold text-pine-700">{t('模型识别')}</h2>
+      <span role="status" aria-label={t('识别状态')} className="rounded-full border border-pine-600/30 bg-white px-3 py-1 text-xs text-pine-700">{t(status)}</span>
     </div>
-  )
+    <p className="text-xs text-ink-500">{t('选择模型不会自动运行。框选区域后点击开始识别；完成后自动显示结果，不改变缩放。')}</p>
+    <div className="grid items-end gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_90px_auto]">
+      <Field label={t('选择模型')}><Select aria-label={t('选择模型')} value={kind} disabled={creating} onChange={event => { setKind(event.target.value); onKindChange?.(event.target.value) }}>
+        {kinds.map(item => <option key={item.kind} value={item.kind}>{t(item.label)}</option>)}
+      </Select></Field>
+      <Field label={t('识别范围')}><Select aria-label={t('识别范围')} value={scope} disabled={busy} onChange={event => setScope(event.target.value as typeof scope)}>
+        <option value="rect" disabled={current?.supports_roi === false}>{t('当前 ROI')}</option><option value="whole_slide">{t('整张切片')}</option>
+      </Select></Field>
+      <Field label={t('设备')}><Select aria-label={t('设备')} value={device} disabled={busy} onChange={event => setDevice(event.target.value as typeof device)}><option value="cpu">CPU</option><option value="cuda">CUDA</option></Select></Field>
+      <Button size="sm" variant="primary" onClick={submit} loading={creating} disabled={busy || Boolean(issue) || (scope === 'rect' && current?.supports_roi === false)}
+        icon={result?.kind === kind ? <RefreshCw className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}>
+        {t(creating ? '正在提交' : isAnalysisBusy(pendingJob) ? '任务处理中' : result?.kind === kind ? '重新识别' : '开始识别')}
+      </Button>
+    </div>
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <Button size="sm" variant="secondary" onClick={() => { setScope('rect'); onDrawRoi?.() }} disabled={busy || current?.supports_roi === false} icon={<Scan className="h-3.5 w-3.5" />}>{t(roi ? '重新框选区域' : '框选识别区域')}</Button>
+      {saved && onUseSavedRegion ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => { setScope('rect'); onUseSavedRegion(saved) }}>{t('沿用上次范围')}</Button> : null}
+      <span>{t('本次范围')}：{region ? `${region.width} × ${region.height} px · ${number(region.width * region.height)} px` : t('尚未框选')}</span>
+      {current?.max_region_pixels ? <span>{t('单次上限')}：{number(current.max_region_pixels)} px</span> : null}
+    </div>
+    {issue ? <p role="status" className="text-xs text-coral-600">{t(issue)}</p> : null}
+    {current?.scope_note ? <p className="text-[11px] leading-relaxed text-ink-500">{t(current.scope_note)}</p> : null}
+    {saved ? <p className="text-xs text-pine-700">{t('当前显示的保存结果')}：X {saved.x} · Y {saved.y} · {saved.width} × {saved.height} px · {t('覆盖全片')} {(saved.width * saved.height / (slide.width * slide.height) * 100).toFixed(4)}%。{t('未分析区域保留原图，不代表阴性或漏检。')}{!sameRegion && roi ? ' ' + t('当前框选区域与保存结果不同，需点击开始或重新识别。') : ''}</p> : null}
+    {error ? <p role="alert" className="rounded-lg border border-coral-600/30 bg-white p-2 text-xs text-coral-600">{t(error)}</p> : null}
+    {pendingJob ? <div aria-label={t('当前任务进度')} className="rounded-lg border border-sand-300 bg-white p-2 text-xs">
+      <div className="flex flex-wrap justify-between gap-2"><span>{t(pendingJob.kind_label || pendingJob.kind)} · {pendingJob.id.slice(0, 8)}</span><span>{t(analysisStatus(pendingJob, pendingJob.kind, null, false))}{progress !== null ? ` · ${progress}% (${pendingJob.done_units || 0}/${pendingJob.total_units})` : ''}</span></div>
+      {progress !== null ? <div role="progressbar" aria-label={t('识别进度')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-2 h-1.5 overflow-hidden rounded-full bg-sand-200"><div className="h-full bg-pine-600 transition-all" style={{width: `${progress}%`}} /></div> : null}
+      {isAnalysisBusy(pendingJob) ? <Spinner label={t('正在处理，请勿重复提交；可继续浏览切片。')} /> : null}
+      {pendingJob.error_message ? <p role="alert" className="mt-2 text-coral-600">{t(pendingJob.error_message)}</p> : null}
+      {busy && result ? <p className="mt-2 text-ink-500">{t('正在显示旧结果；新任务完成后才会替换。')}</p> : null}
+    </div> : null}
+  </section>
 }

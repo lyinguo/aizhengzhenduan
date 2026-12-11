@@ -72,3 +72,37 @@ def test_public_analysis_context_preserves_project_permissions_and_persists_real
             demo.visible = True; slide.state = "archived"; db.commit()
             assert client.get(base).status_code == 404
 
+
+
+def test_shg_limits_are_disclosed_and_reject_without_silent_partial_jobs(monkeypatch):
+    monkeypatch.setattr(jobs.shg, "available", lambda: True)
+    monkeypatch.setattr(jobs, "_device_available", lambda *_: True)
+    monkeypatch.setattr(jobs.settings, "shg_max_pixels", 16_000_000)
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        owner = User(username="researcher", password_hash="test-unused")
+        project = Project(name="Research limits")
+        db.add_all([owner, project]); db.flush()
+        db.add(Membership(project_id=project.id, user_id=owner.id, role="researcher"))
+        slide = Slide(project_id=project.id, name="huge", state="ready", width0=87647, height0=74788)
+        db.add(slide); db.commit()
+        app = FastAPI(); install_error_handlers(app); app.include_router(jobs.router)
+        app.dependency_overrides[get_db] = lambda: db
+        app.dependency_overrides[get_current_user_optional] = lambda: owner
+        with TestClient(app) as client:
+            metadata = client.get(f"/projects/{project.id}/kinds").json()["items"]
+            assert next(row for row in metadata if row["kind"] == "virtual_shg")["max_region_pixels"] == 16_000_000
+            endpoint = f"/projects/{project.id}/slides/{slide.id}/jobs"
+            response = client.post(endpoint, json={"kind":"virtual_shg", "device":"cpu", "scope":{"type":"whole_slide"}})
+            assert response.status_code == 422
+            assert response.json()["error"]["details"] == {"max_region_pixels":16_000_000,"requested_pixels":87647*74788}
+            assert list(db.scalars(select(Job))) == []
+            body = {"kind":"virtual_shg", "device":"cpu", "scope":{"type":"rect", "geometry":{"min_x":100, "min_y":200, "max_x":2600, "max_y":2700}}}
+            accepted = client.post(endpoint, json=body)
+            assert accepted.status_code == 202
+            saved = db.get(Job, accepted.json()["id"])
+            assert saved.state == "queued" and saved.input_json["scope"]["geometry"] == body["scope"]["geometry"]
+            body["scope"]["geometry"]["max_x"] = 87647
+            response = client.post(endpoint, json=body)
+            assert response.status_code == 422 and len(list(db.scalars(select(Job)))) == 1

@@ -180,7 +180,7 @@ function LayersTab({
       <EmptyState
         title={t("当前模型暂无结果")}
         description={
-          t('暂无已保存结果不代表权重未安装。请在「分析」页签登录并框选ROI，调用模型生成这张切片的结果。')
+          t('暂无结果不代表权重未安装。请使用图像上方的识别控制栏选择模型、框选ROI并开始识别。')
         }
         action={
           hasAnalysisTab ? (
@@ -770,7 +770,7 @@ export default function RightPanel({
             vectorLoading={vectorLoading}
             mode={mode}
             hasAnalysisTab={true}
-            onGoAnalysis={() => onTabChange('analysis')}
+            onGoAnalysis={() => { const controls = document.getElementById('model-analysis-controls'); if (controls) controls.scrollIntoView({behavior: 'smooth', block: 'center'}); else onTabChange('analysis') }}
           />
         ) : null)}
 
@@ -816,6 +816,7 @@ export default function RightPanel({
         ) : null)}
 
         {tab === 'analysis' ? <div className="space-y-3">
+          <button className="w-full rounded-lg border border-pine-600 p-2 text-sm text-pine-700" onClick={() => document.getElementById('model-analysis-controls')?.scrollIntoView({behavior: 'smooth', block: 'center'})}>{t('前往图像上方的识别控制栏')}</button>
           {!isProject ? <>
             <p className="rounded-lg border border-pine-600/30 bg-pine-50 p-3 text-xs leading-relaxed">{t('真实切片可调用已接入模型。先框选ROI，再发起分析；任务、结果及坐标会保存，完成后自动加载，不改变当前缩放。')}</p>
             <label className="block text-xs">{t('已保存结果历史')}
@@ -832,6 +833,7 @@ export default function RightPanel({
             </> : <ErrorNotice error={kindsError} />}
           </> : (
           <ProjectPanel
+            exportOnly
             kinds={kinds}
             defaultKind={model?.kind || ''}
             roi={roi}

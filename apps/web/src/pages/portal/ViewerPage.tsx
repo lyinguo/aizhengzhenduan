@@ -15,6 +15,8 @@ import { resolveModel, primaryModels, groupModel } from '../../viewer/modelSelec
 import { stainCoverage } from '../../viewer/overlayGeometry'
 import { resultClassKeys, toggleIntensityRange, toggleSingleClass } from '../../viewer/layerSelection'
 import RightPanel from '../../viewer/RightPanel'
+import ProjectPanel from '../../viewer/ProjectPanel'
+import { isAnalysisBusy } from '../../viewer/analysisRequest'
 import Toolbar from '../../viewer/Toolbar'
 import ViewerCanvas from '../../viewer/ViewerCanvas'
 import { createDemoSource, createProjectSource } from '../../viewer/sources'
@@ -184,6 +186,11 @@ export default function ViewerPage() {
     setInterpretationError(null)
     setPendingJob(null)
     setPendingJobId(null)
+    setJobError(null)
+    setJobQueryError(null)
+    setCreatingJob(false)
+    submittedJobId.current = null
+    submittingSource.current = null
   }, [source])
 
   // ---------------------------------------------------------------- AI 解读
@@ -252,7 +259,12 @@ export default function ViewerPage() {
   const [creatingJob, setCreatingJob] = useState(false)
   const [pendingJob, setPendingJob] = useState<JobBrief | null>(null)
   const [pendingJobId, setPendingJobId] = useState<string | null>(null)
+  const [jobError, setJobError] = useState<string | null>(null)
+  const [jobQueryError, setJobQueryError] = useState<string | null>(null)
   const submittedJobId = useRef<string | null>(null)
+  const submittingSource = useRef<typeof source>(null)
+  const currentSource = useRef(source)
+  currentSource.current = source
   const [savingAnnotation, setSavingAnnotation] = useState(false)
   const [exporting, setExporting] = useState(false)
 
@@ -280,7 +292,7 @@ export default function ViewerPage() {
   }, [source])
 
   useEffect(() => {
-    if (source?.mode === 'demo' && source.projectId && kinds.length && searchParams.get('analysis_job')) {
+    if (source?.projectId && kinds.length && searchParams.get('analysis_job')) {
       setPendingJobId(searchParams.get('analysis_job'))
     }
     // Resume a persisted run once authorization has loaded, not on every poll.
@@ -297,26 +309,31 @@ export default function ViewerPage() {
 
   const handleCreateJob = useCallback(
     async (body: JobCreate) => {
-      if (!source?.createJob) return
+      if (!source?.createJob || submittingSource.current === source || isAnalysisBusy(pendingJob)) return
+      submittingSource.current = source
       setCreatingJob(true)
+      setJobError(null)
+      setJobQueryError(null)
+      stopPlayback()
       try {
         const job = await source.createJob(body)
+        if (currentSource.current !== source) return
         submittedJobId.current = job.id
         setPendingJob(job)
         setPendingJobId(job.id)
-        if (source.mode === 'demo') {
-          const next = new URLSearchParams(searchParams)
-          next.set('analysis_job', job.id)
-          navigate({ search: '?' + next.toString(), hash: location.hash }, { replace: true })
-        }
+        const next = new URLSearchParams(searchParams)
+        next.set('analysis_job', job.id)
+        navigate({ search: '?' + next.toString(), hash: location.hash }, { replace: true })
         pushToast('分析任务已提交', 'info')
       } catch (err) {
+        if (currentSource.current !== source) return
+        setJobError(`发起分析失败：${errorMessage(err)}`)
         pushToast(`发起分析失败：${errorMessage(err)}`, 'error')
       } finally {
-        setCreatingJob(false)
+        if (currentSource.current === source) { setCreatingJob(false); submittingSource.current = null }
       }
     },
-    [source, searchParams, navigate, location.hash],
+    [source, searchParams, navigate, location.hash, pendingJob, stopPlayback],
   )
 
   useEffect(() => {
@@ -328,6 +345,7 @@ export default function ViewerPage() {
         const job = await source.getJob!(pendingJobId)
         if (cancelled) return
         setPendingJob(job)
+        setJobQueryError(null)
         if (job.state === 'succeeded' || job.state === 'failed' || job.state === 'canceled') {
           setPendingJobId(null)
           if (job.state === 'succeeded') {
@@ -336,7 +354,11 @@ export default function ViewerPage() {
             const target = models.find((model) => model.kind === job.kind)
             // A persisted history ID must not override a different model tab
             // selected by the user before refreshing the page.
-            if (target && submittedJobId.current === job.id) handleModelSelect(target.key)
+            if (submittedJobId.current === job.id) {
+              if (target) handleModelSelect(target.key)
+              setViewMode('overlay')
+              setRoiTool(false)
+            }
             submittedJobId.current = null
             reload()
           } else {
@@ -347,8 +369,15 @@ export default function ViewerPage() {
         timer = window.setTimeout(poll, 2000)
       } catch (err) {
         if (cancelled) return
-        setPendingJobId(null)
+        if (err instanceof ApiError && [401, 403, 404].includes(err.status)) {
+          setPendingJobId(null)
+          setJobQueryError(`查询任务状态失败：${errorMessage(err)}`)
+          return
+        }
+        // A network hiccup is not an inference failure; keep polling the same ID.
+        setJobQueryError(`查询任务状态失败，将自动重试：${errorMessage(err)}`)
         pushToast(`查询任务状态失败：${errorMessage(err)}`, 'error')
+        timer = window.setTimeout(poll, 5000)
       }
     }
     timer = window.setTimeout(poll, 2000)
@@ -596,7 +625,7 @@ export default function ViewerPage() {
       <div className="viewer-heading mb-6 flex flex-wrap items-center justify-between gap-4">
         <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">LAMINA · PATHOLOGY EXPLORER</p>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-pine-700">{t('同一切片，五重洞察')}</h1>
-          <p className="mt-2 text-sm text-ink-500">{t('锁定一处组织，在已保存的模型结果之间切换，复核局部证据。')}</p></div>
+          <p className="mt-2 text-sm text-ink-500">{t('选择模型、框选组织、开始识别；保存结果后可切换对照和复核。')}</p></div>
         <div className="space-y-1 text-right">
           <Button disabled={!tour.available} onClick={handleModelPlayback} className="rounded-full bg-pine-600 px-6 text-white hover:bg-pine-700">{t(tour.running ? '暂停演示' : '播放多模态演示')}</Button>
           <p className="text-xs text-ink-400">{t('播放保持当前视野')}</p>
@@ -631,6 +660,17 @@ export default function ViewerPage() {
       />
 
       {!isProject ? <div className="border-b border-sand-300 px-3 py-2"><SlidePicker onSelect={(id) => { stopPlayback(); handleSlideChange(id) }} /></div> : null}
+      {slide ? kindsLoading ? <div className="p-3"><Spinner label={t('正在检查模型与分析权限…')} /></div> : kinds.length ? <ProjectPanel
+        key={`${source?.mode}:${source?.slideId}`}
+        kinds={kinds} defaultKind={activeModel?.kind || ''} roi={roi} slide={slide}
+        creating={creatingJob} pendingJob={pendingJob} result={result} error={jobError || jobQueryError}
+        onCreateJob={handleCreateJob} onKindChange={kind => {
+          const model = models.find(item => item.kind === kind)
+          if (model) { stopPlayback(); handleModelSelect(model.key) }
+          setJobError(null)
+        }} onDrawRoi={() => { stopPlayback(); setRoiTool(true) }} onUseSavedRegion={region => { stopPlayback(); setRoi(region); setRoiTool(false) }}
+        onExportJob={handleExportJob} exporting={exporting} canExport={Boolean(result)}
+      /> : <div className="p-3 text-sm"><button className="text-pine-700 underline" onClick={() => { setPanelTab('analysis'); setPanelOpen(true); setDrawerOpen(true) }}>{t('登录并分析当前切片')}</button></div> : null}
         <Toolbar
           viewMode={viewMode}
           onViewModeChange={handleViewModeChange}
@@ -669,7 +709,7 @@ export default function ViewerPage() {
           ) : null)}
         </div>
 
-        {!result && slide ? <div className="border-t border-sand-300 p-4 text-sm text-ink-500">{t('当前切片没有此模型的已保存结果。')} <button type="button" className="text-pine-700 underline" onClick={() => { setPanelTab('analysis'); setPanelOpen(true); setDrawerOpen(true) }}>{t('在当前切片上发起真实分析')}</button></div> : null}
+        {!result && slide ? <div className="border-t border-sand-300 p-4 text-sm text-ink-500">{t('当前切片没有此模型的已保存结果。')} <button type="button" className="text-pine-700 underline" onClick={() => { setPanelTab('analysis'); setPanelOpen(true); setDrawerOpen(true); document.getElementById('model-analysis-controls')?.scrollIntoView({behavior: 'smooth', block: 'center'}) }}>{t('在当前切片上发起真实分析')}</button></div> : null}
       </div>
       {panelOpen && slide ? <div onPointerDown={stopPlayback} className="viewer-panel hidden h-[820px] min-w-0 overflow-hidden rounded-2xl border border-white shadow-card lg:block">{panel}</div> : null}
       </div>

@@ -191,8 +191,10 @@ def create_job(
         maximum = {"virtual_her2": settings.virtual_stain_max_pixels,
                    "lung_segmentation": settings.lung_max_pixels, "virtual_shg": settings.shg_max_pixels,
                    "fine_tissue": settings.fine_tissue_max_pixels}[payload.kind]
-        if (_roi_pixel_area(scope) or slide.width0 * slide.height0) > maximum:
-            raise AppError("SCOPE_TOO_LARGE", "模型分析区域超过上限，请框选较小 ROI", 422)
+        requested = _roi_pixel_area(scope) or slide.width0 * slide.height0
+        if requested > maximum:
+            raise AppError("SCOPE_TOO_LARGE", f"模型分析区域 {requested:,} 像素，超过单次上限 {maximum:,} 像素；请缩小 ROI。没有启动新任务，也没有截取部分区域代替分析。", 422,
+                           {"requested_pixels": requested, "max_region_pixels": maximum})
     input_json = {
         "scope": scope,
         "roi": None if scope.get("type") == "whole_slide" else {
@@ -618,6 +620,18 @@ def list_kinds(
                 "needs_classifier": kind in NEEDS_CLASSIFIER,
                 "supports_roi": kind in ROI_KINDS,
                 "scope_note": scope_notes.get(kind),
+                "max_region_pixels": {
+                    "virtual_shg": settings.shg_max_pixels,
+                    "virtual_her2": settings.virtual_stain_max_pixels,
+                    "lung_segmentation": settings.lung_max_pixels,
+                    "fine_tissue": settings.fine_tissue_max_pixels,
+                    "nuclei_segmentation": (min(hovernext.CONTRACTS.get(settings.hovernext_profile, (None, None, 4_000_000, 4_000_000))[2], settings.hovernext_max_pixels)
+                                             if settings.research_models_enabled and settings.hovernext_base_url else 4_000_000),
+                }.get(kind),
+                "target_mpp": (hovernext.CONTRACTS.get(settings.hovernext_profile, (None, None))[1]
+                               if kind == "nuclei_segmentation" and settings.research_models_enabled and settings.hovernext_base_url else None),
+                "max_inference_pixels": (hovernext.CONTRACTS.get(settings.hovernext_profile, (None, None, None, None))[3]
+                                         if kind == "nuclei_segmentation" and settings.research_models_enabled and settings.hovernext_base_url else None),
             }
             for kind, label in KIND_LABELS.items()
             if kind != "virtual_her2" or virtual_stain.available()

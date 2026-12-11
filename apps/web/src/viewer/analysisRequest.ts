@@ -1,0 +1,51 @@
+import type { JobBrief, JobCreate, JobKindItem, JobResult, RoiRect, ViewerSlide } from './types'
+
+/** The preview and submitted bounds must agree, including fractional ROI edges. */
+export function analysisRegion(scope: 'whole_slide' | 'rect', roi: RoiRect | null, slide: ViewerSlide) {
+  if (scope === 'rect' && !roi) return null
+  const x = scope === 'rect' ? Math.max(0, Math.floor(roi!.x)) : 0
+  const y = scope === 'rect' ? Math.max(0, Math.floor(roi!.y)) : 0
+  const right = scope === 'rect' ? Math.min(slide.width, Math.ceil(roi!.x + roi!.width)) : slide.width
+  const bottom = scope === 'rect' ? Math.min(slide.height, Math.ceil(roi!.y + roi!.height)) : slide.height
+  return { x, y, width: right - x, height: bottom - y }
+}
+
+export function analysisIssue(kind: JobKindItem | undefined, region: RoiRect | null, slide: ViewerSlide): string | null {
+  if (!kind) return '当前模型不可运行，请检查模型与分析权限。'
+  if (!region) return '请先在组织上框选 ROI，再开始识别。'
+  const area = region.width * region.height
+  if (![region.x, region.y, region.width, region.height].every(Number.isFinite) || Math.min(region.width, region.height) <= 0) return '选区无效，请重新框选。'
+  if (kind.max_region_pixels && area > kind.max_region_pixels) return '选区超过单次分析上限，请缩小 ROI；不会自动裁掉或跳过部分选区。'
+  if (kind.target_mpp && kind.max_inference_pixels) {
+    const w = slide.mpp_x && slide.mpp_y ? Math.max(1, Math.round(region.width * slide.mpp_x / kind.target_mpp)) : region.width
+    const h = slide.mpp_x && slide.mpp_y ? Math.max(1, Math.round(region.height * slide.mpp_y / kind.target_mpp)) : region.height
+    if (w * h > kind.max_inference_pixels) return '选区按模型像素尺度转换后超限，请缩小 ROI。'
+  }
+  return null
+}
+
+export function analysisBody(kind: string, scope: 'whole_slide' | 'rect', region: RoiRect, device: 'cpu' | 'cuda'): JobCreate {
+  return { kind, device, scope: scope === 'whole_slide' ? { type: 'whole_slide' } : {
+    type: 'rect', geometry: { min_x: region.x, min_y: region.y, max_x: region.x + region.width, max_y: region.y + region.height },
+  } }
+}
+
+export const isAnalysisBusy = (job: JobBrief | null) => Boolean(job && ['queued', 'running', 'cancel_requested'].includes(job.state))
+
+export function analysisStatus(job: JobBrief | null, kind: string, result: JobResult | null, creating: boolean): string {
+  if (creating) return '正在提交识别任务'
+  if (job?.kind === kind) return ({ queued: '排队中', running: '识别中', succeeded: '识别完成', failed: '识别失败', canceled: '识别已取消', cancel_requested: '取消中' } as Record<string, string>)[job.state] || job.state
+  return result?.kind === kind ? '已有保存结果' : '尚未开始识别'
+}
+
+/** All kinds expose their submitted scope, rather than only virtual stains. */
+export function savedAnalysisRegion(result: JobResult | null, slide: ViewerSlide): RoiRect | null {
+  if (!result) return null
+  const summary = result.summary
+  const region = summary?.region
+  if (region && [region.x, region.y, region.width, region.height].every(Number.isFinite)) return region
+  const scope = summary?.scope
+  const g = scope?.geometry
+  if (g && [g.min_x, g.min_y, g.max_x, g.max_y].every(Number.isFinite)) return { x: g.min_x, y: g.min_y, width: g.max_x - g.min_x, height: g.max_y - g.min_y }
+  return scope?.type === 'whole_slide' ? { x: 0, y: 0, width: slide.width, height: slide.height } : null
+}
