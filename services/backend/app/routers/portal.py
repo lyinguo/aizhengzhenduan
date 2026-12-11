@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.core.errors import AppError
-from app.models.entities import DemoSlide, Job, Slide
+from app.core.deps import get_current_user, require_project_access
+from app.models.entities import DemoSlide, Job, Slide, User
 from app.services import tiles
 from app.services.interpretation import generate, slide_context
 from app.services.jobview import job_result, read_vector
@@ -93,10 +94,24 @@ def demo_slide_detail(slide_id: str, db: Annotated[Session, Depends(get_db)]) ->
             "levels": tiles.slide_levels(slide.source_path or ""),
         },
         "results": [
-            {**job_result(job), "artifact_dir": None}
+            {**job_result(job), "artifact_dir": None, "created_at": job.created_at.isoformat() + "Z"}
             for job in _demo_jobs(db, slide_id)
         ],
     }
+
+
+@router.get("/demo/slides/{slide_id}/analysis-context")
+def demo_analysis_context(
+    slide_id: str,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> dict:
+    """Resolve the existing authorized project; never grant public compute access."""
+    from app.routers.jobs import list_kinds
+
+    slide = _demo_slide(db, slide_id)
+    require_project_access(slide.project_id, db, user, min_role="researcher")
+    return {"project_id": slide.project_id, **list_kinds(slide.project_id, db, user)}
 
 
 def _demo_jobs(db: Session, slide_id: str) -> list[Job]:

@@ -96,6 +96,7 @@ export interface PortalShowcaseModel {
 
 export interface PortalDemoSlide {
   slide_id: string
+  result_kinds?: string[]
   title?: string | null
   description?: string | null
   organ_code?: string | null

@@ -3,6 +3,7 @@
  * 两者实现同一个 ViewerSource 契约，UI 组件只依赖契约。
  */
 import { api, apiFetch, apiUrl, withToken } from '../lib/api'
+import { selectResults } from './resultSelection'
 import {
   ANALYSIS_MODELS,
   SHOWCASE_KINDS,
@@ -77,6 +78,7 @@ function normalizeSlide(raw: Record<string, any>): ViewerSlide {
 function normalizeResult(raw: Record<string, any>): JobResult {
   return {
     job_id: String(raw.job_id ?? raw.id),
+    created_at: raw.created_at,
     kind: String(raw.kind),
     state: typeof raw.state === 'string' ? raw.state : undefined,
     algorithm_version: raw.algorithm_version ?? null,
@@ -101,10 +103,18 @@ async function loadShowcaseModels(): Promise<ShowcaseModel[]> {
   }
 }
 
-/** 公开演示数据源：无需登录。 */
-export function createDemoSource(slideId: string): ViewerSource {
+/** 浏览无需登录；发起/轮询/导出分析委托到已有项目，并保留其权限检查。 */
+export function createDemoSource(slideId: string, selectedJobId?: string | null): ViewerSource {
   const base = `/portal/demo/slides/${slideId}`
   let detail: Promise<SlideDetailPayload> | null = null
+  let preferredId = selectedJobId
+  let project: ViewerSource | null = null
+  const requireProject = () => {
+    if (!project) throw new Error('请先登录并加载分析权限')
+    return project
+  }
+  const history = async () => ((await loadDetail()).results || [])
+    .filter(item => SHOWCASE_KINDS.includes(String(item.kind))).map(normalizeResult)
   const loadDetail = () => {
     if (!detail) detail = api.get<SlideDetailPayload>(base)
     return detail
@@ -113,6 +123,7 @@ export function createDemoSource(slideId: string): ViewerSource {
   return {
     mode: 'demo',
     slideId,
+    get projectId() { return project?.projectId },
     invalidate() {
       detail = null
     },
@@ -134,18 +145,23 @@ export function createDemoSource(slideId: string): ViewerSource {
       return normalizeSlide(data.slide)
     },
     async getResults() {
-      const data = await loadDetail()
-      const newest = new Map<string, JobResult>()
-      for (const item of data.results || []) {
-        if (!SHOWCASE_KINDS.includes(String(item.kind))) continue
-        const current = normalizeResult(item)
-        const previous = newest.get(current.kind)
-        const whole = !current.summary?.scope || current.summary.scope.type === 'whole_slide'
-        const previousWhole = previous && (!previous.summary?.scope || previous.summary.scope.type === 'whole_slide')
-        if (!previous || whole || !previousWhole) newest.set(current.kind, current)
-      }
-      return Array.from(newest.values())
+      return selectResults(await history(), preferredId)
     },
+    getResultHistory: history,
+    selectResult(jobId) { preferredId = jobId },
+    async getKinds() {
+      project = null
+      const context = await api.get<{project_id: string; items: JobKindItem[]}>(`${base}/analysis-context`)
+      project = createProjectSource(context.project_id, slideId)
+      return context.items
+    },
+    async createJob(body) { return requireProject().createJob!(body) },
+    async getJob(id) {
+      const job = await requireProject().getJob!(id) as JobBrief & {slide_id: string}
+      if (job.slide_id !== slideId) throw new Error('任务不属于当前切片')
+      return job
+    },
+    async exportJob(id) { return requireProject().exportJob!(id) },
     async getVector(jobId) {
       return api.get<VectorPayload>(`/portal/demo/jobs/${jobId}/vector`)
     },

@@ -55,7 +55,8 @@ def test_native_tiles_stitch_without_overlap_shift_and_reuse_cache(reader):
 def test_scaled_read_projects_level_zero_coordinates_exactly(reader):
     r, _ = reader
     np.testing.assert_array_equal(r.read_region(4003, 4047, 321, 243, 3), pattern(500, 505, 41, 31))
-    assert r.metadata().mpp_x is None and r.metadata().mpp_y is None
+    assert r.metadata().mpp_x == .25 and r.metadata().mpp_y == .25
+    assert 'MD5-verified raw SVS' in r.metadata().extra['calibration']
     assert r.metadata().extra['file_checksum_locally_verified'] is False
 
 
@@ -140,7 +141,12 @@ def test_catalog_registration_preserves_private_slides_and_is_idempotent(tmp_pat
         db.commit()
         first = gdc_demos.register(db, 'admin')
         assert len(first) == 6
+        existing = db.get(Slide, first[0]['slide_id'])
+        existing.mpp_x = existing.mpp_y = existing.objective_power = None
+        db.commit()
         gdc_demos.register(db, 'admin')
+        db.refresh(existing)
+        assert existing.mpp_x == .25 and existing.mpp_y == .25 and existing.objective_power == 40
         assert db.scalar(select(func.count()).select_from(Project)) == 2
         assert db.scalar(select(func.count()).select_from(Slide)) == 8
         assert db.scalar(select(func.count()).select_from(DemoSlide)) == 7

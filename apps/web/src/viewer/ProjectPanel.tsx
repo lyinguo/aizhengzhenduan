@@ -1,4 +1,4 @@
-/** 项目模式专属：发起新分析、任务进度与产物导出。 */
+/** 授权分析面板：项目切片及公开切片复用真实任务、进度与产物导出。 */
 import { useEffect, useState } from 'react'
 import { Play, Package } from 'lucide-react'
 import { Button, Field, Select, Spinner } from '../components/ui'
@@ -18,6 +18,7 @@ interface ProjectPanelProps {
   onExportJob: () => void
   exporting: boolean
   canExport: boolean
+  publicSlide?: boolean
 }
 
 const STATE_LABEL: Record<string, string> = {
@@ -40,10 +41,11 @@ export default function ProjectPanel({
   onExportJob,
   exporting,
   canExport,
+  publicSlide = false,
 }: ProjectPanelProps) {
   useI18n()
   const [kind, setKind] = useState(defaultKind)
-  const [scope, setScope] = useState<'whole_slide' | 'rect'>('whole_slide')
+  const [scope, setScope] = useState<'whole_slide' | 'rect'>(() => publicSlide || slide.width * slide.height > 4_000_000 ? 'rect' : 'whole_slide')
   const [device, setDevice] = useState<'cpu' | 'cuda'>('cpu')
 
   useEffect(() => {
@@ -81,6 +83,8 @@ export default function ProjectPanel({
   return (
     <div className="space-y-4">
       <div className="space-y-3 rounded-xl border border-sand-300/70 bg-sand-100/70 p-3">
+        {publicSlide ? <p className="text-xs leading-relaxed text-ink-500">{t('大切片请用B框选小区域。CPU推理需要时间；安装权重不会自动为每张切片计算所有结果。')}</p> : null}
+        {current?.scope_note ? <p className="text-xs leading-relaxed text-coral-600">{t(current.scope_note)}</p> : null}
         <Field label={t("分析类型")}>
           <Select aria-label={t("分析类型")} value={kind} onChange={(event) => setKind(event.target.value)}>
             {t(kinds.map((item) => (
@@ -129,7 +133,7 @@ export default function ProjectPanel({
           className="w-full"
           onClick={submit}
           loading={creating}
-          disabled={!kinds.length || (scope === 'rect' && !roi)}
+          disabled={!current || (scope === 'rect' && (!roi || !supportsRoi)) || pendingJob?.state === 'queued' || pendingJob?.state === 'running'}
           icon={<Play className="h-3.5 w-3.5" />}
           aria-label={t("发起分析")}
         >

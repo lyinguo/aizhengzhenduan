@@ -81,6 +81,7 @@ export type ResultSummary = Record<string, any>
 
 export interface JobResult {
   job_id: string
+  created_at?: string
   kind: string
   state?: string
   algorithm_version?: string | null
@@ -193,6 +194,7 @@ export interface JobKindItem {
   label: string
   needs_classifier: boolean
   supports_roi: boolean
+  scope_note?: string
 }
 
 export interface JobBrief {
@@ -268,7 +270,7 @@ export interface ViewerSource {
   thumbnailUrl(): string
   overlayUrl(jobId: string, z: number, x: number, y: number, classes: string[], intensityRange?: IntensityRange | null): string
 
-  // ---- 以下仅项目模式提供 ----
+  // ---- 已授权的分析能力；公开切片依然通过所属项目鉴权 ----
   getKinds?(): Promise<JobKindItem[]>
   createJob?(body: JobCreate): Promise<JobBrief>
   getJob?(jobId: string): Promise<JobBrief>
@@ -276,6 +278,8 @@ export interface ViewerSource {
   createAnnotation?(body: AnnotationCreate): Promise<AnnotationItem>
   /** 导出任务产物（fetch + Authorization + Blob 下载） */
   exportJob?(jobId: string): Promise<void>
+  getResultHistory?(): Promise<JobResult[]>
+  selectResult?(jobId: string | null): void
 }
 
 /** showcase_models 不可用时的兜底页签（kind 与后端一致）。 */

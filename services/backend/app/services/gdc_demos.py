@@ -67,10 +67,19 @@ def register(db, actor_id):
             db.add(slide)
         elif slide.project_id != PROJECT_ID or slide.source_path != str(descriptor):
             raise ValueError("Existing slide identity differs; refusing to overwrite")
+        else:
+            if (slide.width0, slide.height0) != (meta.width0, meta.height0):
+                raise ValueError("Existing slide dimensions differ; refusing to change calibration")
+            for field in ("mpp_x", "mpp_y", "objective_power"):
+                value = getattr(meta, field)
+                if value is not None:
+                    setattr(slide, field, value)
         demo = db.scalar(select(DemoSlide).where(DemoSlide.slide_id == sid))
         if demo is None:
             db.add(DemoSlide(slide_id=sid, title=entry["title"], organ_code=entry["cohort"],
-                description="GDC公开原片，官方瓦片流式读取；无本项目预计算模型结果。", order_index=10+index, visible=True))
+                description="GDC公开原片，官方瓦片流式读取；可在分析页签框选ROI并运行模型。", order_index=10+index, visible=True))
+        elif demo.description == "GDC公开原片，官方瓦片流式读取；无本项目预计算模型结果。":
+            demo.description = "GDC公开原片，官方瓦片流式读取；可在分析页签框选ROI并运行模型。"
         rows.append({"slide_id": sid, "file_id": entry["file_id"], "width": meta.width0, "height": meta.height0})
     db.commit()
     return rows

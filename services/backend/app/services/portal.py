@@ -133,6 +133,11 @@ def portal_payload(db: Session) -> dict:
             if model["kind"] == "nuclei_segmentation":
                 model.update({"title": "细胞核分割与分型", "subtitle": "细胞实例分析", "badge": "NUCLEI",
                               "description": "新研究任务可使用HoVer-NeXt；已有结果保留其实际模型与分类。"})
+    saved_kinds: dict[str, set[str]] = {}
+    for sid, kind in db.execute(select(Job.slide_id, Job.kind).join(DemoSlide, DemoSlide.slide_id == Job.slide_id)
+                               .where(DemoSlide.visible.is_(True), Job.state == "succeeded")):
+        if kind != "patch_index":
+            saved_kinds.setdefault(sid, set()).add(kind)
     for demo in db.scalars(select(DemoSlide).order_by(DemoSlide.order_index)):
         if not demo.visible:
             continue
@@ -152,6 +157,7 @@ def portal_payload(db: Session) -> dict:
                 "mpp_y": slide.mpp_y,
                 "objective_power": slide.objective_power,
                 "tags": slide.tags,
+                "result_kinds": sorted(saved_kinds.get(slide.id, set())),
             }
         )
 

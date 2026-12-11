@@ -81,10 +81,12 @@ export default function ViewerPage() {
   const source = useMemo(() => {
     if (isProject) return createProjectSource(projectId as string, slideParam as string)
     if (!demoSlideId) return null
-    return createDemoSource(demoSlideId)
+    // The selected run is read initially, then changed in place without resetting
+    // the source/camera every time the URL or model tab changes.
+    return createDemoSource(demoSlideId, searchParams.get('analysis_job'))
   }, [isProject, projectId, slideParam, demoSlideId])
 
-  const { models, slideOptions, slide, results, annotations, loading, error, reload } = useViewerData(source)
+  const { models, slideOptions, slide, results, history, annotations, loading, error, reload } = useViewerData(source)
 
   const [modelKey, setModelKey] = useState(() => searchParams.get('model') || '')
   const activeModel = resolveModel(models, modelKey)
@@ -245,9 +247,12 @@ export default function ViewerPage() {
 
   // ---------------------------------------------------------------- 项目模式：发起分析与轮询
   const [kinds, setKinds] = useState<JobKindItem[]>([])
+  const [kindsError, setKindsError] = useState<unknown>(null)
+  const [kindsLoading, setKindsLoading] = useState(false)
   const [creatingJob, setCreatingJob] = useState(false)
   const [pendingJob, setPendingJob] = useState<JobBrief | null>(null)
   const [pendingJobId, setPendingJobId] = useState<string | null>(null)
+  const submittedJobId = useRef<string | null>(null)
   const [savingAnnotation, setSavingAnnotation] = useState(false)
   const [exporting, setExporting] = useState(false)
 
@@ -257,18 +262,38 @@ export default function ViewerPage() {
       return
     }
     let cancelled = false
+    setKinds([])
+    setKindsError(null)
+    setKindsLoading(true)
     source
       .getKinds()
       .then((items) => {
         if (!cancelled) setKinds(items)
       })
-      .catch(() => {
-        if (!cancelled) setKinds([])
+      .catch((err) => {
+        if (!cancelled) { setKinds([]); setKindsError(err) }
       })
+      .finally(() => { if (!cancelled) setKindsLoading(false) })
     return () => {
       cancelled = true
     }
   }, [source])
+
+  useEffect(() => {
+    if (source?.mode === 'demo' && source.projectId && kinds.length && searchParams.get('analysis_job')) {
+      setPendingJobId(searchParams.get('analysis_job'))
+    }
+    // Resume a persisted run once authorization has loaded, not on every poll.
+  }, [source, kinds])
+
+  const handleSelectResult = (id: string | null) => {
+    source?.selectResult?.(id)
+    const next = new URLSearchParams(searchParams)
+    if (id) next.set('analysis_job', id)
+    else next.delete('analysis_job')
+    navigate({ search: '?' + next.toString(), hash: location.hash }, { replace: true })
+    reload()
+  }
 
   const handleCreateJob = useCallback(
     async (body: JobCreate) => {
@@ -276,8 +301,14 @@ export default function ViewerPage() {
       setCreatingJob(true)
       try {
         const job = await source.createJob(body)
+        submittedJobId.current = job.id
         setPendingJob(job)
         setPendingJobId(job.id)
+        if (source.mode === 'demo') {
+          const next = new URLSearchParams(searchParams)
+          next.set('analysis_job', job.id)
+          navigate({ search: '?' + next.toString(), hash: location.hash }, { replace: true })
+        }
         pushToast('分析任务已提交', 'info')
       } catch (err) {
         pushToast(`发起分析失败：${errorMessage(err)}`, 'error')
@@ -285,7 +316,7 @@ export default function ViewerPage() {
         setCreatingJob(false)
       }
     },
-    [source],
+    [source, searchParams, navigate, location.hash],
   )
 
   useEffect(() => {
@@ -300,9 +331,13 @@ export default function ViewerPage() {
         if (job.state === 'succeeded' || job.state === 'failed' || job.state === 'canceled') {
           setPendingJobId(null)
           if (job.state === 'succeeded') {
+            source.selectResult?.(job.id)
             pushToast('分析完成，已加载最新结果', 'success')
             const target = models.find((model) => model.kind === job.kind)
-            if (target) handleModelSelect(target.key)
+            // A persisted history ID must not override a different model tab
+            // selected by the user before refreshing the page.
+            if (target && submittedJobId.current === job.id) handleModelSelect(target.key)
+            submittedJobId.current = null
             reload()
           } else {
             pushToast(job.error_message || (job.state === 'failed' ? '分析任务失败' : '分析任务已取消'), 'error')
@@ -540,6 +575,10 @@ export default function ViewerPage() {
       interpretationError={interpretationError}
       onInterpret={handleInterpret}
       kinds={kinds}
+      kindsError={kindsError}
+      kindsLoading={kindsLoading}
+      history={history}
+      onSelectResult={handleSelectResult}
       onCreateJob={handleCreateJob}
       creatingJob={creatingJob}
       pendingJob={pendingJob}
@@ -630,7 +669,7 @@ export default function ViewerPage() {
           ) : null)}
         </div>
 
-        {!result && slide ? <div className="border-t border-sand-300 p-4 text-sm text-ink-500">{t('当前切片没有此模型的已保存结果。')} {!isProject ? <a href="/console" className="text-pine-700 underline">{t('登录工作台，上传切片并运行真实分析')}</a> : t('请在分析面板发起任务。')}</div> : null}
+        {!result && slide ? <div className="border-t border-sand-300 p-4 text-sm text-ink-500">{t('当前切片没有此模型的已保存结果。')} <button type="button" className="text-pine-700 underline" onClick={() => { setPanelTab('analysis'); setPanelOpen(true); setDrawerOpen(true) }}>{t('在当前切片上发起真实分析')}</button></div> : null}
       </div>
       {panelOpen && slide ? <div onPointerDown={stopPlayback} className="viewer-panel hidden h-[820px] min-w-0 overflow-hidden rounded-2xl border border-white shadow-card lg:block">{panel}</div> : null}
       </div>

@@ -1,5 +1,7 @@
 /** 右侧面板：图层 / 分布统计 / ROI 区域 / AI 解读 / 分析（项目模式）。 */
 import { useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
+import { ApiError } from '../lib/api'
 import { ChevronRight, Eraser, Maximize2, BookmarkPlus } from 'lucide-react'
 import { Button, EmptyState, Input, Tabs, ErrorNotice, Spinner, type TabItem } from '../components/ui'
 import { MAX_NUCLEI } from './nucleiSelection'
@@ -72,6 +74,10 @@ interface RightPanelProps {
   interpretationError: unknown
   onInterpret: () => void
   kinds: JobKindItem[]
+  kindsError: unknown
+  kindsLoading: boolean
+  history: JobResult[]
+  onSelectResult: (id: string | null) => void
   onCreateJob: (body: JobCreate) => void
   creatingJob: boolean
   pendingJob: JobBrief | null
@@ -174,9 +180,7 @@ function LayersTab({
       <EmptyState
         title={t("当前模型暂无结果")}
         description={
-          t(mode === 'project'
-            ? '可以在「分析」页签发起一次新的分析任务。'
-            : '演示切片仅预计算了部分模型结果，请切换其他模型页签。')
+          t('暂无已保存结果不代表权重未安装。请在「分析」页签登录并框选ROI，调用模型生成这张切片的结果。')
         }
         action={
           hasAnalysisTab ? (
@@ -691,6 +695,10 @@ export default function RightPanel({
   interpretationError,
   onInterpret,
   kinds,
+  kindsError,
+  kindsLoading,
+  history,
+  onSelectResult,
   onCreateJob,
   creatingJob,
   pendingJob,
@@ -704,6 +712,7 @@ export default function RightPanel({
 }: RightPanelProps) {
   useI18n()
   const isProject = mode === 'project'
+  const location = useLocation()
   const legend = resultLegend(result)
   const classesFiltered = legend.length > 0 && (visibleClasses.length !== legend.length || legend.some(item => !visibleClasses.includes(item.key)))
   const filterActive = classesFiltered || intensityRange !== null
@@ -712,7 +721,7 @@ export default function RightPanel({
     { key: 'stats', label: '分布统计' },
     { key: 'roi', label: 'ROI 区域' },
     { key: 'ai', label: 'AI 解读' },
-    ...(isProject ? [{ key: 'analysis', label: '分析' }] : []),
+    { key: 'analysis', label: '分析' },
   ]
 
   const roiLabel = roi
@@ -760,7 +769,7 @@ export default function RightPanel({
             vector={vector}
             vectorLoading={vectorLoading}
             mode={mode}
-            hasAnalysisTab={isProject}
+            hasAnalysisTab={true}
             onGoAnalysis={() => onTabChange('analysis')}
           />
         ) : null)}
@@ -806,7 +815,22 @@ export default function RightPanel({
           </>
         ) : null)}
 
-        {t(tab === 'analysis' && isProject ? (
+        {tab === 'analysis' ? <div className="space-y-3">
+          {!isProject ? <>
+            <p className="rounded-lg border border-pine-600/30 bg-pine-50 p-3 text-xs leading-relaxed">{t('真实切片可调用已接入模型。先框选ROI，再发起分析；任务、结果及坐标会保存，完成后自动加载，不改变当前缩放。')}</p>
+            <label className="block text-xs">{t('已保存结果历史')}
+              <select aria-label={t('已保存结果历史')} className="mt-1 w-full rounded-lg border border-sand-300 bg-white p-2" value={result?.job_id || ''} onChange={event => onSelectResult(event.target.value || null)}>
+                <option value="">{t('使用默认结果')}</option>
+                {history.filter(item => item.kind === model?.kind).slice().reverse().map(item => <option key={item.job_id} value={item.job_id}>{item.created_at ? new Date(item.created_at).toLocaleString() : ''} · {item.job_id.slice(0,8)} · {t(describeScope(item))}</option>)}
+              </select>
+            </label>
+          </> : null}
+          {kindsLoading ? <Spinner label={t('正在检查模型与分析权限…')} /> : kindsError ? <>
+            {kindsError instanceof ApiError && kindsError.status === 401 ? <>
+              <p className="text-xs text-ink-500">{t('浏览无需登录；运行模型需要已有项目的研究员权限。登录后返回当前切片。')}</p>
+              <Link className="lamina-button inline-flex border border-pine-600 rounded-lg p-2 text-sm" to={'/console/login?redirect=' + encodeURIComponent(location.pathname + location.search + location.hash)}>{t('登录并分析当前切片')}</Link>
+            </> : <ErrorNotice error={kindsError} />}
+          </> : (
           <ProjectPanel
             kinds={kinds}
             defaultKind={model?.kind || ''}
@@ -817,9 +841,11 @@ export default function RightPanel({
             onCreateJob={onCreateJob}
             onExportJob={onExportJob}
             exporting={exporting}
-            canExport={Boolean(result?.export_url)}
+            canExport={Boolean(result)}
+            publicSlide={!isProject}
           />
-        ) : null)}
+          )}
+        </div> : null}
       </div>
     </aside>
   )

@@ -599,6 +599,17 @@ def list_kinds(
     user: Annotated[User, Depends(get_current_user)],
 ) -> dict:
     require_project_access(project_id, db, user)
+    scope_notes = {
+        "tissue_semantic": "当前为已部署图块分类器，不能等同于跨器官18类逐像素分割；需按训练标签解释。",
+        "tumor_heatmap": "当前为已部署分类器的肿瘤概率网格，不等同于TCGACancerMaps专用癌种模型。",
+        "virtual_her2": "BCI乳腺研究权重用于虚拟预测，不能替代真实HER2免疫组化；其他器官未经验证。",
+        "virtual_shg": "H&E-to-SHG研究模型输出虚拟信号，不能等同于真实SHG检测；请核对训练域与倍率。",
+        "lung_segmentation": "仅为肺腺癌研究基线，已有真实样例漏检记录；不适用于膀胱等器官。",
+        "fine_tissue": "PathMNIST九类模型的训练范围为结直肠组织，不能代表其他器官分类能力。",
+        "nuclei_segmentation": ("Lizard七类细胞模型的训练范围为结直肠；其他器官属于未验证域。"
+                                  if settings.hovernext_profile == "lizard-mitosis" else
+                                  "细胞类别由当前实际权重决定；请核对结果中的模型来源、类别与像素尺度。"),
+    }
     return {
         "items": [
             {
@@ -606,6 +617,7 @@ def list_kinds(
                 "label": label,
                 "needs_classifier": kind in NEEDS_CLASSIFIER,
                 "supports_roi": kind in ROI_KINDS,
+                "scope_note": scope_notes.get(kind),
             }
             for kind, label in KIND_LABELS.items()
             if kind != "virtual_her2" or virtual_stain.available()

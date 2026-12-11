@@ -16,6 +16,7 @@ export interface ViewerData {
   slideOptions: SlideOption[]
   slide: ViewerSlide | null
   results: JobResult[]
+  history: JobResult[]
   annotations: AnnotationItem[]
   loading: boolean
   error: unknown
@@ -28,6 +29,7 @@ export function useViewerData(source: ViewerSource | null): ViewerData {
   const [slideOptions, setSlideOptions] = useState<SlideOption[]>([])
   const [slide, setSlide] = useState<ViewerSlide | null>(null)
   const [results, setResults] = useState<JobResult[]>([])
+  const [history, setHistory] = useState<JobResult[]>([])
   const [annotations, setAnnotations] = useState<AnnotationItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
@@ -50,13 +52,15 @@ export function useViewerData(source: ViewerSource | null): ViewerData {
       source.getSlide(),
       source.getResults(),
       source.getAnnotations ? source.getAnnotations().catch(() => [] as AnnotationItem[]) : Promise.resolve([]),
+      source.getResultHistory ? source.getResultHistory() : Promise.resolve([] as JobResult[]),
     ])
-      .then(([nextModels, nextOptions, nextSlide, nextResults, nextAnnotations]) => {
+      .then(([nextModels, nextOptions, nextSlide, nextResults, nextAnnotations, nextHistory]) => {
         if (cancelled) return
         setModels(nextModels)
         setSlideOptions(nextOptions)
         setSlide(nextSlide)
         setResults(nextResults)
+        setHistory(nextHistory)
         setAnnotations(nextAnnotations)
         setLoading(false)
       })
@@ -65,6 +69,7 @@ export function useViewerData(source: ViewerSource | null): ViewerData {
         setError(err)
         setSlide(null)
         setResults([])
+        setHistory([])
         setLoading(false)
       })
     return () => {
@@ -72,7 +77,7 @@ export function useViewerData(source: ViewerSource | null): ViewerData {
     }
   }, [source, token])
 
-  return { models, slideOptions, slide, results, annotations, loading, error, reload }
+  return { models, slideOptions, slide, results, history, annotations, loading, error, reload }
 }
 
 export interface VectorData {

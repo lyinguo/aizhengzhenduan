@@ -73,6 +73,7 @@ function SlideRow({ slide }: { slide: PortalDemoSlide }) {
         </div>
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-ink group-hover:text-pine-700">{t(title)}</p>
+          <p className="mt-1 text-xs text-pine-700">{t('已保存结果类型')} · {slide.result_kinds?.length ?? 0} · {t('打开后可运行区域分析')}</p>
           {t(slide.description ? (
             <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-500">{t(slide.description)}</p>
           ) : null)}
@@ -124,6 +125,7 @@ export function ModelShowcase({ section, models, slides, index = '03' }: ModelSh
           {t(section?.subtitle ? (
             <p className="mt-3 text-sm leading-relaxed text-ink-500 sm:text-base">{t(section.subtitle)}</p>
           ) : null)}
+          <p className="mt-3 text-sm leading-relaxed text-ink-500">{t('选择下方真实切片，在「分析」页签登录、框选ROI并调用模型。未计算的模型显示暂无结果；完成后会保存并自动显示，模型适用范围以实际训练任务为准。')}</p>
         </div>
 
         {t(models.length ? (

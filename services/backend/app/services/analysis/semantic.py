@@ -85,7 +85,9 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
     if not valid.any():
         raise RuntimeError("NO_VALID_CELLS")
 
-    block = 32
+    # Bound native reads and omit blocks outside the requested ROI. A small ROI
+    # must not stream every level-0 pixel of a multi-gigapixel slide.
+    block = max(1, min(32, int(4096 / ds)))
     class_grid = np.zeros((grid_h, grid_w), dtype=np.uint8)
     prob_grid = np.zeros((grid_h, grid_w), dtype=np.uint8)
     t0 = time.monotonic()
@@ -99,10 +101,18 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
                 raise RuntimeError("CANCELLED")
             w = min(block, grid_w - gx)
             h = min(block, grid_h - gy)
-            region = reader.read_region(int(gx * ds), int(gy * ds), int(w * ds), int(h * ds), 0)
-            if region.shape[0] != int(h * ds) or region.shape[1] != int(w * ds):
+            ys, xs = np.nonzero(valid[gy : gy + h, gx : gx + w])
+            if not len(xs):
+                done_blocks += 1
+                ctx.report("compute", done_blocks, total_blocks)
+                continue
+            left, top = int(xs.min()), int(ys.min())
+            right, bottom = int(xs.max()) + 1, int(ys.max()) + 1
+            native_w, native_h = int((right - left) * ds), int((bottom - top) * ds)
+            region = reader.read_region(int((gx + left) * ds), int((gy + top) * ds), native_w, native_h, 0)
+            if region.shape[0] != native_h or region.shape[1] != native_w:
                 region = np.asarray(
-                    Image.fromarray(region).resize((int(w * ds), int(h * ds)), Image.BILINEAR)
+                    Image.fromarray(region).resize((native_w, native_h), Image.BILINEAR)
                 )
             patches: list[np.ndarray] = []
             coords: list[tuple[int, int]] = []
@@ -110,7 +120,7 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
                 for cx in range(w):
                     if not valid[gy + cy, gx + cx]:
                         continue
-                    patch = region[int(cy * ds) : int((cy + 1) * ds), int(cx * ds) : int((cx + 1) * ds)]
+                    patch = region[int((cy - top) * ds) : int((cy - top + 1) * ds), int((cx - left) * ds) : int((cx - left + 1) * ds)]
                     if patch.size == 0:
                         continue
                     if _is_background(patch):
