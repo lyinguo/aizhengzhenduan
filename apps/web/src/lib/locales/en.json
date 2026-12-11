@@ -691,5 +691,14 @@
   "查看结果区域": "View result region",
   "播放多模态演示": "Play multimodal demo",
   "播放保持当前视野": "Playback preserves the current view",
-  "以下引导仅在点击时执行": "Guide actions run only when clicked"
+  "以下引导仅在点击时执行": "Guide actions run only when clicked",
+  "虚拟染色结果范围": "Virtual stain result coverage",
+  "局部虚拟染色结果": "Partial virtual stain result",
+  "全片虚拟染色结果": "Whole-slide virtual stain result",
+  "覆盖全片": "Slide coverage",
+  "未分析区域保留原图，虚线框标出已分析范围。": "Unanalyzed areas retain the original image. The dashed outline marks the analyzed region.",
+  "已保存结果覆盖整张切片。": "The saved result covers the entire slide.",
+  "切换模型和显示模式保持当前视野。": "Switching models and display modes preserves the current view.",
+  "定位已分析区域（缩放）": "Zoom to analyzed region",
+  "已分析区域边界": "Analyzed region outline"
 }

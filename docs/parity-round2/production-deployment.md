@@ -4,6 +4,8 @@
 
 ## 运行和启动
 
+2026-12-11后续：[SHG/HER2完整覆盖与视野修复](stain-coverage-view-fix.md)。显示模式切换不再触发ROI定位；合成演示片已通过原API和真实权重补算6001×4503整片结果，两项覆盖100%。API/worker统一配置像素上限32000000，其余原数据保留。
+
 2026-12-11后续：[修复演示突然放大](playback-view-fix.md)。顶部只轮播已保存模型并保持视野，四步引导手动执行。仅更新Web，API/worker、数据库及模型服务不变。
 
 2026-12-11更新：[修复旧SHG/HER2叠加无显示及局部结果定位](legacy-stain-overlay-fix.md)，完整服务器101项回归、原链接实际浏览器及PNG导出验收通过；原预测和五项入口保留。
@@ -53,7 +55,7 @@ ssh -N -F NUL -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes -i C:\Users\lyg\
 | 服务 | 实际镜像 | 镜像ID |
 |---|---|---|
 | api / worker | lamina-workbench-api:stain-overlay-20261211 | 693445c78a6c17b16e6732052357408267112ee78ab07eeb5c0b8fd1e4b526e8 |
-| web | lamina-workbench-web:playback-view-20261211 | 6733c745436da14c0ce947aa7221b0424e3b9b0b54a7a07073e67de64bfe8615 |
+| web | lamina-workbench-web:stain-coverage-20261211 | 44d11c6661eb1f7ed30cccb44f88470a376349718a60b2020def0f57863afded |
 | report-llm | lamina-report-llm:b12977 | bf168ef701f2ad4370784ce8c4eaf698cfb7020b82328d0d7df9c69be218e8bd |
 | hovernext | lamina-hovernext:round2 | a7e6e6812ac54c6bd8bda99ca297a36b7988b7047d01c92acf30ad36bd3473de |
 | mysql（原容器） | docker.m.daocloud.io/library/mysql:8.0 | 6cd09145362dfe6831b14545de3d5fd6cc75c37cfd6ef8561429c1fc73518b39 |

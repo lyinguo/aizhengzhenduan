@@ -16,7 +16,7 @@ import VectorLayer, { MAX_NUCLEI } from './VectorLayer'
 import { createBaseTileSource, createOverlayTileSource } from './tileSources'
 import { isNucleiVector, isSimilarVector } from './types'
 import { viewportStore } from './viewportStore'
-import { isRasterOverlay } from './overlayGeometry'
+import { isRasterOverlay, partialStainBounds } from './overlayGeometry'
 import type {
   AnnotationItem,
   JobResult,
@@ -94,6 +94,7 @@ export default function ViewerCanvas({
   const vectorSvgRef = useRef<SVGSVGElement>(null)
   const roiSvgRef = useRef<SVGSVGElement>(null)
   const annotationSvgRef = useRef<SVGSVGElement>(null)
+  const coverageSvgRef = useRef<SVGSVGElement>(null)
 
   const viewerRef = useRef<OpenSeadragon.Viewer | null>(null)
   const baseItemRef = useRef<OpenSeadragon.TiledImage | null>(null)
@@ -425,7 +426,7 @@ export default function ViewerCanvas({
       const ctx = output.getContext('2d')
       if (!ctx) throw new Error('无法创建导出画布')
       ctx.drawImage(canvas, 0, 0, width, height)
-      for (const svg of [annotationSvgRef.current, vectorSvgRef.current, roiSvgRef.current]) {
+      for (const svg of [annotationSvgRef.current, coverageSvgRef.current, vectorSvgRef.current, roiSvgRef.current]) {
         if (!svg) continue
         ctx.save()
         if (svg === vectorSvgRef.current) {
@@ -481,6 +482,7 @@ export default function ViewerCanvas({
   const query = (result?.summary?.query as { x: number; y: number; size: number } | undefined) ?? null
   const nucleiTruncated = isNucleiVector(vector) && vector.instances.length > MAX_NUCLEI
   const showVector = overlayVisible && !!vector
+  const stainBounds = overlayVisible ? partialStainBounds(result, slide) : null
   const roiClip = roi && info ? `inset(${Math.max(0, (roi.y - info.bounds.y) * info.pxPerLevel0)}px ${Math.max(0, info.width - (roi.x + roi.width - info.bounds.x) * info.pxPerLevel0)}px ${Math.max(0, info.height - (roi.y + roi.height - info.bounds.y) * info.pxPerLevel0)}px ${Math.max(0, (roi.x - info.bounds.x) * info.pxPerLevel0)}px)` : undefined
 
   const handleSelectMatch = (match: SimilarMatch) => {
@@ -492,6 +494,12 @@ export default function ViewerCanvas({
       <div ref={containerRef} className="absolute inset-0" />
 
       <AnnotationLayer svgRef={annotationSvgRef} info={info} annotations={annotations} />
+
+      {stainBounds && info ? <svg ref={coverageSvgRef} role="img" aria-label={t('已分析区域边界')} className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${info.width} ${info.height}`}>
+        <rect x={(stainBounds.x - info.bounds.x) * info.pxPerLevel0} y={(stainBounds.y - info.bounds.y) * info.pxPerLevel0}
+          width={stainBounds.width * info.pxPerLevel0} height={stainBounds.height * info.pxPerLevel0}
+          fill="none" stroke="#d97706" strokeWidth="2" strokeDasharray="6 4" />
+      </svg> : null}
 
       <div
         className="pointer-events-none absolute inset-0"

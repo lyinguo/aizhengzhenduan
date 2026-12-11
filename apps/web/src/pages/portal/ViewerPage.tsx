@@ -12,7 +12,7 @@ import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../compo
 import InfoBar from '../../viewer/InfoBar'
 import ModelTabs from '../../viewer/ModelTabs'
 import { resolveModel, primaryModels, groupModel } from '../../viewer/modelSelection'
-import { partialStainBounds } from '../../viewer/overlayGeometry'
+import { stainCoverage } from '../../viewer/overlayGeometry'
 import RightPanel from '../../viewer/RightPanel'
 import Toolbar from '../../viewer/Toolbar'
 import ViewerCanvas from '../../viewer/ViewerCanvas'
@@ -125,12 +125,16 @@ export default function ViewerPage() {
   const [drawerOpen, setDrawerOpen] = useState(false)
 
   const apiRef = useRef<ViewerApi | null>(null)
-  const stainBounds = partialStainBounds(result, slide)
-  const showStainRegion = () => { if (stainBounds) apiRef.current?.fitRect(stainBounds, true) }
+  const coverage = stainCoverage(result, slide)
   const handleViewModeChange = (mode: ViewMode) => {
     tour.stop()
     setViewMode(mode)
-    if (mode !== 'original') showStainRegion()
+  }
+  const handleLocateStainRegion = () => {
+    if (!coverage?.partial) return
+    tour.stop()
+    setViewMode('overlay')
+    apiRef.current?.fitRect(coverage.bounds)
   }
   const interpretationRequest = useRef(0)
   const statistics = useScopedStatistics(source, results, roi)
@@ -541,9 +545,12 @@ export default function ViewerPage() {
           disabled={!slide}
         />
 
-        {stainBounds ? <div role="status" className="flex flex-wrap items-center justify-between gap-2 border-b border-sand-300 bg-pine-50 px-3 py-2 text-xs text-pine-700">
-          <span>{t('虚拟染色仅覆盖已分析区域')} · X {stainBounds.x} · Y {stainBounds.y} · {stainBounds.width} × {stainBounds.height} px</span>
-          <button type="button" onClick={() => handleViewModeChange('overlay')} className="shrink-0 rounded-lg border border-pine-600 px-2 py-1">{t('查看结果区域')}</button>
+        {coverage ? <div role="status" aria-label={t('虚拟染色结果范围')} className="flex flex-wrap items-center justify-between gap-2 border-b border-sand-300 bg-pine-50 px-3 py-2 text-xs text-pine-700">
+          <div className="space-y-1">
+            <p><strong>{t(coverage.partial ? '局部虚拟染色结果' : '全片虚拟染色结果')}</strong> · {coverage.bounds.width} × {coverage.bounds.height} px · {t('覆盖全片')} {(coverage.fraction * 100).toFixed(2)}%</p>
+            <p>{coverage.partial ? <>{t('未分析区域保留原图，虚线框标出已分析范围。')} · X {coverage.bounds.x} · Y {coverage.bounds.y}</> : t('已保存结果覆盖整张切片。')}{' '}{t('切换模型和显示模式保持当前视野。')}</p>
+          </div>
+          {coverage.partial ? <button type="button" onClick={handleLocateStainRegion} className="shrink-0 rounded-lg border border-pine-600 px-2 py-1">{t('定位已分析区域（缩放）')}</button> : null}
         </div> : null}
         <div className="relative h-[520px] min-h-[360px] min-w-0 bg-canvas lg:h-[560px]" onPointerDown={tour.stop} onWheel={tour.stop}>
           {t(canvas())}
