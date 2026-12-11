@@ -81,7 +81,7 @@ export default function ViewerPage() {
   }, [isProject, params.slideId, fallbackSlideId])
 
   const source = useMemo(() => {
-    if (isProject) return createProjectSource(projectId as string, slideParam as string)
+    if (isProject) return createProjectSource(projectId as string, slideParam as string, searchParams.get('analysis_job'))
     if (!demoSlideId) return null
     // The selected run is read initially, then changed in place without resetting
     // the source/camera every time the URL or model tab changes.
@@ -299,6 +299,11 @@ export default function ViewerPage() {
   }, [source, kinds])
 
   const handleSelectResult = (id: string | null) => {
+    setPendingJobId(null)
+    setPendingJob(null)
+    setJobError(null)
+    setJobQueryError(null)
+    submittedJobId.current = null
     source?.selectResult?.(id)
     const next = new URLSearchParams(searchParams)
     if (id) next.set('analysis_job', id)

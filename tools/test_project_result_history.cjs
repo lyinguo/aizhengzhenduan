@@ -1,0 +1,30 @@
+const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), assert = require('node:assert/strict')
+const root = path.resolve(__dirname, '..'), ts = require(path.join(root, 'apps/web/node_modules/typescript'))
+const compile = name => ts.transpileModule(fs.readFileSync(path.join(root, 'apps/web/src/viewer', name+'.ts'), 'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
+const types = {exports:{}}; vm.runInNewContext(compile('types'), types)
+let listCalls=0, detailCalls=[], unavailable=false
+const jobs = Array.from({length:106}, (_,i)=>({id:'job-'+i,slide_id:'slide',kind:'virtual_shg',state:'succeeded',created_at:String(200-i),input:{roi:{type:'rect',geometry:{min_x:i,min_y:0,max_x:i+1,max_y:1}}}}))
+jobs.splice(1,0,{id:'cells',slide_id:'slide',kind:'nuclei_segmentation',state:'succeeded'})
+const api={async get(url, query){
+  if(url==='/projects/p/jobs'){listCalls++;assert.equal(query.slide_id,'slide'); assert.equal(query.state,'succeeded');return {items:jobs.slice(query.offset,query.offset+query.limit),total:jobs.length}}
+  if(url.endsWith('/result')) {const id=url.split('/').at(-2);detailCalls.push(id);if(unavailable&&id==='job-105')throw Error('not ready');return {job_id:id,kind:id==='cells'?'nuclei_segmentation':'virtual_shg',summary:{run:id},overlay:null}}
+  if(url.endsWith('/foreign'))return {id:'foreign',slide_id:'another-slide'}
+  throw Error(url)
+}}
+const source={exports:{},require:name=>name==='../lib/api'?{api}:name==='./types'?types.exports:{}}
+vm.runInNewContext(compile('sources'),source)
+;(async()=>{
+  const s=source.exports.createProjectSource('p','slide','job-105')
+  const [results,history]=await Promise.all([s.getResults(),s.getResultHistory()])
+  assert.equal(listCalls,2);assert.equal(history.length,107)
+  assert.equal(results.find(x=>x.kind==='virtual_shg').job_id,'job-105')
+  assert.equal(results.find(x=>x.kind==='nuclei_segmentation').job_id,'cells')
+  assert.equal(history.find(x=>x.job_id==='job-105').summary.scope.geometry.min_x,105)
+  assert.equal(detailCalls.length,2,'history loads lightweight metadata, not every artifact')
+  s.selectResult(null);assert.equal((await s.getResults()).find(x=>x.kind==='virtual_shg').job_id,'job-0')
+  s.selectResult('foreign');assert.equal((await s.getResults()).find(x=>x.kind==='virtual_shg').job_id,'job-0')
+  await assert.rejects(s.getJob('foreign'),/不属于/)
+  s.selectResult('job-105');unavailable=true;await assert.rejects(s.getResults(),/not ready/)
+  s.invalidate();await s.getResultHistory();assert.equal(listCalls,4)
+  console.log('PASS: paginated history, shared requests, old-run restoration, scope metadata, reset, authorization boundary and failed selection')
+})().catch(e=>{console.error(e);process.exitCode=1})

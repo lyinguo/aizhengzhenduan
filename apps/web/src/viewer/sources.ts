@@ -191,10 +191,29 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null)
 }
 
 /** 项目模式数据源：需要登录，瓦片等 <img> 资源附带 access_token。 */
-export function createProjectSource(projectId: string, slideId: string): ViewerSource {
+export function createProjectSource(projectId: string, slideId: string, selectedJobId?: string | null): ViewerSource {
   const slideBase = `/projects/${projectId}/slides/${slideId}`
   let slide: Promise<ViewerSlide> | null = null
   let annotations: Promise<AnnotationItem[]> | null = null
+  let preferredId = selectedJobId
+  let jobs: Promise<JobBrief[]> | null = null
+  const loadJobs = () => {
+    if (!jobs) jobs = (async () => {
+      const items: JobBrief[] = []
+      let offset = 0
+      while (true) {
+        const page = await api.get<{ items: JobBrief[]; total: number }>(`/projects/${projectId}/jobs`, {
+          slide_id: slideId, state: 'succeeded', limit: 100, offset,
+        })
+        // Keep history restricted to this slide even if an upstream response is malformed.
+        items.push(...page.items.filter(item => (!item.slide_id || item.slide_id === slideId) && SHOWCASE_KINDS.includes(item.kind)))
+        offset += page.items.length
+        if (!page.items.length || offset >= page.total) break
+      }
+      return items
+    })().catch(error => { jobs = null; throw error })
+    return jobs
+  }
 
   return {
     mode: 'project',
@@ -203,6 +222,7 @@ export function createProjectSource(projectId: string, slideId: string): ViewerS
     invalidate() {
       slide = null
       annotations = null
+      jobs = null
     },
     async getModels() {
       return loadShowcaseModels()
@@ -223,29 +243,36 @@ export function createProjectSource(projectId: string, slideId: string): ViewerS
       return slide
     },
     async getResults() {
-      const list = await api.get<{ items: JobBrief[] }>(`/projects/${projectId}/jobs`, {
-        slide_id: slideId,
-        state: 'succeeded',
-        limit: 50,
-      })
+      const list = await loadJobs()
       // 同一 kind 取最新一条（列表按创建时间倒序）
       const newest = new Map<string, string>()
-      for (const item of list.items || []) {
+      for (const item of list) {
         if (!SHOWCASE_KINDS.includes(item.kind) || newest.has(item.kind)) continue
         newest.set(item.kind, item.id)
       }
+      const selected = list.find(item => item.id === preferredId)
+      if (selected) newest.set(selected.kind, selected.id)
       const loaded = await Promise.all(
         Array.from(newest.entries()).map(async ([kind, id]) => {
           try {
             const detail = await api.get<Record<string, any>>(`/projects/${projectId}/jobs/${id}/result`)
-            return normalizeResult({ ...detail, job_id: detail.job_id || id, kind: detail.kind || kind })
-          } catch {
+            const brief = list.find(item => item.id === id)
+            return normalizeResult({ ...detail, created_at: brief?.created_at, job_id: detail.job_id || id, kind: detail.kind || kind })
+          } catch (error) {
+            // Never silently replace a selected historical run with another result.
+            if (id === preferredId) throw error
             return null
           }
         }),
       )
       return loaded.filter((item): item is JobResult => item !== null)
     },
+    async getResultHistory() {
+      return (await loadJobs()).slice().reverse().map(item => normalizeResult({
+        ...item, summary: { scope: item.input?.roi || item.input?.scope || { type: 'whole_slide' } },
+      }))
+    },
+    selectResult(jobId) { preferredId = jobId },
     async getVector(jobId) {
       return api.get<VectorPayload>(`/projects/${projectId}/jobs/${jobId}/vector`)
     },
@@ -279,7 +306,9 @@ export function createProjectSource(projectId: string, slideId: string): ViewerS
       return api.post<JobBrief>(`${slideBase}/jobs`, body)
     },
     async getJob(jobId) {
-      return api.get<JobBrief>(`/projects/${projectId}/jobs/${jobId}`)
+      const job = await api.get<JobBrief>(`/projects/${projectId}/jobs/${jobId}`)
+      if (job.slide_id !== slideId) throw new Error('任务不属于当前切片')
+      return job
     },
     async getAnnotations() {
       if (!annotations) {

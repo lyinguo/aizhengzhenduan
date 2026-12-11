@@ -203,6 +203,9 @@ export interface JobKindItem {
 
 export interface JobBrief {
   id: string
+  slide_id?: string
+  created_at?: string
+  input?: { roi?: Record<string, any>; scope?: Record<string, any> }
   kind: string
   kind_label?: string
   state: string
