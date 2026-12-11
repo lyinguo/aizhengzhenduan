@@ -879,5 +879,8 @@
   "权重SHA256已核验": "Checkpoint SHA256 verified",
   "专用服务标识匹配": "Dedicated service identity matched",
   "运行资源检查未通过": "Runtime resource check failed",
-  "虚拟成像": "Virtual imaging"
+  "虚拟成像": "Virtual imaging",
+  "样例训练模型：未验证真实病理能力": "Demo-trained model: real pathology performance unvalidated",
+  "样例训练指标，不代表真实病理性能": "Demo-training metrics do not establish real pathology performance",
+  "查看模型来源": "View model source"
 }

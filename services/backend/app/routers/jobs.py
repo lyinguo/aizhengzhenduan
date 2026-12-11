@@ -29,6 +29,7 @@ from app.models.entities import (
     Worker,
     utcnow,
 )
+from app.services.classifier_provenance import active_classifier_training_data, DEMO_WARNING
 from app.services.execution_devices import device_status
 from app.services import tiles
 from app.services.interpretation import generate, slide_context
@@ -415,7 +416,7 @@ def get_result(
     job = _get_job(db, project_id, job_id)
     if job.state != "succeeded":
         raise AppError("RESULT_NOT_READY", "任务尚未成功发布结果", 409)
-    payload = job_result(job)
+    payload = job_result(job, db)
     payload["artifact_dir"] = None
     payload["overlay_url"] = (
         f"{settings.api_prefix}/projects/{project_id}/jobs/{job.id}/overlay/{{z}}/{{x}}_{{y}}.png"
@@ -506,7 +507,7 @@ def export_job(
     root = Path(job.artifact_dir)
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-        summary = job.result_json or {}
+        summary = job_result(job, db)["summary"] or {}
         zf.writestr("summary.json", json.dumps(summary, ensure_ascii=False, indent=2))
         zf.writestr("metrics.csv", _metrics_csv(summary))
         manifest_path = root / "manifest.json"
@@ -566,7 +567,7 @@ def interpret_slide(
     scope = normalize_scope(payload.scope, slide.width0, slide.height0)
     return generate(
         slide_context(slide),
-        scoped_summaries(jobs, slide, scope),
+        scoped_summaries(jobs, slide, scope, db),
         scope,
     )
 
@@ -585,7 +586,7 @@ def slide_statistics(project_id: str, slide_id: str, payload: InterpretRequest,
         if {job.id for job in jobs} != wanted:
             raise AppError("NOT_FOUND", "所选结果不属于当前切片", 404)
     scope = normalize_scope(payload.scope, slide.width0, slide.height0)
-    return {"scope": scope, "items": scoped_summaries(jobs, slide, scope)}
+    return {"scope": scope, "items": scoped_summaries(jobs, slide, scope, db)}
 
 
 @router.get("/kinds")
@@ -607,6 +608,9 @@ def list_kinds(
                                   if settings.hovernext_profile == "lizard-mitosis" else
                                   "细胞类别由当前实际权重决定；请核对结果中的模型来源、类别与像素尺度。"),
     }
+    if active_classifier_training_data(db)["demo_only"]:
+        for kind in ("tissue_semantic", "tumor_heatmap"):
+            scope_notes[kind] += " " + DEMO_WARNING
     return {
         "items": [
             {

@@ -124,7 +124,7 @@ def process_report(report_id: str) -> None:
                 raise ValueError("切片已不可用")
             jobs = list(db.scalars(select(Job).where(Job.slide_id == slide.id, Job.state == "succeeded", Job.id.in_(report.job_ids_json))))
             jobs = latest_jobs(jobs)
-            summaries = scoped_summaries(jobs, slide, report.scope_json)
+            summaries = scoped_summaries(jobs, slide, report.scope_json, db)
             interpretation = generate(slide_context(slide), summaries, report.scope_json)
             narrative = _rule_narrative(interpretation)
             engine = "rule-based-v1"

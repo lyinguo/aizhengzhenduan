@@ -37,6 +37,7 @@ from app.models.entities import (
     new_id,
     utcnow,
 )
+from app.services.classifier_provenance import training_data
 from app.services.runtime_registry import sync_runtime_registry
 from app.services.execution_devices import device_status
 from app.services.training_contract import require_training_target
@@ -145,7 +146,7 @@ def _model_payload(model: MLModel) -> dict:
     }
 
 
-def _version_payload(version: ModelVersion) -> dict:
+def _version_payload(version: ModelVersion, db=None) -> dict:
     return {
         "id": version.id,
         "model_id": version.model_id,
@@ -154,6 +155,7 @@ def _version_payload(version: ModelVersion) -> dict:
         "status": version.status,
         "weights_path": version.weights_path,
         "weights_sha256": version.weights_sha256,
+        "training_data": training_data(db,version) if db is not None and not (version.params_json or {}).get("runtime") else None,
         "runtime": (version.params_json or {}).get("runtime"),
         "metrics": _metrics_summary(version.metrics_json),
         "created_at": _iso(version.created_at),
@@ -231,7 +233,7 @@ def list_models(
     for model in models:
         model_versions = by_model.get(model.id, [])
         payload = _model_payload(model)
-        payload["versions"] = [_version_payload(v) for v in model_versions]
+        payload["versions"] = [_version_payload(v, db) for v in model_versions]
         payload["has_healthy_deployment"] = any(v.id in healthy for v in model_versions)
         items.append(payload)
     return {"items": items}
@@ -319,7 +321,7 @@ def list_versions(
             .order_by(ModelVersion.created_at)
         )
     )
-    return {"model_id": model_id, "items": [_version_payload(v) for v in versions]}
+    return {"model_id": model_id, "items": [_version_payload(v, db) for v in versions]}
 
 
 @router.post("/{model_id}/versions", status_code=201)
@@ -362,7 +364,7 @@ def create_version(
         detail={"model_id": model_id, "version": version.version, "source": version.source},
     )
     db.commit()
-    return _version_payload(version)
+    return _version_payload(version, db)
 
 
 # ---------------------------------------------------------------- B. 训练台
@@ -488,7 +490,7 @@ def get_training_run(
     result["logs"] = (run.logs or "").splitlines()[-200:]
     result["artifact_dir"] = run.artifact_dir
     version = db.get(ModelVersion, run.model_version_id) if run.model_version_id else None
-    result["model_version"] = _version_payload(version) if version else None
+    result["model_version"] = _version_payload(version, db) if version else None
     return result
 
 

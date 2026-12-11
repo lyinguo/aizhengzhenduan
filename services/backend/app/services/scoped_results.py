@@ -254,6 +254,7 @@ def summarize_job(job, slide, scope: dict | None = None) -> dict:
     return summary
 
 
-def scoped_summaries(jobs: list, slide, scope: dict | None) -> list[dict]:
+def scoped_summaries(jobs: list, slide, scope: dict | None, db=None) -> list[dict]:
     scope = normalize_scope(scope, slide.width0, slide.height0)
-    return [summarize_job(job, slide, scope) for job in latest_jobs(jobs)]
+    from app.services.classifier_provenance import annotate_summary
+    return [annotate_summary(db,job,summarize_job(job,slide,scope)) if db is not None else summarize_job(job,slide,scope) for job in latest_jobs(jobs)]

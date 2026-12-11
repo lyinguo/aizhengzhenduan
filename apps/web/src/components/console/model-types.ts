@@ -7,6 +7,7 @@ export interface ModelVersionItem {
   source: string
   status: string
   weights_sha256?: string | null
+  training_data?: {name?: string | null; source: string; demo_only: boolean; synthetic?: boolean | null} | null
   runtime?: {kind: string; available: boolean; verification: string; last_inference_job?: string | null; algorithm_version: string} | null
   weights_path?: string | null
   metrics: Record<string, number>

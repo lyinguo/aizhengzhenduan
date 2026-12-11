@@ -230,6 +230,7 @@ export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
                   ) : null)}
                   <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-400">
                     <span>{t("来源仓库：")}{model.source_repo || '—'}</span>
+                    {model.source_url && /^https?:\/\//i.test(model.source_url) ? <a className="underline" href={model.source_url} target="_blank" rel="noreferrer">{t('查看模型来源')}</a> : null}
                     <span>{t("许可证：")}{licenseDisplayValue(model.license, t)}</span>
                     <span className="font-mono">{t("创建于")}{t(formatDateTime(model.created_at))}</span>
                   </div>
@@ -268,6 +269,7 @@ export default function ModelRegistry({ isAdmin }: { isAdmin: boolean }) {
                         <tr key={version.id}>
                           <td className="py-2 pr-3">
                             <p className="font-mono text-ink">{version.version}</p>
+                            {version.training_data?.demo_only ? <p className="text-xs text-coral-600">{t('样例训练指标，不代表真实病理性能')} · {t(version.training_data.name || '—')}</p> : null}
                             {version.weights_sha256 ? <p className="font-mono text-[11px] text-ink-400" title={version.weights_sha256}>SHA256 {version.weights_sha256.slice(0, 16)}…</p> : null}
                             {version.runtime ? <div className="mt-1 space-y-1 text-xs">
                               <Badge tone={version.runtime.available ? 'pine' : 'coral'}>{t(version.runtime.available ? '专用分析可调用' : '专用分析不可用')}</Badge>

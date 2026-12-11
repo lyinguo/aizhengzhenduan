@@ -39,6 +39,7 @@ from app.models.entities import (
     utcnow,
 )
 from app.services.analysis import nuclei, semantic, similar, tissue_mask, virtual_stain, lung, shg, fine_tissue
+from app.services.classifier_provenance import dataset_snapshot
 from app.services.runtime_registry import bind_result_version
 from app.services.training_contract import require_training_target
 from app.core.errors import AppError
@@ -468,6 +469,7 @@ class WorkerLoop:
                         "labels": labels,
                         "patch_size_level0": patch_size_level0,
                         "train_config": cfg.__dict__,
+                        "training_data": dataset_snapshot(db.get(Dataset,dataset_id)),
                     },
                     metrics_json=result["metrics"],
                     dataset_id=dataset_id,

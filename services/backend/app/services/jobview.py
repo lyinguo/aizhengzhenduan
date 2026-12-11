@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
+from app.services.classifier_provenance import annotate_summary
 from pathlib import Path
 
 from app.models.entities import Job
@@ -41,7 +43,7 @@ def job_brief(job: Job) -> dict:
     }
 
 
-def job_result(job: Job) -> dict:
+def job_result(job: Job, db=None) -> dict:
     manifest: dict = {}
     if job.artifact_dir:
         path = Path(job.artifact_dir) / "manifest.json"
@@ -55,7 +57,7 @@ def job_result(job: Job) -> dict:
         "algorithm_version": algorithm_version(job),
         "application_version": (job.input_json or {}).get("app_version"),
         "device": job.actual_device_json,
-        "summary": job.result_json,
+        "summary": annotate_summary(db,job,deepcopy(job.result_json or {})) if db is not None else job.result_json,
         "overlay": manifest.get("overlay"),
         "vector": manifest.get("vector"),
         "coordinate_space": manifest.get("coordinate_space", "level0_px"),

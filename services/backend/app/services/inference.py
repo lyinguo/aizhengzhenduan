@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.models.entities import Deployment, MLModel, ModelVersion
+from app.services.classifier_provenance import training_data
 from app.services.execution_devices import device_status, runtime_supports
 from app.services.model_zoo import ClassifierBundle, load_classifier
 
@@ -86,7 +87,9 @@ def resolve_classifier(
             version = db.get(ModelVersion, dep.model_version_id)
     if version is None:
         raise AppError("MODEL_NOT_DEPLOYED", "尚无已部署的分类模型，请先在模型管理中部署", 503)
-    return load_bundle(version, device)
+    bundle,labels,info=load_bundle(version,device)
+    info["training_data"]=training_data(db,version)
+    return bundle,labels,info
 
 
 def predict_images(bundle: ClassifierBundle, labels: list[str], images: list[np.ndarray]) -> list[dict]:

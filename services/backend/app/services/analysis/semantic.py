@@ -12,6 +12,7 @@ import time
 import numpy as np
 from PIL import Image
 
+from app.services.classifier_provenance import DEMO_WARNING
 from app.services.analysis.base import (
     AnalysisContext,
     AnalysisResult,
@@ -205,6 +206,9 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
         "elapsed_seconds": round(time.monotonic() - t0, 3),
         "note": "分类结果由图块模型在分析网格上推理得到，网格越粗估计越粗略。",
     }
+    if (model_info.get("training_data") or {}).get("demo_only"):
+        summary["warnings"]=[DEMO_WARNING]
+        summary["note"] += " " + DEMO_WARNING
     write_json(ctx.artifact_dir / "summary.json", summary)
     write_json(
         ctx.artifact_dir / "manifest.json",

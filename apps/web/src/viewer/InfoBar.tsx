@@ -36,6 +36,7 @@ export default function InfoBar({
   onTogglePanel,
 }: InfoBarProps) {
   useI18n()
+  const demoTraining = result?.summary?.model?.training_data?.demo_only
   const isDemoSlide = (slide?.tags || []).includes('合成示例')
 
   return (
@@ -52,6 +53,7 @@ export default function InfoBar({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="truncate text-sm font-medium">{t(slide?.name || '加载中…')}</span>
+          {demoTraining ? <Badge tone="coral">{t('样例训练模型：未验证真实病理能力')}</Badge> : null}
           {t(isDemoSlide ? (
             <Badge tone="coral" className="shrink-0">
               {t("合成示例")}</Badge>

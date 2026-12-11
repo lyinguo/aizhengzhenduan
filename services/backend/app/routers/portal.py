@@ -94,7 +94,7 @@ def demo_slide_detail(slide_id: str, db: Annotated[Session, Depends(get_db)]) ->
             "levels": tiles.slide_levels(slide.source_path or ""),
         },
         "results": [
-            {**job_result(job), "artifact_dir": None, "created_at": job.created_at.isoformat() + "Z"}
+            {**job_result(job, db), "artifact_dir": None, "created_at": job.created_at.isoformat() + "Z"}
             for job in _demo_jobs(db, slide_id)
         ],
     }
@@ -204,7 +204,7 @@ def demo_interpret(
         wanted = set(payload.job_ids)
         jobs = [job for job in jobs if job.id in wanted]
     scope = normalize_scope(payload.scope, slide.width0, slide.height0)
-    summaries = scoped_summaries(jobs, slide, scope)
+    summaries = scoped_summaries(jobs, slide, scope, db)
     return generate(
         slide_context(slide),
         summaries,
@@ -222,4 +222,4 @@ def demo_statistics(slide_id: str, payload: InterpretRequest, db: Annotated[Sess
         if {job.id for job in jobs} != wanted:
             raise AppError("NOT_FOUND", "所选结果不属于当前演示切片", 404)
     scope = normalize_scope(payload.scope, slide.width0, slide.height0)
-    return {"scope": scope, "items": scoped_summaries(jobs, slide, scope)}
+    return {"scope": scope, "items": scoped_summaries(jobs, slide, scope, db)}

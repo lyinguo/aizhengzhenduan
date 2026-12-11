@@ -377,6 +377,7 @@ function StatsTab({ result, visibleClasses, onSelectClass, intensityRange, onSel
 
         {kind === 'tumor_heatmap' && <section className="rounded-xl border border-sand-300/70 bg-white px-3 py-2" aria-label={t('热图来源与数值定义')}>
           <p className="lamina-label">{t('热图来源与数值定义')}</p>
+          {summary.model?.training_data?.demo_only ? <p className="text-xs font-semibold text-coral-600">{t('样例训练指标，不代表真实病理性能')} · {t(summary.model.training_data.name || '—')}</p> : null}
           <StatRow label={t('算法')} value={summary.algorithm_version || '—'} />
           <StatRow label={t('模型')} value={summary.model?.name || summary.model?.arch || '—'} />
           <StatRow label={t('版本')} value={summary.model?.version || '—'} />
