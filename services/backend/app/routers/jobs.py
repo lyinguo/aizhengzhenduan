@@ -490,6 +490,11 @@ def _metrics_csv(summary: dict) -> str:
         writer.writerow([f"class:{row['label']}:percent", row["percent"]])
     for row in summary.get("counts", []) or []:
         writer.writerow([f"nuclei:{row['label']}:count", row["count"]])
+    for row in summary.get("nuclei_area_distribution", []) or []:
+        for metric in ("area_px", "area_um2", "percent"):
+            writer.writerow([f"nuclei:{row['label']}:instance_mask_{metric}", row.get(metric)])
+    if summary.get("nuclear_area_sampling"):
+        writer.writerow(["nuclei:area_definition", summary["nuclear_area_sampling"]["note"]])
     return buffer.getvalue()
 
 

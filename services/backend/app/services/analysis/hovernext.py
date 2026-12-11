@@ -10,6 +10,7 @@ from PIL import Image
 from app.core.config import get_settings
 from app.services.analysis.base import AnalysisResult, roi_bounds, write_json
 from app.services.slide_io import get_reader
+from app.services.nuclear_area import nuclear_area_statistics
 
 CHECKPOINT = "0c75821cfc2a0a49f7f75ebb57a4e4842f9ddd67798841180a6e3d8091261ed0"
 TYPE_KEYS = ["neoplastic", "inflammatory", "connective", "dead", "epithelial"]
@@ -105,6 +106,7 @@ def run(ctx):
         "region_area_mm2": area_mm2, "warnings": data.get("warnings", []), "truncated": False,
         "note": ("真实HoVer-NeXt Lizard-Mitosis分类头判断七类；结直肠训练域之外的效果未验收。" if len(type_keys) == 7 else "真实HoVer-NeXt分类头判断五类细胞；炎性细胞不等于淋巴细胞。") + "分型准确率未验收。",
         "device": {"type": "cpu"}, "elapsed_seconds": round(time.monotonic()-start, 3)}
+    summary.update(nuclear_area_statistics(instances, data["types"]))
     write_json(ctx.artifact_dir / "nuclei.json", {"coordinate_space": "level0_px", "slide_id": ctx.slide_id,
         "types": data["types"], "instances": instances})
     write_json(ctx.artifact_dir / "summary.json", summary)

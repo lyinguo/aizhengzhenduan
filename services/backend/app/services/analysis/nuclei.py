@@ -305,6 +305,8 @@ def run(ctx: AnalysisContext) -> AnalysisResult:
         "note": "实例轮廓以像素中心投影回 level 0；分型依据形态学规则，仅供科研参考。",
     }
 
+    from app.services.nuclear_area import nuclear_area_statistics
+    summary.update(nuclear_area_statistics(instances, NUCLEI_TYPES))
     write_json(
         ctx.artifact_dir / "nuclei.json",
         {

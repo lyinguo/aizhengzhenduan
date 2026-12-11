@@ -213,6 +213,11 @@ def measurement_rows(data: dict) -> list[dict]:
             rows.append({**prefix, "label": value.get("label", ""), "value": value.get("percent"), "unit": "% 已分类图块"})
         if "total_nuclei" in item:
             rows.append({**prefix, "label": "细胞核数量", "value": item["total_nuclei"], "unit": "个"})
+        for value in item.get("nuclei_area_distribution", []):
+            rows.append({**prefix, "label": value.get("label", "") + " · 实例掩码面积占比",
+                         "value": value.get("percent"), "unit": "% 有效实例总面积"})
+            rows.append({**prefix, "label": value.get("label", "") + " · 实例掩码面积",
+                         "value": value.get("area_px"), "unit": "px²"})
     return rows
 
 

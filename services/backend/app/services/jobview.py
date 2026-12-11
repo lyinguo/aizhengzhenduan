@@ -7,6 +7,7 @@ from app.services.classifier_provenance import annotate_summary
 from pathlib import Path
 
 from app.models.entities import Job
+from app.services.nuclear_area import nuclear_area_statistics
 
 
 def algorithm_version(job: Job) -> str | None:
@@ -49,6 +50,11 @@ def job_result(job: Job, db=None) -> dict:
         path = Path(job.artifact_dir) / "manifest.json"
         if path.exists():
             manifest = json.loads(path.read_text(encoding="utf-8"))
+    summary = deepcopy(job.result_json or {})
+    if job.kind == "nuclei_segmentation":
+        vector = read_vector(job)
+        if vector is not None:
+            summary.update(nuclear_area_statistics(vector.get("instances", []), vector.get("types", [])))
     return {
         "job_id": job.id,
         "model_version_id": job.model_version_id,
@@ -57,7 +63,7 @@ def job_result(job: Job, db=None) -> dict:
         "algorithm_version": algorithm_version(job),
         "application_version": (job.input_json or {}).get("app_version"),
         "device": job.actual_device_json,
-        "summary": annotate_summary(db,job,deepcopy(job.result_json or {})) if db is not None else job.result_json,
+        "summary": annotate_summary(db,job,summary) if db is not None else summary,
         "overlay": manifest.get("overlay"),
         "vector": manifest.get("vector"),
         "coordinate_space": manifest.get("coordinate_space", "level0_px"),

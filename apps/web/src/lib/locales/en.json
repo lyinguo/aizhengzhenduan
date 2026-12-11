@@ -882,5 +882,11 @@
   "虚拟成像": "Virtual imaging",
   "样例训练模型：未验证真实病理能力": "Demo-trained model: real pathology performance unvalidated",
   "样例训练指标，不代表真实病理性能": "Demo-training metrics do not establish real pathology performance",
-  "查看模型来源": "View model source"
+  "查看模型来源": "View model source",
+  "细胞核面积分布": "Nuclear area distribution",
+  "类别面积占比": "Class area composition",
+  "按质心选择实例并累计完整掩码面积；占比以有效实例总面积为分母，不是细胞数量或ROI组织面积。": "Select instances by centroid and sum their complete saved mask areas. Percentages use total valid instance area, not cell counts or ROI tissue area.",
+  "细胞核总面积": "Total nuclear area",
+  "该结果缺少有效实例面积，无法计算面积占比。": "This result has no valid instance areas; area composition is unavailable.",
+  "缺少面积的实例未计入面积统计：": "Instances without valid areas excluded:"
 }

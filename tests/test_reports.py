@@ -175,6 +175,29 @@ def test_invalid_foreign_results_and_scopes_are_rejected(report_app):
     assert client.post(f"/api/v1/portal/demo/slides/{slide_id}/statistics", json={"job_ids": [str(uuid4())]}).status_code == 404
 
 
+def test_real_saved_nuclear_area_is_returned_by_public_detail_and_roi_api(report_app):
+    from pathlib import Path
+    app, sessions, slide_id, job_id = report_app
+    with sessions() as db:
+        job = db.get(Job, job_id)
+        job.kind = "nuclei_segmentation"
+        root = Path(job.artifact_dir)
+        (root / "manifest.json").write_text(json.dumps({"vector": "nuclei.json"}))
+        (root / "nuclei.json").write_text(json.dumps({"types": [{"key": "a", "label": "A"}, {"key": "b", "label": "B"}],
+            "instances": [{"type": "a", "area_px": 10, "centroid": [5, 5]}, {"type": "b", "area_px": 90, "centroid": [30, 5]}]}))
+        db.commit()
+    client = TestClient(app)
+    detail = client.get(f"/api/v1/portal/demo/slides/{slide_id}")
+    assert detail.status_code == 200
+    assert detail.json()["results"][0]["summary"]["total_nuclear_area_px"] == 100
+    response = client.post(f"/api/v1/portal/demo/slides/{slide_id}/statistics", json={"job_ids": [job_id],
+        "scope": {"type": "roi", "geometry": {"min_x": 0, "min_y": 0, "max_x": 20, "max_y": 20}}})
+    assert response.status_code == 200
+    nuclear = response.json()["items"][0]
+    assert nuclear["total_nuclear_area_px"] == 10
+    assert nuclear["nuclei_area_distribution"][0]["percent"] == 100
+
+
 def test_catalog_search_organ_filter_and_roi_statistics_api(report_app):
     app, _, slide_id, job_id = report_app
     client = TestClient(app)

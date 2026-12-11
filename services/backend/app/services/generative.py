@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.core.config import get_settings
 
-PROMPT_VERSION = "pathology-evidence-report-v8"
+PROMPT_VERSION = "pathology-evidence-report-v9"
 
 
 class ReportGenerationError(RuntimeError):
@@ -39,6 +39,7 @@ def _canonical(value: object) -> str:
 def evidence_input(interpretation: dict, summaries: list[dict], scope: dict, context: str) -> dict:
     fields = {"job_id", "kind", "model", "algorithm_version", "scope", "query_scope", "sampling",
               "total_nuclei", "counts", "density_per_mm2",
+              "nuclei_area_distribution", "nuclear_area_sampling", "total_nuclear_area_px", "total_nuclear_area_um2",
               "sampled_pixels", "annotated_pixels", "unannotated_pixels", "statistics_unavailable", "warnings", "value_contract"}
     records = [{"evidence_id": f"E{i + 1}", **{key: row[key] for key in fields if key in row}}
                for i, row in enumerate(summaries)]
@@ -72,6 +73,7 @@ def _percentages(record: dict) -> list[float]:
     values += [float(row["percent"]) for row in record.get("class_area_percent_of_classified_pixels", []) if "percent" in row]
     values += [float(row["percent"]) for row in record.get("class_patch_percent_of_classified_samples", []) if "percent" in row]
     values += [float(row["percent"]) for row in record.get("counts", []) if "percent" in row]
+    values += [float(row["percent"]) for row in record.get("nuclei_area_distribution", []) if "percent" in row]
     return values
 
 
@@ -88,6 +90,9 @@ def validate_grounding(sections: GeneratedSections, source: dict) -> None:
                 r"细胞(?:数量|数)?(?:的)?(?:占比|比例)", observation.text):
             raise ReportGenerationError("REPORT_METRIC_UNIT_MISMATCH: 组织分类比例是已分类区域的像素面积占比，不能写成细胞数量或细胞占比。")
         percentages = _percentages(record)
+        if record.get("kind") == "nuclei_segmentation":
+            measure = "nuclei_area_distribution" if "面积" in observation.text else "counts"
+            percentages = [float(row["percent"]) for row in record.get(measure, []) if "percent" in row]
         if record.get("kind") == "fine_tissue" and re.search(r"\d+(?:\.\d+)?\s*[%％]", observation.text) and "图块" not in observation.text:
             raise ReportGenerationError("REPORT_METRIC_UNIT_MISMATCH: 细组织分类百分比必须明确写成图块数量占比，或改用不含数字的定性观察。")
         for value in re.findall(r"(?<![\d.])(\d+(?:\.\d+)?)\s*[%％]", observation.text):
@@ -122,6 +127,7 @@ def generate_report(interpretation: dict, summaries: list[dict], scope: dict, co
                 "class_patch_percent_of_classified_samples 是分类图块数量占比，不可写成原始切片逐像素面积或细胞比例。"
                 "涉及细组织分类百分比的观察必须明确包含图块一词，或只作不含数字的定性观察。"
                 "对组织语义分类只能写组织区域面积占比，不能写肿瘤细胞占比或细胞数量。"
+                "细胞counts是实例数量占比；nuclei_area_distribution是保存实例掩码面积占比，分母不是ROI组织面积，两者不可互换。"
                 "foreground_coverage_percent_of_sampled_pixels 才是前景覆盖率；所有 percent 已经是百分数，不再乘100。"
                 "报告会另外展示原始定量指标表，你的正文优先作不含数字的定性观察，不必重复百分比。"
                 "返回一个 JSON 对象，只能包含 summary（不含数字的简要概述字符串）、"

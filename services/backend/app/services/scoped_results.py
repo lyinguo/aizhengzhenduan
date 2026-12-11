@@ -16,6 +16,7 @@ from app.core.errors import AppError
 from app.services.jobview import read_vector
 from app.services.tiles import load_manifest
 from app.services.intensity import intensity_statistics
+from app.services.nuclear_area import nuclear_area_statistics
 
 
 def normalize_scope(scope: dict | None, width: int, height: int) -> dict:
@@ -101,7 +102,8 @@ def summarize_job(job, slide, scope: dict | None = None) -> dict:
     if scope["type"] != "whole_slide":
         # These values are whole-job measurements and must not leak into an ROI report.
         for key in ("distribution", "coverage", "positive_fraction", "total_nuclei", "density_per_mm2", "counts", "matches",
-                    "intensity_histogram", "intensity_distribution", "intensity_sampled_pixels", "intensity_mean"):
+                    "intensity_histogram", "intensity_distribution", "intensity_sampled_pixels", "intensity_mean",
+                    "nuclei_area_distribution", "total_nuclear_area_px", "total_nuclear_area_um2", "nuclear_area_sampling"):
             summary.pop(key, None)
     original_roi = (job.input_json or {}).get("roi") or (job.result_json or {}).get("scope") or (job.input_json or {}).get("scope")
     if not original_roi or original_roi.get("type") == "whole_slide":
@@ -151,7 +153,8 @@ def summarize_job(job, slide, scope: dict | None = None) -> dict:
             summary["statistics_unavailable"] = True
     if summary.get("statistics_unavailable"):
         for key in ("distribution", "coverage", "positive_fraction", "total_nuclei", "counts", "matches", "density_per_mm2",
-                    "intensity_histogram", "intensity_distribution", "intensity_sampled_pixels", "intensity_mean"):
+                    "intensity_histogram", "intensity_distribution", "intensity_sampled_pixels", "intensity_mean",
+                    "nuclei_area_distribution", "total_nuclear_area_px", "total_nuclear_area_um2", "nuclear_area_sampling"):
             summary.pop(key, None)
         summary["warnings"] = warnings
         return summary
@@ -244,6 +247,7 @@ def summarize_job(job, slide, scope: dict | None = None) -> dict:
         count = len(selected)
         types = vector.get("types", [])
         summary["total_nuclei"] = count
+        summary.update(nuclear_area_statistics(selected, types))
         summary["counts"] = [dict(row, count=sum(item.get("type") == row["key"] for item in selected),
                                   percent=round(sum(item.get("type") == row["key"] for item in selected) * 100 / count, 2) if count else 0)
                              for row in types]

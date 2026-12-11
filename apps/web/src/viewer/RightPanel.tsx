@@ -430,6 +430,7 @@ function StatsTab({ result, visibleClasses, onSelectClass, intensityRange, onSel
       count: number
       percent: number
     }>
+    const areas = (summary.nuclei_area_distribution || []) as Array<{key: string; label: string; color: string; area_px: number; area_um2: number | null; percent: number}>
     return (
       <div className="space-y-4">
         <div className="rounded-xl border border-sand-300/70 bg-white px-3 py-2">
@@ -469,6 +470,21 @@ function StatsTab({ result, visibleClasses, onSelectClass, intensityRange, onSel
               </div>
             </button>
           )))}
+        </div>
+        <div className="space-y-2" aria-label={t('细胞核面积分布')}>
+          <p className="lamina-label">{t('类别面积占比')}</p>
+          <p className="text-[11px] leading-relaxed text-ink-500">{t('按质心选择实例并累计完整掩码面积；占比以有效实例总面积为分母，不是细胞数量或ROI组织面积。')}</p>
+          {summary.nuclear_area_sampling?.available ? <>
+            <StatRow label={t('细胞核总面积')} value={`${formatInt(summary.total_nuclear_area_px)} px²${summary.total_nuclear_area_um2 != null ? ` · ${Number(summary.total_nuclear_area_um2).toFixed(1)} µm²` : ''}`} />
+            {areas.map(row => <button key={row.key} type="button" aria-label={`${t('面积')} · ${t(row.label)} · ${formatPercentValue(row.percent)}`}
+              aria-pressed={visibleClasses.length === 1 && visibleClasses[0] === row.key} onClick={() => onSelectClass(row.key)}
+              className={`block w-full space-y-1 rounded-lg border p-2 text-left ${visibleClasses.length === 1 && visibleClasses[0] === row.key ? 'border-pine-600 bg-pine-50' : 'border-transparent hover:border-pine-600'}`}>
+              <span className="flex justify-between gap-2 text-xs"><span>{t(row.label)}</span><span className="font-mono">{formatPercentValue(row.percent)}</span></span>
+              <span className="block text-[11px] font-mono text-ink-500">{formatInt(row.area_px)} px²{row.area_um2 != null ? ` · ${Number(row.area_um2).toFixed(1)} µm²` : ''}</span>
+              <span className="block h-2 overflow-hidden rounded-full bg-sand-200"><span className="block h-full rounded-full" style={{width: `${Math.min(100, row.percent)}%`, backgroundColor: row.color}} /></span>
+            </button>)}
+          </> : <p className="text-xs text-ink-500">{t('该结果缺少有效实例面积，无法计算面积占比。')}</p>}
+          {summary.nuclear_area_sampling?.excluded_instances > 0 ? <p className="text-xs text-coral-600">{t('缺少面积的实例未计入面积统计：')} {summary.nuclear_area_sampling.excluded_instances}</p> : null}
         </div>
         {t(summary.truncated ? (
           <p className="text-[11px] leading-relaxed text-coral-600">
