@@ -147,6 +147,8 @@ def demo_overlay(
     y: int,
     db: Annotated[Session, Depends(get_db)],
     classes: Annotated[str | None, Query()] = None,
+    intensity_min: Annotated[int | None, Query(ge=0, le=255)] = None,
+    intensity_max: Annotated[int | None, Query(ge=0, le=255)] = None,
 ) -> Response:
     job = _demo_job(db, job_id)
     manifest = tiles.load_manifest(job.artifact_dir or "")
@@ -160,6 +162,7 @@ def demo_overlay(
         x,
         y,
         [c for c in classes.split(",") if c] if classes else None,
+        tiles.validate_intensity_range(intensity_min, intensity_max),
     )
     return Response(content=data, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
 

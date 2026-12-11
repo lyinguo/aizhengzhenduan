@@ -429,6 +429,8 @@ def get_overlay(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
     classes: Annotated[str | None, Query()] = None,
+    intensity_min: Annotated[int | None, Query(ge=0, le=255)] = None,
+    intensity_max: Annotated[int | None, Query(ge=0, le=255)] = None,
 ) -> Response:
     require_project_access(project_id, db, user)
     job = _get_job(db, project_id, job_id)
@@ -445,6 +447,7 @@ def get_overlay(
         x,
         y,
         [c for c in classes.split(",") if c] if classes else None,
+        tiles.validate_intensity_range(intensity_min, intensity_max),
     )
     return Response(content=data, media_type="image/png", headers={"Cache-Control": "private, no-store"})
 

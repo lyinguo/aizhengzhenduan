@@ -3,7 +3,7 @@
  * 世界坐标统一为 level 0 像素（addTiledImage 时用 slide.width 作为世界宽度）。
  */
 import OpenSeadragon from 'openseadragon'
-import type { OverlayManifest, ViewerSlide, ViewerSource } from './types'
+import type { IntensityRange, OverlayManifest, ViewerSlide, ViewerSource } from './types'
 
 /** 原图瓦片源：尺寸与层级来自后端 slide_levels()。 */
 export function createBaseTileSource(source: ViewerSource, slide: ViewerSlide): OpenSeadragon.TileSource {
@@ -27,6 +27,7 @@ export function createOverlayTileSource(
   jobId: string,
   overlay: OverlayManifest,
   classes: string[],
+  intensityRange?: IntensityRange | null,
 ): OpenSeadragon.TileSource {
   return new OpenSeadragon.TileSource({
     width: overlay.width,
@@ -35,6 +36,6 @@ export function createOverlayTileSource(
     tileOverlap: 0,
     minLevel: 0,
     maxLevel: overlay.max_level,
-    getTileUrl: (z: number, x: number, y: number) => source.overlayUrl(jobId, z, x, y, classes),
+    getTileUrl: (z: number, x: number, y: number) => source.overlayUrl(jobId, z, x, y, classes, intensityRange),
   })
 }

@@ -714,5 +714,11 @@
   "原任务输出像素": "Original job output pixels",
   "统计保存预测图的8位亮度；透明或未分析区域不计入，亮度不代表阳性率或临床概率。": "Eight-bit luminance of saved prediction pixels. Transparent or unanalyzed areas are excluded; luminance is not a positivity rate or clinical probability.",
   "像素": "pixels",
-  "RGB 图像": "RGB image"
+  "RGB 图像": "RGB image",
+  "点击分段仅显示该范围，再次点击恢复全部。": "Click a band to show only that range. Click it again to restore all values.",
+  "当前图层筛选": "Current overlay filter",
+  "仅显示": "Showing only",
+  "个类别": "classes",
+  "显示全部结果": "Show all results",
+  "筛选只改变图层显示，不改变统计分母。": "Filtering changes the overlay display only, not the statistics denominator."
 }

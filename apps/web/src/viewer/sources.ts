@@ -160,10 +160,12 @@ export function createDemoSource(slideId: string): ViewerSource {
     thumbnailUrl() {
       return withToken(apiUrl(`${base}/thumbnail`))
     },
-    overlayUrl(jobId, z, x, y, classes) {
+    overlayUrl(jobId, z, x, y, classes, intensityRange) {
       return withToken(
         apiUrl(`/portal/demo/jobs/${jobId}/overlay/${z}/${x}_${y}.png`, {
           classes: classes.length ? classes.join(',') : undefined,
+          intensity_min: intensityRange?.low,
+          intensity_max: intensityRange?.high,
           render: 'rgba-v2',
         }),
       )
@@ -242,10 +244,12 @@ export function createProjectSource(projectId: string, slideId: string): ViewerS
     thumbnailUrl() {
       return withToken(apiUrl(`${slideBase}/thumbnail`))
     },
-    overlayUrl(jobId, z, x, y, classes) {
+    overlayUrl(jobId, z, x, y, classes, intensityRange) {
       return withToken(
         apiUrl(`/projects/${projectId}/jobs/${jobId}/overlay/${z}/${x}_${y}.png`, {
           classes: classes.length ? classes.join(',') : undefined,
+          intensity_min: intensityRange?.low,
+          intensity_max: intensityRange?.high,
           render: 'rgba-v2',
         }),
       )

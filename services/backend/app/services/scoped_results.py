@@ -189,7 +189,7 @@ def summarize_job(job, slide, scope: dict | None = None) -> dict:
             summary["annotated_pixels"] = None
             summary["unannotated_pixels"] = None
             summary["intensity_distribution"] = [
-                {"label": f"{lo}–{hi}", "pixels": int(hist[lo:hi + 1].sum()),
+                {"label": f"{lo}–{hi}", "low": lo, "high": hi, "pixels": int(hist[lo:hi + 1].sum()),
                  "percent": round(float(hist[lo:hi + 1].sum()) * 100 / total, 4) if total else 0}
                 for lo, hi in ((0, 50), (51, 101), (102, 152), (153, 203), (204, 255))]
             summary["positive_fraction"] = float(hist[128:].sum()) / total if total else None

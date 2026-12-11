@@ -7,6 +7,7 @@ import InterpretationPanel from './InterpretationPanel'
 import ProjectPanel from './ProjectPanel'
 import ReportPanel from './ReportPanel'
 import IntensityDistribution from './IntensityDistribution'
+import { resultLegend, statisticClassKey } from './layerSelection'
 import {
   deviceLabel,
   modelDisplayName,
@@ -25,6 +26,7 @@ import {
   type JobCreate,
   type JobKindItem,
   type JobResult,
+  type IntensityRange,
   type LegendItem,
   type OverlayManifest,
   type PanelTab,
@@ -53,6 +55,10 @@ interface RightPanelProps {
   overlay: OverlayManifest | null
   visibleClasses: string[]
   onToggleClass: (key: string) => void
+  onSelectClass: (key: string) => void
+  intensityRange: IntensityRange | null
+  onSelectIntensity: (range: IntensityRange) => void
+  onResetFilters: () => void
   opacity: number
   onOpacityChange: (value: number) => void
   vector: VectorPayload | null
@@ -299,7 +305,10 @@ function LayersTab({
   )
 }
 
-function StatsTab({ result }: { result: JobResult | null }) {
+function StatsTab({ result, visibleClasses, onSelectClass, intensityRange, onSelectIntensity }: {
+  result: JobResult | null; visibleClasses: string[]; onSelectClass: (key: string) => void
+  intensityRange: IntensityRange | null; onSelectIntensity: (range: IntensityRange) => void
+}) {
   useI18n()
   if (!result || !result.summary) {
     return <EmptyState title={t("暂无统计数据")} description={t("当前模型没有已发布的结果摘要。")} />
@@ -311,7 +320,7 @@ function StatsTab({ result }: { result: JobResult | null }) {
   }
 
   if (kind === 'virtual_her2' || kind === 'virtual_shg') return <div className="space-y-3">
-    <IntensityDistribution key={result.job_id} summary={summary} />
+    <IntensityDistribution key={result.job_id} summary={summary} selected={intensityRange} onSelect={onSelectIntensity} />
     <p className="text-xs text-coral-600">{t(summary.note)}</p>
     <StatRow label={t('原任务输出像素')} value={formatInt(summary.output_pixels)} />
     <StatRow label={t('耗时')} value={`${summary.elapsed_seconds}s`} />
@@ -344,6 +353,9 @@ function StatsTab({ result }: { result: JobResult | null }) {
       cells: number
       percent: number
       color: string
+      key?: string
+      low?: number
+      high?: number
     }>
     return (
       <div className="space-y-4">
@@ -360,9 +372,14 @@ function StatsTab({ result }: { result: JobResult | null }) {
         </div>
 
         <div className="space-y-2">
-          <p className="lamina-label">{t("类别占比")}</p>
-          {t(distribution.map((row) => (
-            <div key={row.label} className="space-y-1">
+          <p className="lamina-label">{t(kind === 'tumor_heatmap' ? '热图原始数值分布' : '类别占比')}</p>
+          {t(distribution.map((row) => {
+            const key = statisticClassKey(row, resultLegend(result))
+            const isRange = kind === 'tumor_heatmap' && row.low !== undefined && row.high !== undefined
+            const selected = isRange ? intensityRange?.low === row.low && intensityRange?.high === row.high : visibleClasses.length === 1 && visibleClasses[0] === key
+            return <button type="button" key={row.label} disabled={!isRange && key === undefined} aria-pressed={selected}
+              onClick={() => isRange ? onSelectIntensity({ low: row.low!, high: row.high! }) : key !== undefined && onSelectClass(key)}
+              className={`block w-full space-y-1 rounded-lg border p-2 text-left disabled:cursor-default ${selected ? 'border-pine-600 bg-pine-50' : 'border-transparent hover:border-pine-600'}`}>
               <div className="flex items-baseline justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-xs text-ink">
                   <span
@@ -382,8 +399,8 @@ function StatsTab({ result }: { result: JobResult | null }) {
                   style={{ width: `${Math.min(100, row.percent)}%`, backgroundColor: row.color }}
                 />
               </div>
-            </div>
-          )))}
+            </button>
+          }))}
         </div>
         <p className="text-[11px] leading-relaxed text-ink-400">{t(summary.note)}</p>
       </div>
@@ -414,7 +431,8 @@ function StatsTab({ result }: { result: JobResult | null }) {
         <div className="space-y-2">
           <p className="lamina-label">{t("分型计数")}</p>
           {t(counts.map((row) => (
-            <div key={row.key} className="space-y-1">
+            <button type="button" key={row.key} aria-pressed={visibleClasses.length === 1 && visibleClasses[0] === row.key}
+              onClick={() => onSelectClass(row.key)} className={`block w-full space-y-1 rounded-lg border p-2 text-left ${visibleClasses.length === 1 && visibleClasses[0] === row.key ? 'border-pine-600 bg-pine-50' : 'border-transparent hover:border-pine-600'}`}>
               <div className="flex items-baseline justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-xs text-ink">
                   <span
@@ -434,7 +452,7 @@ function StatsTab({ result }: { result: JobResult | null }) {
                   style={{ width: `${Math.min(100, row.percent)}%`, backgroundColor: row.color }}
                 />
               </div>
-            </div>
+            </button>
           )))}
         </div>
         {t(summary.truncated ? (
@@ -647,6 +665,10 @@ export default function RightPanel({
   overlay,
   visibleClasses,
   onToggleClass,
+  onSelectClass,
+  intensityRange,
+  onSelectIntensity,
+  onResetFilters,
   opacity,
   onOpacityChange,
   vector,
@@ -672,6 +694,9 @@ export default function RightPanel({
 }: RightPanelProps) {
   useI18n()
   const isProject = mode === 'project'
+  const legend = resultLegend(result)
+  const classesFiltered = legend.length > 0 && (visibleClasses.length !== legend.length || legend.some(item => !visibleClasses.includes(item.key)))
+  const filterActive = classesFiltered || intensityRange !== null
   const items: TabItem[] = [
     { key: 'layers', label: '图层' },
     { key: 'stats', label: '分布统计' },
@@ -705,6 +730,12 @@ export default function RightPanel({
         ) : null)}
       </div>
 
+      {filterActive ? <div role="status" aria-label={t('当前图层筛选')} className="mx-3 my-2 rounded-lg border border-pine-600/30 bg-pine-50 p-2 text-xs">
+        <div className="flex items-center justify-between gap-2"><span>{t('仅显示')} · {intensityRange ? `${intensityRange.low}–${intensityRange.high}` : visibleClasses.length === 1 ? t(legend.find(item => item.key === visibleClasses[0])?.label || visibleClasses[0]) : <>{visibleClasses.length}/{legend.length} {t('个类别')}</>}</span>
+          <button type="button" className="shrink-0 underline" onClick={onResetFilters}>{t('显示全部结果')}</button></div>
+        <p className="mt-1 text-[11px] text-ink-500">{t('筛选只改变图层显示，不改变统计分母。')}</p>
+      </div> : null}
+
       <Tabs items={items} value={tab} onChange={(key) => onTabChange(key as PanelTab)} className="px-2 py-2" />
 
       <div className="lamina-scroll flex-1 overflow-y-auto px-3 pb-4">
@@ -734,7 +765,7 @@ export default function RightPanel({
               <p className="text-[11px] text-ink-400">{t(result.summary.sampling.resolution_note)}</p>
             </div> : null)}
             {t((result?.summary?.warnings || []).map((warning: string) => <p key={warning} className="text-xs text-coral-600">{t(warning)}</p>))}
-            <StatsTab result={result} />
+            <StatsTab result={result} visibleClasses={visibleClasses} onSelectClass={onSelectClass} intensityRange={intensityRange} onSelectIntensity={onSelectIntensity} />
           </>)}
         </div> : null)}
 

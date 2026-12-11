@@ -4,6 +4,7 @@
  */
 
 export type ViewerMode = 'demo' | 'project'
+export interface IntensityRange { low: number; high: number }
 
 /** 展示模型（门户 showcase_models），页签按 kind 与结果对应。 */
 export interface ShowcaseModel {
@@ -264,7 +265,7 @@ export interface ViewerSource {
 
   tileUrl(z: number, x: number, y: number): string
   thumbnailUrl(): string
-  overlayUrl(jobId: string, z: number, x: number, y: number, classes: string[]): string
+  overlayUrl(jobId: string, z: number, x: number, y: number, classes: string[], intensityRange?: IntensityRange | null): string
 
   // ---- 以下仅项目模式提供 ----
   getKinds?(): Promise<JobKindItem[]>

@@ -20,6 +20,7 @@ import { isRasterOverlay, partialStainBounds } from './overlayGeometry'
 import type {
   AnnotationItem,
   JobResult,
+  IntensityRange,
   RoiRect,
   SimilarMatch,
   VectorPayload,
@@ -39,6 +40,7 @@ interface ViewerCanvasProps {
   overlayVisible: boolean
   overlayOpacity: number
   visibleClasses: string[]
+  intensityRange: IntensityRange | null
   vector: VectorPayload | null
   annotations: AnnotationItem[]
   compare: boolean
@@ -78,6 +80,7 @@ export default function ViewerCanvas({
   overlayVisible,
   overlayOpacity,
   visibleClasses,
+  intensityRange,
   vector,
   annotations,
   compare,
@@ -106,6 +109,7 @@ export default function ViewerCanvas({
   const [info, setInfo] = useState<ViewportInfo | null>(null)
 
   const classesKey = visibleClasses.join(',')
+  const rangeKey = intensityRange ? `${intensityRange.low}-${intensityRange.high}` : ''
   const overlay = result?.overlay ?? null
   const jobId = result?.job_id ?? null
   // 切片几何变化才重开原图，避免数据重载（对象换引用）时重置当前视野
@@ -196,7 +200,7 @@ export default function ViewerCanvas({
     let cancelled = false
     let added: OpenSeadragon.TiledImage | null = null
     viewer.addTiledImage({
-      tileSource: createOverlayTileSource(source, jobId, overlay, visibleClasses),
+      tileSource: createOverlayTileSource(source, jobId, overlay, visibleClasses, intensityRange),
       width: isRasterOverlay(overlay) || overlay.origin_x !== undefined ? overlay.width * (overlay.downsample || 1) : slide.width,
       x: overlay.origin_x || 0,
       y: overlay.origin_y || 0,
@@ -232,7 +236,7 @@ export default function ViewerCanvas({
     }
     // 透明度由下面的 effect 单独更新，避免拖动滑块时重建图层
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewer, baseItem, source, slide.width, jobId, overlayKey, overlayVisible, classesKey])
+  }, [viewer, baseItem, source, slide.width, jobId, overlayKey, overlayVisible, classesKey, rangeKey])
 
   useEffect(() => {
     if (!overlayItem) return
@@ -511,6 +515,7 @@ export default function ViewerCanvas({
           info={info}
           vector={vector}
           visible={showVector}
+          visibleClasses={visibleClasses}
           query={isSimilarVector(vector) ? query : null}
           onSelectMatch={handleSelectMatch}
         />

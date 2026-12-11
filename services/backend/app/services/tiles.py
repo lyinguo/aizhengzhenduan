@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image
 
 from app.core.config import get_settings
+from app.core.errors import AppError
 from app.services.analysis.base import read_overlay_tile
 from app.services.slide_io import (
     dzi_max_level,
@@ -130,12 +131,28 @@ def render_overlay_tile(
     x: int,
     y: int,
     classes: list[str] | None = None,
+    intensity_range: tuple[int, int] | None = None,
 ) -> bytes:
+    if intensity_range is not None:
+        intensity_range = validate_intensity_range(*intensity_range)
+        if overlay.get("type") not in {"rgb", "image", "heatmap"}:
+            raise AppError("INVALID_FILTER", "亮度筛选仅适用于染色图像或连续热图", 422)
     # Legacy virtual stains use "image" and already contain RGBA pixels.
     # A class-label lookup would discard their colors and alpha channel.
     if overlay.get("type") in {"rgb", "image"}:
         path = Path(artifact_dir) / "overlay" / str(z) / f"{x}_{y}.png"
-        return path.read_bytes() if path.is_file() else _transparent_png()
+        if not path.is_file():
+            return _transparent_png()
+        if intensity_range is None:
+            return path.read_bytes()
+        with Image.open(path) as image:
+            rgba = np.array(image.convert("RGBA"))
+            values = np.asarray(image.convert("L"))
+        lo, hi = intensity_range
+        rgba[(values < lo) | (values > hi), 3] = 0
+        buf = BytesIO()
+        Image.fromarray(rgba, mode="RGBA").save(buf, format="PNG", optimize=True)
+        return buf.getvalue()
     arr = read_overlay_tile(Path(artifact_dir), z, x, y)
     if arr is None:
         return _transparent_png()
@@ -149,9 +166,20 @@ def render_overlay_tile(
             palette = {k: v for k, v in palette.items() if k in keep}
         lut = _lut_for(kind, json.dumps(palette, sort_keys=True), "{}")
     rgba = lut[arr]
+    if intensity_range is not None:
+        lo, hi = intensity_range
+        rgba[(arr < lo) | (arr > hi), 3] = 0
     buf = BytesIO()
     Image.fromarray(rgba, mode="RGBA").save(buf, format="PNG", optimize=True)
     return buf.getvalue()
+
+
+def validate_intensity_range(low: int | None, high: int | None) -> tuple[int, int] | None:
+    if low is None and high is None:
+        return None
+    if type(low) is not int or type(high) is not int or not 0 <= low <= high <= 255:
+        raise AppError("INVALID_FILTER", "亮度筛选需要0至255内的完整递增区间", 422)
+    return low, high
 
 
 def _transparent_png() -> bytes:

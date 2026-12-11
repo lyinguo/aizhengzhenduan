@@ -13,6 +13,7 @@ import InfoBar from '../../viewer/InfoBar'
 import ModelTabs from '../../viewer/ModelTabs'
 import { resolveModel, primaryModels, groupModel } from '../../viewer/modelSelection'
 import { stainCoverage } from '../../viewer/overlayGeometry'
+import { resultClassKeys, toggleIntensityRange, toggleSingleClass } from '../../viewer/layerSelection'
 import RightPanel from '../../viewer/RightPanel'
 import Toolbar from '../../viewer/Toolbar'
 import ViewerCanvas from '../../viewer/ViewerCanvas'
@@ -26,6 +27,7 @@ import type {
   JobBrief,
   JobCreate,
   JobKindItem,
+  IntensityRange,
   PanelTab,
   RoiRect,
   ViewerApi,
@@ -106,11 +108,13 @@ export default function ViewerPage() {
   )
 
   const [visibleClasses, setVisibleClasses] = useState<string[]>([])
+  const [intensityRange, setIntensityRange] = useState<IntensityRange | null>(null)
   const [opacity, setOpacity] = useState(60)
 
   useEffect(() => {
     const overlay = result?.overlay
-    setVisibleClasses((overlay?.legend || []).map((item) => item.key))
+    setVisibleClasses(resultClassKeys(result))
+    setIntensityRange(null)
     setOpacity(overlay?.default_opacity !== undefined ? Math.round(overlay.default_opacity * 100) : 60)
     // 仅在切换结果时重置，避免拖动滑块被覆盖
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -393,10 +397,34 @@ export default function ViewerPage() {
   )
 
   const handleToggleClass = useCallback((key: string) => {
+    tour.stop()
+    setIntensityRange(null)
+    setViewMode('overlay')
     setVisibleClasses((current) =>
       current.includes(key) ? current.filter((item) => item !== key) : [...current, key],
     )
   }, [])
+  const handleSelectClass = (key: string) => {
+    const available = resultClassKeys(result)
+    if (!available.includes(key)) return
+    tour.stop()
+    setVisibleClasses(current => toggleSingleClass(current, key, available))
+    setIntensityRange(null)
+    setViewMode('overlay')
+    setOpacity(current => current || 60)
+  }
+  const handleSelectIntensity = (range: IntensityRange) => {
+    tour.stop()
+    setIntensityRange(current => toggleIntensityRange(current, range))
+    setViewMode('overlay')
+    setOpacity(current => current || 60)
+  }
+  const handleResetFilters = () => {
+    tour.stop()
+    setVisibleClasses(resultClassKeys(result))
+    setIntensityRange(null)
+    setViewMode('overlay')
+  }
 
   const canvas = () => {
     if (loading || (!isProject && !params.slideId && fallbackSlideId === null)) {
@@ -437,6 +465,7 @@ export default function ViewerPage() {
         overlayVisible={viewMode !== 'original'}
         overlayOpacity={opacity / 100}
         visibleClasses={visibleClasses}
+        intensityRange={intensityRange}
         vector={vector}
         annotations={annotations}
         compare={viewMode === 'compare'}
@@ -465,6 +494,10 @@ export default function ViewerPage() {
       overlay={result?.overlay ?? null}
       visibleClasses={visibleClasses}
       onToggleClass={handleToggleClass}
+      onSelectClass={handleSelectClass}
+      intensityRange={intensityRange}
+      onSelectIntensity={handleSelectIntensity}
+      onResetFilters={handleResetFilters}
       opacity={opacity}
       onOpacityChange={setOpacity}
       vector={vector}
