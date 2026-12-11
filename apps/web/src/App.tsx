@@ -13,6 +13,7 @@ import DatasetsPage from './pages/console/DatasetsPage'
 import DatasetCenter from './pages/console/DatasetCenter'
 import ModelCatalogPage from './pages/console/ModelCatalogPage'
 import TrainingCenter from './pages/console/TrainingCenter'
+import EvaluationCenter from './pages/console/EvaluationCenter'
 import ModelsPage from './pages/console/ModelsPage'
 import JobsPage from './pages/console/JobsPage'
 import UsersPage from './pages/console/UsersPage'
@@ -46,6 +47,8 @@ export default function App() {
           <Route path="training" element={<TrainingCenter />} />
           <Route path="training/new" element={<TrainingCenter />} />
           <Route path="training/:runId" element={<TrainingCenter />} />
+          <Route path="evaluations" element={<EvaluationCenter />} />
+          <Route path="evaluations/:evaluationId" element={<EvaluationCenter />} />
           <Route path="models" element={<ModelsPage />} />
           <Route path="jobs" element={<JobsPage />} />
           <Route path="users" element={<UsersPage />} />

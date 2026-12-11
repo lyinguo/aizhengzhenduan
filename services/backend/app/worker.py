@@ -527,6 +527,9 @@ class WorkerLoop:
                     from app.services.reports import process_report
                     process_report(report_id)
                     continue
+                from app.services.lifecycle_evaluation import process_next_evaluation
+                if process_next_evaluation(self.device):
+                    continue
                 with SessionLocal() as db:
                     job = self.claim_job(db)
                     if job:
