@@ -532,6 +532,7 @@ def delete_training_run(
         require_project_access(run.project_id, db, user, min_role="researcher")
     if run.state == "running":
         raise AppError("TRAINING_RUNNING", "训练进行中，无法删除", 409)
+    if (run.config_json or {}).get('dataset_revision_id'):raise AppError('TRAINING_TRACE_REQUIRED','版本化训练保留追溯记录，不能从旧接口删除',409)
     db.delete(run)
     record_audit(
         db,

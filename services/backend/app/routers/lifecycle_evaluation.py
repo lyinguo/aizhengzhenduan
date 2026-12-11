@@ -24,12 +24,16 @@ class Evaluate(BaseModel):
     device:str=Field(default='cpu',pattern='^(cpu|cuda)$')
 def evaluation_payload(row):return {'id':row.id,'model_version_id':row.model_version_id,'baseline_version_id':row.baseline_version_id,'dataset_revision_id':row.dataset_revision_id,'state':row.state,'policy':row.policy,'result':row.result,'error':row.error,'created_at':str(row.created_at),'finished_at':str(row.finished_at) if row.finished_at else None}
 @router.get('/evaluations')
-def listing(db:DB,user:Admin):return {'items':[evaluation_payload(r) for r in db.scalars(select(EvaluationRun).order_by(EvaluationRun.created_at.desc()).limit(100))]}
+def listing(db:DB,user:Admin):
+    rows=[db.get(EvaluationRun,id) for id in db.scalars(select(EvaluationRun.id).order_by(EvaluationRun.created_at.desc()).limit(100))]
+    rows.sort(key=lambda r:(r.created_at,int(r.policy.get('request_sequence',0)),r.id),reverse=True)
+    return {'items':[evaluation_payload(r) for r in rows]}
 @router.post('/evaluations',status_code=202)
 def create(body:Evaluate,db:DB,user:Admin):
-    version=db.get(ModelVersion,body.model_version_id);revision=db.get(DatasetRevision,body.dataset_revision_id)
+    version=db.scalar(select(ModelVersion).where(ModelVersion.id==body.model_version_id).with_for_update());revision=db.get(DatasetRevision,body.dataset_revision_id)
     profile=db.get(ModelProfile,version.model_id) if version else None
     if not version or not profile or profile.adapter not in {'resnet18','resnet34','mobilenet_v3_small','pathmnist_resnet18','lung_unet'}:raise AppError('EVALUATION_NOT_SUPPORTED','该模型尚无对应的独立评估适配',422)
+    if version.status=='archived':raise AppError('MODEL_ARCHIVED','请先恢复模型版本',409)
     manifest=verified_revision(revision)
     if revision.kind!=profile.kind:raise AppError('EVALUATION_TASK_MISMATCH','评估数据与模型任务类别不符',422)
     if any(manifest['preprocess'].get(key)!=profile.contract.get(key) for key in ('input_size','normalization')):raise AppError('PREPROCESS_CONTRACT_MISMATCH','评估数据预处理不符合模型契约',422)
@@ -38,7 +42,9 @@ def create(body:Evaluate,db:DB,user:Admin):
         base=db.get(ModelVersion,body.baseline_version_id);bp=db.get(ModelProfile,base.model_id) if base else None
         if not bp or bp.kind!=profile.kind or bp.adapter!=profile.adapter:raise AppError('BASE_TASK_MISMATCH','对照模型类别或架构不一致',422)
     if not device_status(db,body.device)['available']:raise AppError('DEVICE_UNAVAILABLE','评估设备不可用',422)
-    row=EvaluationRun(model_version_id=version.id,dataset_revision_id=revision.id,baseline_version_id=body.baseline_version_id,policy=body.model_dump(exclude={'model_version_id','dataset_revision_id','baseline_version_id'}),created_by=user.id)
+    prior=list(db.scalars(select(EvaluationRun.policy).where(EvaluationRun.model_version_id==version.id)))
+    policy=body.model_dump(exclude={'model_version_id','dataset_revision_id','baseline_version_id'});policy['request_sequence']=max([int(p.get('request_sequence',0)) for p in prior]+[0])+1
+    row=EvaluationRun(model_version_id=version.id,dataset_revision_id=revision.id,baseline_version_id=body.baseline_version_id,policy=policy,created_by=user.id)
     db.add(row);db.flush();audit(db,user,'evaluation.create',row.id);db.commit();return evaluation_payload(row)
 @router.get('/evaluations/{id}')
 def detail(id:str,db:DB,user:Admin):

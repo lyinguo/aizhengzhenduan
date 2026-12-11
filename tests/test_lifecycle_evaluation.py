@@ -46,4 +46,9 @@ def test_evaluation_api_contract_and_duplicate_guard(tmp_path,monkeypatch):
   row=routes.create(body,db,SimpleNamespace(id='admin'));assert row['state']=='queued'
   with pytest.raises(AppError) as err:routes.create(body,db,SimpleNamespace(id='admin'))
   assert err.value.code=='EVALUATION_ACTIVE'
+  db.get(EvaluationRun,row['id']).state='rejected';db.commit()
+  second=routes.create(body,db,SimpleNamespace(id='admin'))
+  assert second['policy']['request_sequence']==2
+  from app.services.model_releases import latest_evaluation
+  assert latest_evaluation(db,version.id).id==second['id']
 

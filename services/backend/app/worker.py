@@ -18,7 +18,7 @@ import traceback
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import select,or_,and_
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -171,7 +171,9 @@ class WorkerLoop:
     def claim_training(self, db: Session) -> TrainingRun | None:
         stmt = (
             select(TrainingRun)
-            .where(TrainingRun.state == "queued")
+            .where(TrainingRun.state == "queued",
+                   or_(TrainingRun.config_json['device'].as_string()==self.device,
+                       and_(TrainingRun.config_json['device'].as_string().is_(None),self.device=='cpu')))
             .order_by(TrainingRun.created_at)
             .limit(1)
             .with_for_update(skip_locked=True)

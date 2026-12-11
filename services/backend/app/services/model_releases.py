@@ -14,12 +14,13 @@ from app.services.model_catalog import check_version
 SUPPORTED={'tissue_semantic','tumor_heatmap','fine_tissue','lung_segmentation'}
 
 def latest_evaluation(db,version_id):
-    id=db.scalar(select(EvaluationRun.id).where(EvaluationRun.model_version_id==version_id).order_by(EvaluationRun.created_at.desc(),EvaluationRun.id.desc()).limit(1))
-    return db.get(EvaluationRun,id) if id else None
+    rows=list(db.execute(select(EvaluationRun.id,EvaluationRun.policy,EvaluationRun.created_at).where(EvaluationRun.model_version_id==version_id)))
+    row=max(rows,key=lambda r:(int(r.policy.get('request_sequence',0)),r.created_at,r.id)) if rows else None
+    return db.get(EvaluationRun,row.id) if row else None
 
-def release_requirements(db,release):
+def release_requirements(db,release,require_latest=True):
     version=db.get(ModelVersion,release.model_version_id);profile=db.get(ModelProfile,version.model_id) if version else None
-    evaluation=latest_evaluation(db,release.model_version_id)
+    evaluation=latest_evaluation(db,release.model_version_id) if require_latest else db.get(EvaluationRun,release.evaluation_id)
     if not profile or profile.kind!=release.kind or release.kind not in SUPPORTED:raise AppError('RELEASE_TASK_MISMATCH','任务类别或推理适配不匹配',422)
     labels=(version.params_json or {}).get('labels') or profile.contract.get('labels') or []
     if release.kind=='fine_tissue':
@@ -42,10 +43,10 @@ def license_check(db,release,intended_use):
     if intended_use=='commercial' and (restricted or not profile.contract.get('commercial_allowed')):raise AppError('COMMERCIAL_LICENSE_REQUIRED','当前模型或数据未证明允许商业使用',422)
     return {'intended_use':intended_use,'licenses':licenses,'commercial_allowed':bool(not restricted and profile.contract.get('commercial_allowed'))}
 
-def smoke(db,release):
+def smoke(db,release,require_latest=True):
     import torch
     from torch.utils.data import DataLoader
-    version,profile,evaluation,manifest=release_requirements(db,release)
+    version,profile,evaluation,manifest=release_requirements(db,release,require_latest)
     check=check_version(db,version.id,'cpu')
     sample=next(s for s in manifest['samples'] if s['split']=='test')
     model,labels=load_trained(version,profile)
@@ -82,7 +83,7 @@ def rollback(db,row,expected_generation):
     binding=binding_for(db,row.kind,row.environment,True)
     if not binding or binding.release_id!=row.id or binding.generation!=expected_generation:raise AppError('RELEASE_CONFLICT','仅能回滚当前绑定版本，请刷新',409)
     prior=db.get(ModelRelease,row.previous_release_id) if row.previous_release_id else None
-    if prior:smoke(db,prior)
+    if prior:smoke(db,prior,False)
     row.state='rolled_back';row.checks={**row.checks,'rollback_target':prior.id if prior else 'original-configured-model'}
     binding.release_id=prior.id if prior else None;binding.generation+=1;db.commit();return binding
 
@@ -94,7 +95,7 @@ def resolve_release_version(db,kind,environment='production',requested=None):
         row=db.get(ModelRelease,id) if id else None
         if not row:raise AppError('MODEL_NOT_RELEASED','该版本尚未在当前环境通过审核发布',422)
     if not row:return None,None
-    version,_,_,_=release_requirements(db,row)
+    version,_,_,_=release_requirements(db,row,False)
     return version.id,{'id':row.id,'environment':environment,'generation':binding.generation if binding else None,'weights_sha256':version.weights_sha256}
 
 def public_bindings(db,environment='portal_demo'):
@@ -102,10 +103,12 @@ def public_bindings(db,environment='portal_demo'):
     for kind in sorted(SUPPORTED):
         binding=binding_for(db,kind,environment);release=db.get(ModelRelease,binding.release_id) if binding and binding.release_id else None
         choices=[]
+        seen=set()
         for id in db.scalars(select(ModelRelease.id).where(ModelRelease.kind==kind,ModelRelease.environment==environment,ModelRelease.state.in_(['published','rolled_back'])).order_by(ModelRelease.created_at.desc())):
             row=db.get(ModelRelease,id);v=db.get(ModelVersion,row.model_version_id);m=db.get(MLModel,v.model_id)
-            if v.status!='archived':choices.append({'release_id':row.id,'model_version_id':v.id,'model_name':m.name,'version':v.version,'weights_sha256':v.weights_sha256,'state':row.state})
-        current=next((x for x in choices if release and x['release_id']==release.id),None)
+            if v.status!='archived' and v.id not in seen:
+                choices.append({'release_id':row.id,'model_version_id':v.id,'model_name':m.name,'version':v.version,'weights_sha256':v.weights_sha256,'state':row.state});seen.add(v.id)
+        current=next((dict(x,release_id=release.id,state=release.state) for x in choices if release and x['model_version_id']==release.model_version_id),None)
         items.append({'kind':kind,'environment':environment,'generation':binding.generation if binding else 0,'current':current,'versions':choices,'fallback':'original-configured-model' if current is None else None})
     return {'items':items}
 

@@ -1,3 +1,4 @@
+import {lifecycleState} from '../../lib/lifecycleState'
 import {useEffect,useState} from 'react'
 import {Link,useParams} from 'react-router-dom'
 import {api} from '../../lib/api'
@@ -13,10 +14,10 @@ export default function TrainingCenter(){
  useEffect(()=>{void Promise.all([api.get<any>('/lifecycle/catalog'),api.get<any>('/lifecycle/datasets'),api.get<any>('/lifecycle/training-options')]).then(([a,b,c])=>{setModels(a.items);setDatasets(b.items);setDevices(c.devices)}).catch(setError);void load().catch(setError);const timer=setInterval(()=>void load().catch(setError),2000);return()=>clearInterval(timer)},[])
  const action=async(fn:()=>Promise<unknown>)=>{setBusy(true);setError(null);try{await fn();await load()}catch(e){setError(e)}finally{setBusy(false)}}
  const model=models.find(m=>m.id===modelId),detail=runs.find(r=>r.id===(runId||selected))
- const revisions=datasets.flatMap(d=>d.state==='archived'?[]:d.revisions.filter((r:any)=>r.kind===kind&&r.state==='ready').map((r:any)=>({...r,dataset_name:d.name})))
- const bases=models.filter(m=>m.kind===kind&&m.adapter===model?.adapter).flatMap(m=>m.versions.filter((v:any)=>v.weights_state==='verified-local').map((v:any)=>({...v,model_name:m.name})))
+ const revisions=datasets.flatMap(d=>['archived','deleted'].includes(d.state)?[]:d.revisions.filter((r:any)=>r.kind===kind&&r.state==='ready').map((r:any)=>({...r,dataset_name:d.name})))
+ const bases=models.filter(m=>m.kind===kind&&m.adapter===model?.adapter).flatMap(m=>m.versions.filter((v:any)=>v.weights_state==='verified-local'&&v.status!=='archived').map((v:any)=>({...v,model_name:m.name})))
  const field=(key:string,value:any)=>setConfig((c:any)=>({...c,[key]:value}))
- return <div className="space-y-5"><SectionTitle eyebrow="Training" title={t('版本化模型训练')} description={t('训练绑定真实数据版本与基础权重；验证集选择最佳检查点，测试集保留给独立评估。')}/>
+ return <div className="space-y-5"><SectionTitle eyebrow="模型训练" title={t('版本化模型训练')} description={t('训练绑定真实数据版本与基础权重；验证集选择最佳检查点，测试集保留给独立评估。')}/>
  <div className="flex flex-wrap gap-4 text-sm"><Link to="/console/data-center">{t('数据集管理中心')}</Link><Link to="/console/catalog">{t('预置模型库')}</Link><Link to="/console/evaluations">{t('独立模型评估')}</Link></div>
  {error?<ErrorNotice error={error}/>:null}
  {!runId?<Card className="space-y-3"><div className="grid gap-3 md:grid-cols-2">
@@ -33,8 +34,8 @@ export default function TrainingCenter(){
  </div><p className="text-xs">{t('模型输入契约')}：{model?.contract.input_size} · {model?.contract.normalization} · {model?.license}</p>
  <Button disabled={busy||!modelId||!revisionId||!name||(mode!=='scratch'&&!baseId)} onClick={()=>void action(async()=>{const row=await api.post<any>('/lifecycle/training',{...config,name,model_id:modelId,dataset_revision_id:revisionId,base_version_id:mode==='scratch'?null:baseId,mode});setSelected(row.id)})}>{t('创建真实训练任务')}</Button>
  </Card>:null}
- <Card><h3>{t('训练任务监控')}</h3><div className="max-h-64 overflow-auto">{runs.map(r=><button className="block w-full border-b border-sand-300 p-3 text-left text-sm" key={r.id} onClick={()=>setSelected(r.id)}><Link to={'/console/training/'+r.id}>{r.name}</Link> · {t(r.state)} · Epoch {r.epoch}/{r.total_epochs}<progress className="ml-3" value={r.progress||0} max={1}/></button>)}</div></Card>
- {detail?<Card className="space-y-3"><h3>{detail.name} · {t(detail.state)}</h3><p className="font-mono text-xs">{detail.id} · {detail.phase} · {detail.artifact_dir}</p>
+ <Card><h3>{t('训练任务监控')}</h3><div className="max-h-64 overflow-auto">{runs.map(r=><button className="block w-full border-b border-sand-300 p-3 text-left text-sm" key={r.id} onClick={()=>setSelected(r.id)}><Link to={'/console/training/'+r.id}>{r.name}</Link> · {t(lifecycleState(r.state))} · Epoch {r.epoch}/{r.total_epochs}<progress className="ml-3" value={r.progress||0} max={1}/></button>)}</div></Card>
+ {detail?<Card className="space-y-3"><h3>{detail.name} · {t(lifecycleState(detail.state))}</h3><p className="font-mono text-xs">{detail.id} · {detail.phase} · {detail.artifact_dir}</p>
  <div className="flex gap-3">{['pause','resume','cancel'].map(actionName=><Button key={actionName} variant="secondary" disabled={busy||!(actionName==='pause'?['queued','running']:actionName==='resume'?['paused','failed']:['queued','running','paused']).includes(detail.state)} onClick={()=>void action(()=>api.post('/lifecycle/training/'+detail.id+'/'+actionName,{}))}>{t(actionName==='pause'?'暂停训练':actionName==='resume'?'恢复训练':'取消训练')}</Button>)}</div>
  {detail.model_version_id?<Link to={'/console/evaluations?version='+detail.model_version_id}>{t('开始独立评估')}</Link>:null}
  {detail.error?<p role="alert" className="text-coral-600">{detail.error}</p>:null}<pre className="max-h-64 overflow-auto text-xs">{JSON.stringify({config:detail.config,metrics:detail.metrics,model_version_id:detail.model_version_id},null,2)}</pre>

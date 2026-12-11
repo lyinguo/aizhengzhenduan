@@ -37,6 +37,8 @@ def test_review_real_smoke_atomic_publication_environment_and_rollback(tmp_path,
   with pytest.raises(AppError) as e:routes.archive(vid,db,user,True)
   assert e.value.code=='MODEL_IN_USE'
   release.rollback(db,row,1);assert binding.generation==2 and binding.release_id is None
+  assert routes.archive(vid,db,user,True)['status']=='archived'
+  assert routes.archive(vid,db,user,False)['status']=='evaluated'
   assert release.resolve_release_version(db,'tissue_semantic','portal_demo')==(None,None)
   with pytest.raises(AppError):release.rollback(db,row,1)
   row2=db.get(ModelRelease,routes.create(body,db,user)['id']);routes.approve(row2.id,db,user)

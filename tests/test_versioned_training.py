@@ -72,3 +72,35 @@ def test_versioned_training_api_rejects_missing_base_and_wrong_task(tmp_path,mon
         except AppError as e:assert e.code=='DEVICE_UNAVAILABLE'
         else:assert False
         body.device='cpu';created=routes.create(body,db,SimpleNamespace(id='admin'));assert created['state']=='queued'
+
+def test_real_lung_training_uses_pixel_masks_and_segmentation_metrics(tmp_path,monkeypatch):
+    sessions,(id,old_revision)=setup(tmp_path,monkeypatch)
+    labels=['tumor','tumor-associated stroma','normal lung tissue','background']
+    with sessions() as db:
+        run=db.get(TrainingRun,id);dataset=db.get(Dataset,run.dataset_id)
+        profile=db.get(DatasetProfile,dataset.id);profile.kind='lung_segmentation';profile.label_schema=['0','1','2','3']
+        model=db.get(ModelProfile,run.model_id);model.kind='lung_segmentation';model.adapter='lung_unet';model.contract={'input_size':128,'normalization':'unit','labels':labels}
+        for i,row in enumerate(db.scalars(select(DatasetItem).where(DatasetItem.dataset_id==dataset.id))):
+            mask=tmp_path/f'mask-{i}.png';Image.fromarray((np.indices((32,32))[0]//8).astype(np.uint8)).save(mask)
+            row.meta_json={**row.meta_json,'mask_path':str(mask)}
+        db.flush();revision=make_revision(db,dataset,'seg-v1',{'input_size':128,'normalization':'unit'},'admin')
+        run.config_json={**run.config_json,'dataset_revision_id':revision.id,'input_size':128,'normalization':'unit','pause_requested':False,'epochs':1};db.commit()
+    service.run_versioned_training(id)
+    with sessions() as db:
+        run=db.get(TrainingRun,id);assert run.state=='succeeded',run.error_message
+        metrics=run.metrics_json['validation']
+        assert 'mean_iou' in metrics and 'mean_dice' in metrics and 'accuracy' not in metrics
+        assert metrics['pixels']==4*128*128 and len(metrics['per_class'])==4
+        version=db.get(ModelVersion,run.model_version_id)
+        model,actual_labels=service.load_trained(version,db.get(ModelProfile,run.model_id))
+        assert actual_labels==labels
+        with torch.inference_mode():assert model(torch.zeros(1,3,128,128)).shape==(1,4,128,128)
+
+def test_training_queue_respects_requested_execution_device(tmp_path,monkeypatch):
+    from app.worker import WorkerLoop
+    sessions,(id,revision_id)=setup(tmp_path,monkeypatch)
+    with sessions() as db:
+        run=db.get(TrainingRun,id);run.state='queued';run.config_json={**run.config_json,'device':'cuda'};db.commit()
+        assert WorkerLoop('cpu-test','cpu').claim_training(db) is None
+        claimed=WorkerLoop('cuda-queue-test','cuda').claim_training(db)
+        assert claimed.id==id and claimed.state=='running'

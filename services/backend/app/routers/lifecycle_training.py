@@ -42,7 +42,7 @@ def create(body:Train,db:DB,user:Admin):
     sync_catalog(db);profile=db.get(ModelProfile,body.model_id);revision=db.get(DatasetRevision,body.dataset_revision_id)
     if not profile or profile.adapter not in CLASSIFIERS|{'lung_unet'}:raise AppError('TRAINING_NOT_SUPPORTED','该模型尚无真实训练适配器',422)
     manifest=verified_revision(revision);dataset=db.get(Dataset,revision.dataset_id)
-    if not dataset or dataset.state=='archived':raise AppError('DATASET_ARCHIVED','数据集已归档或不存在',422)
+    if not dataset or dataset.state in {'archived','deleted'}:raise AppError('DATASET_ARCHIVED','数据集已归档、已删除或不存在',422)
     if profile.kind!=revision.kind:raise AppError('DATASET_TASK_MISMATCH','模型类别与数据版本类别不匹配',422)
     prep=manifest['preprocess'];size=profile.contract['input_size']
     if prep.get('normalization')!=profile.contract['normalization'] or prep.get('input_size')!=size:raise AppError('PREPROCESS_CONTRACT_MISMATCH','数据版本尺寸/归一化不匹配模型契约',422)
@@ -54,6 +54,7 @@ def create(body:Train,db:DB,user:Admin):
     if body.base_version_id:
         base=db.get(ModelVersion,body.base_version_id);source=db.get(ModelProfile,base.model_id) if base else None
         if not source or source.adapter!=profile.adapter or source.kind!=profile.kind:raise AppError('BASE_TASK_MISMATCH','基础版本任务或架构不匹配',422)
+        if base.status=='archived':raise AppError('MODEL_ARCHIVED','基础权重版本已归档',409)
     if not device_status(db,body.device)['available']:raise AppError('DEVICE_UNAVAILABLE','所选设备没有可用的运行环境和工作进程',422)
     config=body.model_dump(exclude={'name','model_id'});config.update(input_size=size,adapter=profile.adapter,normalization=profile.contract['normalization'],dataset_manifest_sha256=revision.manifest_sha256,pause_requested=False,
         base_weights_sha256=base.weights_sha256 if body.base_version_id else None)

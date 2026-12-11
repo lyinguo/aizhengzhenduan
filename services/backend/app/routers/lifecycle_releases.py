@@ -4,7 +4,7 @@ from sqlalchemy import select
 from app.routers.lifecycle_data import DB,Admin,audit
 from app.core.errors import AppError
 from app.models.entities import ModelVersion,Job
-from app.models.lifecycle import ModelRelease,PortalModelBinding
+from app.models.lifecycle import ModelRelease,PortalModelBinding,EvaluationRun
 from app.services import model_releases as service
 router=APIRouter(prefix='/lifecycle',tags=['reviewed-model-publication'])
 
@@ -51,10 +51,13 @@ def rollback(id:str,body:Generation,db:DB,user:Admin):
 def archive(id:str,db:DB,user:Admin,archived:bool=True):
     version=db.get(ModelVersion,id)
     if not version:raise AppError('NOT_FOUND','模型版本不存在',404)
+    if version.source!='trained' or (version.params_json or {}).get('runtime'):raise AppError('PRESET_RESOURCE_MANAGED','原始预置权重由资源配置管理；此入口归档独立训练版本',409)
     if archived:
         active=db.scalar(select(PortalModelBinding.id).join(ModelRelease,ModelRelease.id==PortalModelBinding.release_id).where(ModelRelease.model_version_id==id))
         busy=db.scalar(select(Job.id).where(Job.model_version_id==id,Job.state.in_(['queued','running'])))
-        if active or busy:raise AppError('MODEL_IN_USE','当前绑定或执行中的版本不能归档',409)
-    version.status='archived' if archived else 'pending_evaluation'
+        evaluating=db.scalar(select(EvaluationRun.id).where(EvaluationRun.model_version_id==id,EvaluationRun.state.in_(['queued','running'])))
+        if active or busy or evaluating:raise AppError('MODEL_IN_USE','当前绑定、执行或评估中的版本不能归档',409)
+    latest=service.latest_evaluation(db,id)
+    version.status='archived' if archived else 'evaluated' if latest and latest.state=='passed' and latest.result.get('weights_sha256')==version.weights_sha256 else 'pending_evaluation'
     audit(db,user,'model.version.archive',id,{'archived':archived});db.commit();return {'id':id,'status':version.status}
 
