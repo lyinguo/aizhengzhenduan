@@ -12,6 +12,7 @@ import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../compo
 import InfoBar from '../../viewer/InfoBar'
 import ModelTabs from '../../viewer/ModelTabs'
 import { resolveModel, primaryModels, groupModel } from '../../viewer/modelSelection'
+import { partialStainBounds } from '../../viewer/overlayGeometry'
 import RightPanel from '../../viewer/RightPanel'
 import Toolbar from '../../viewer/Toolbar'
 import ViewerCanvas from '../../viewer/ViewerCanvas'
@@ -124,6 +125,12 @@ export default function ViewerPage() {
   const [drawerOpen, setDrawerOpen] = useState(false)
 
   const apiRef = useRef<ViewerApi | null>(null)
+  const stainBounds = partialStainBounds(result, slide)
+  const showStainRegion = () => { if (stainBounds) apiRef.current?.fitRect(stainBounds, true) }
+  const handleViewModeChange = (mode: ViewMode) => {
+    setViewMode(mode)
+    if (mode !== 'original') showStainRegion()
+  }
   const interpretationRequest = useRef(0)
   const statistics = useScopedStatistics(source, results, roi)
   const panelResult = result ? { ...result, summary: statistics.summaries[result.job_id] || (roi ? null : result.summary) } : null
@@ -506,7 +513,7 @@ export default function ViewerPage() {
       {!isProject ? <div className="border-b border-sand-300 px-3 py-2"><SlidePicker onSelect={(id) => { tour.stop(); handleSlideChange(id) }} /></div> : null}
         <Toolbar
           viewMode={viewMode}
-          onViewModeChange={setViewMode}
+          onViewModeChange={handleViewModeChange}
           roiTool={roiTool}
           onRoiToolToggle={() => setRoiTool((value) => !value)}
           onClearRoi={() => setRoi(null)}
@@ -518,6 +525,10 @@ export default function ViewerPage() {
           disabled={!slide}
         />
 
+        {stainBounds ? <div role="status" className="flex flex-wrap items-center justify-between gap-2 border-b border-sand-300 bg-pine-50 px-3 py-2 text-xs text-pine-700">
+          <span>{t('虚拟染色仅覆盖已分析区域')} · X {stainBounds.x} · Y {stainBounds.y} · {stainBounds.width} × {stainBounds.height} px</span>
+          <button type="button" onClick={() => handleViewModeChange('overlay')} className="shrink-0 rounded-lg border border-pine-600 px-2 py-1">{t('查看结果区域')}</button>
+        </div> : null}
         <div className="relative h-[520px] min-h-[360px] min-w-0 bg-canvas lg:h-[560px]" onPointerDown={tour.stop}>
           {t(canvas())}
           {t(!panelOpen ? (

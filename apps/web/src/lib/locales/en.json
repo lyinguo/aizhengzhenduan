@@ -686,5 +686,7 @@
   "虚拟 SHG 成像": "Virtual SHG imaging",
   "HER2 虚拟染色": "HER2 virtual staining",
   "组织分类与分割": "Tissue classification and segmentation",
-  "肿瘤区域分析": "Tumor region analysis"
+  "肿瘤区域分析": "Tumor region analysis",
+  "虚拟染色仅覆盖已分析区域": "Virtual staining covers only the analyzed region",
+  "查看结果区域": "View result region"
 }

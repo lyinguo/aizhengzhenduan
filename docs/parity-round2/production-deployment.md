@@ -4,6 +4,8 @@
 
 ## 运行和启动
 
+2026-12-11更新：[修复旧SHG/HER2叠加无显示及局部结果定位](legacy-stain-overlay-fix.md)，完整服务器101项回归、原链接实际浏览器及PNG导出验收通过；原预测和五项入口保留。
+
 - 服务器现有Web端口8080，本机现有SSH隧道转发至18080：[首页](http://127.0.0.1:18080/)、[登录](http://127.0.0.1:18080/console/login)。现有账号和认证配置保留，没有更改密码。
 - 当前发布目录 `/home/su/mzh/releases/functional-20261210-round2/`。正式运行配置是该目录内 `compose.runtime.json`，权限0600；包含现有私有配置，不提交Git。
 - 当前已经运行。需要恢复服务时，在服务器执行下列命令；不需要重新下载权重或重建镜像。
@@ -48,8 +50,8 @@ ssh -N -F NUL -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes -i C:\Users\lyg\
 
 | 服务 | 实际镜像 | 镜像ID |
 |---|---|---|
-| api / worker | lamina-workbench-api:five-perspectives-20261210 | 220d6838b732d0330804870db6e3ea959f6294fc3d5e87a132e1a6c00bfe6425 |
-| web | lamina-workbench-web:five-perspectives-20261210 | 605c765b47bbcf44418ddbba300301e162ac95fa67d692da91b2323da7714bba |
+| api / worker | lamina-workbench-api:stain-overlay-20261211 | 693445c78a6c17b16e6732052357408267112ee78ab07eeb5c0b8fd1e4b526e8 |
+| web | lamina-workbench-web:stain-overlay-20261211 | b5bd92a78b408bd3f5141e885521e304b9fc58eed773f3d963700ef4e9417257 |
 | report-llm | lamina-report-llm:b12977 | bf168ef701f2ad4370784ce8c4eaf698cfb7020b82328d0d7df9c69be218e8bd |
 | hovernext | lamina-hovernext:round2 | a7e6e6812ac54c6bd8bda99ca297a36b7988b7047d01c92acf30ad36bd3473de |
 | mysql（原容器） | docker.m.daocloud.io/library/mysql:8.0 | 6cd09145362dfe6831b14545de3d5fd6cc75c37cfd6ef8561429c1fc73518b39 |

@@ -72,6 +72,7 @@ export interface OverlayManifest {
   positive_label?: string
   origin_x?: number
   origin_y?: number
+  source_bounds?: { x: number; y: number; width: number; height: number }
 }
 
 export type ResultSummary = Record<string, any>

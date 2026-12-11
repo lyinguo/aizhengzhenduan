@@ -164,6 +164,7 @@ export function createDemoSource(slideId: string): ViewerSource {
       return withToken(
         apiUrl(`/portal/demo/jobs/${jobId}/overlay/${z}/${x}_${y}.png`, {
           classes: classes.length ? classes.join(',') : undefined,
+          render: 'rgba-v2',
         }),
       )
     },
@@ -245,6 +246,7 @@ export function createProjectSource(projectId: string, slideId: string): ViewerS
       return withToken(
         apiUrl(`/projects/${projectId}/jobs/${jobId}/overlay/${z}/${x}_${y}.png`, {
           classes: classes.length ? classes.join(',') : undefined,
+          render: 'rgba-v2',
         }),
       )
     },

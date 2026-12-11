@@ -16,6 +16,7 @@ import VectorLayer, { MAX_NUCLEI } from './VectorLayer'
 import { createBaseTileSource, createOverlayTileSource } from './tileSources'
 import { isNucleiVector, isSimilarVector } from './types'
 import { viewportStore } from './viewportStore'
+import { isRasterOverlay, partialStainBounds } from './overlayGeometry'
 import type {
   AnnotationItem,
   JobResult,
@@ -98,9 +99,11 @@ export default function ViewerCanvas({
   const baseItemRef = useRef<OpenSeadragon.TiledImage | null>(null)
 
   const [viewer, setViewer] = useState<OpenSeadragon.Viewer | null>(null)
+  const [baseItem, setBaseItem] = useState<OpenSeadragon.TiledImage | null>(null)
   const [overlayItem, setOverlayItem] = useState<OpenSeadragon.TiledImage | null>(null)
   const [compareItem, setCompareItem] = useState<OpenSeadragon.TiledImage | null>(null)
   const [info, setInfo] = useState<ViewportInfo | null>(null)
+  const focusedStainJob = useRef<string | null>(null)
 
   const classesKey = visibleClasses.join(',')
   const overlay = result?.overlay ?? null
@@ -155,6 +158,7 @@ export default function ViewerCanvas({
     if (!viewer) return
     let cancelled = false
     baseItemRef.current = null
+    setBaseItem(null)
     viewer.open({
       tileSource: createBaseTileSource(source, slide),
       width: slide.width,
@@ -168,6 +172,7 @@ export default function ViewerCanvas({
           return
         }
         baseItemRef.current = event.item
+        setBaseItem(event.item)
       },
       error: () => {
         if (!cancelled) pushToast('切片加载失败', 'error')
@@ -183,8 +188,8 @@ export default function ViewerCanvas({
   // ---------------------------------------------------------------- 结果叠加层
   useEffect(() => {
     // 类别全部关闭时不加载叠加层（后端在缺少 classes 参数时会返回全部类别）
-    const hasClasses = overlay?.type === 'heatmap' || overlay?.type === 'rgb' || visibleClasses.length > 0
-    if (!viewer || !overlay || !jobId || !overlayVisible || !hasClasses) {
+    const hasClasses = overlay?.type === 'heatmap' || isRasterOverlay(overlay) || visibleClasses.length > 0
+    if (!viewer || !baseItem || !overlay || !jobId || !overlayVisible || !hasClasses) {
       setOverlayItem(null)
       return
     }
@@ -192,7 +197,7 @@ export default function ViewerCanvas({
     let added: OpenSeadragon.TiledImage | null = null
     viewer.addTiledImage({
       tileSource: createOverlayTileSource(source, jobId, overlay, visibleClasses),
-      width: overlay.type === 'rgb' || overlay.origin_x !== undefined ? overlay.width * (overlay.downsample || 1) : slide.width,
+      width: isRasterOverlay(overlay) || overlay.origin_x !== undefined ? overlay.width * (overlay.downsample || 1) : slide.width,
       x: overlay.origin_x || 0,
       y: overlay.origin_y || 0,
       // 固定在原图之上、滑动对比层之下，避免切换模型时叠加层盖住左侧原图
@@ -227,7 +232,14 @@ export default function ViewerCanvas({
     }
     // 透明度由下面的 effect 单独更新，避免拖动滑块时重建图层
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewer, source, slide.width, jobId, overlayKey, overlayVisible, classesKey])
+  }, [viewer, baseItem, source, slide.width, jobId, overlayKey, overlayVisible, classesKey])
+
+  useEffect(() => {
+    const region = partialStainBounds(result, slide)
+    if (!viewer || !baseItem || !overlayItem || !overlayVisible || !region || roi || focusedStainJob.current === jobId) return
+    focusedStainJob.current = jobId
+    viewer.viewport.fitBounds(baseItem.imageToViewportRectangle(region.x, region.y, region.width, region.height), true)
+  }, [viewer, baseItem, overlayItem, overlayVisible, jobId, result, slide, roi])
 
   useEffect(() => {
     if (!overlayItem) return
@@ -266,7 +278,7 @@ export default function ViewerCanvas({
   }, [slide.width, slide.height])
 
   useEffect(() => {
-    if (!viewer || !compare) {
+    if (!viewer || !baseItem || !compare) {
       setCompareItem(null)
       return
     }
@@ -304,7 +316,7 @@ export default function ViewerCanvas({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewer, source, slideKey, compare])
+  }, [viewer, baseItem, source, slideKey, compare])
 
   // 分割线移动、视野缩放/平移/尺寸变化时都要重新换算裁剪边界
   useEffect(() => {
