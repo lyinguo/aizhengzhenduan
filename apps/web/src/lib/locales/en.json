@@ -700,5 +700,19 @@
   "已保存结果覆盖整张切片。": "The saved result covers the entire slide.",
   "切换模型和显示模式保持当前视野。": "Switching models and display modes preserves the current view.",
   "定位已分析区域（缩放）": "Zoom to analyzed region",
-  "已分析区域边界": "Analyzed region outline"
+  "已分析区域边界": "Analyzed region outline",
+  "暂无亮度分布": "No luminance distribution available",
+  "请重试统计；不会用示例分布代替保存结果。": "Retry the statistics request. Example distributions cannot replace saved results.",
+  "结果亮度分布": "Result luminance distribution",
+  "有效预测像素": "Valid prediction pixels",
+  "查看完整亮度分布": "View full luminance distribution",
+  "保存预测图的8位亮度，透明和未分析区域不计入；不是阳性率或临床概率。": "Eight-bit luminance of the saved prediction. Transparent and unanalyzed pixels are excluded. It is not a positivity rate or clinical probability.",
+  "完整亮度分布": "Full luminance distribution",
+  "平均亮度": "Mean luminance",
+  "0至255亮度直方图": "Luminance histogram from 0 to 255",
+  "直方图包含全部256个亮度值，柱高为像素数量；五段占比共用有效预测像素分母。": "All 256 luminance values are shown. Bar heights count pixels; the five bands share the valid prediction pixel denominator.",
+  "原任务输出像素": "Original job output pixels",
+  "统计保存预测图的8位亮度；透明或未分析区域不计入，亮度不代表阳性率或临床概率。": "Eight-bit luminance of saved prediction pixels. Transparent or unanalyzed areas are excluded; luminance is not a positivity rate or clinical probability.",
+  "像素": "pixels",
+  "RGB 图像": "RGB image"
 }

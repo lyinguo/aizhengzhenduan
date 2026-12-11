@@ -15,6 +15,7 @@ from PIL import Image
 from app.core.errors import AppError
 from app.services.jobview import read_vector
 from app.services.tiles import load_manifest
+from app.services.intensity import intensity_statistics
 
 
 def normalize_scope(scope: dict | None, width: int, height: int) -> dict:
@@ -48,17 +49,24 @@ def latest_jobs(jobs: list) -> list:
     return list(latest.values())
 
 
-def _histogram(job, overlay: dict, scope: dict, slide) -> tuple[np.ndarray, dict]:
+def _histogram(job, overlay: dict, scope: dict, slide, luminance: bool = False) -> tuple[np.ndarray, dict]:
     width, height = int(overlay["width"]), int(overlay["height"])
     ds = float(overlay.get("downsample") or max(slide.width0 / width, slide.height0 / height))
     x0, y0, x1, y1 = bounds(scope, slide.width0, slide.height0)
+    if luminance:
+        region = overlay.get("source_bounds") or (job.result_json or {}).get("region")
+        if region:
+            x0, y0 = max(x0, region["x"]), max(y0, region["y"])
+            x1, y1 = min(x1, region["x"] + region["width"]), min(y1, region["y"] + region["height"])
     ox, oy = float(overlay.get("origin_x", 0)), float(overlay.get("origin_y", 0))
-    gx0, gy0 = max(0, int((x0 - ox) // ds)), max(0, int((y0 - oy) // ds))
-    gx1, gy1 = min(width, math.ceil((x1 - ox) / ds)), min(height, math.ceil((y1 - oy) / ds))
+    gx0, gy0 = min(width, max(0, int((x0 - ox) // ds))), min(height, max(0, int((y0 - oy) // ds)))
+    gx1, gy1 = max(0, min(width, math.ceil((x1 - ox) / ds))), max(0, min(height, math.ceil((y1 - oy) / ds)))
+    if gx1 <= gx0 or gy1 <= gy0 or x1 <= x0 or y1 <= y0:
+        gx1, gy1 = gx0, gy0
     ts = int(overlay.get("tile_size", 254))
     level = int(overlay["max_level"])
     hist = np.zeros(256, dtype=np.int64)
-    missing = 0
+    missing = transparent = 0
     for ty in range(gy0 // ts, math.ceil(gy1 / ts)):
         for tx in range(gx0 // ts, math.ceil(gx1 / ts)):
             left, top = max(gx0, tx * ts), max(gy0, ty * ts)
@@ -70,9 +78,14 @@ def _histogram(job, overlay: dict, scope: dict, slide) -> tuple[np.ndarray, dict
             with Image.open(path) as image:
                 arr = np.asarray(image.convert("L"))
                 crop = arr[top - ty * ts:bottom - ty * ts, left - tx * ts:right - tx * ts]
+                if luminance:
+                    alpha = np.asarray(image.convert("RGBA"))[top - ty * ts:bottom - ty * ts, left - tx * ts:right - tx * ts, 3]
+                    transparent += int((alpha == 0).sum())
+                    crop = crop[alpha > 0]
                 hist += np.bincount(crop.ravel(), minlength=256)
-    return hist, {"basis": "native_analysis_label_pixels", "downsample": ds,
-                  "resolution_note": "统计分析标签像素；不是原始 WSI 像素或细胞数量。",
+    return hist, {"basis": "saved_prediction_luminance_pixels" if luminance else "native_analysis_label_pixels", "downsample": ds,
+                  "resolution_note": "统计保存预测图的8位亮度；透明或未分析区域不计入，亮度不代表阳性率或临床概率。" if luminance else "统计分析标签像素；不是原始 WSI 像素或细胞数量。",
+                  "transparent_pixels_excluded": transparent,
                   "grid_bounds": [gx0, gy0, gx1, gy1], "missing_pixels": missing}
 
 
@@ -84,9 +97,11 @@ def summarize_job(job, slide, scope: dict | None = None) -> dict:
     warnings = list(summary.get("warnings") or [])
     manifest = load_manifest(job.artifact_dir or "") if job.artifact_dir else {}
     overlay = manifest.get("overlay")
+    is_stain = job.kind in {"virtual_shg", "virtual_her2"} and overlay and overlay.get("type") in {"rgb", "image"}
     if scope["type"] != "whole_slide":
         # These values are whole-job measurements and must not leak into an ROI report.
-        for key in ("distribution", "coverage", "positive_fraction", "total_nuclei", "density_per_mm2", "counts", "matches"):
+        for key in ("distribution", "coverage", "positive_fraction", "total_nuclei", "density_per_mm2", "counts", "matches",
+                    "intensity_histogram", "intensity_distribution", "intensity_sampled_pixels", "intensity_mean"):
             summary.pop(key, None)
     original_roi = (job.input_json or {}).get("roi") or (job.result_json or {}).get("scope") or (job.input_json or {}).get("scope")
     if not original_roi or original_roi.get("type") == "whole_slide":
@@ -113,6 +128,11 @@ def summarize_job(job, slide, scope: dict | None = None) -> dict:
         summary["warnings"] = warnings
         return summary
     region = (job.result_json or {}).get("region")
+    if is_stain:
+        region = overlay.get("source_bounds") or region
+    if is_stain and region:
+        original_roi = {"geometry": {"min_x": region["x"], "min_y": region["y"],
+                        "max_x": region["x"] + region["width"], "max_y": region["y"] + region["height"]}}
     if job.kind == "nuclei_segmentation" and region:
         original_roi = {"geometry": {"min_x": region["x"], "min_y": region["y"],
                         "max_x": region["x"] + region["width"], "max_y": region["y"] + region["height"]}}
@@ -124,18 +144,31 @@ def summarize_job(job, slide, scope: dict | None = None) -> dict:
             if x0 < a or y0 < b or x1 > c or y1 > d:
                 warnings.append("所选范围超出该任务原始分析区域；未覆盖区域没有模型证据。")
                 summary["partial_coverage"] = True
-                summary["statistics_unavailable"] = True
+                if not is_stain:
+                    summary["statistics_unavailable"] = True
         except (AppError, KeyError):
             warnings.append("该历史任务缺少可验证的分析范围。")
             summary["statistics_unavailable"] = True
     if summary.get("statistics_unavailable"):
-        for key in ("distribution", "coverage", "positive_fraction", "total_nuclei", "counts", "matches", "density_per_mm2"):
+        for key in ("distribution", "coverage", "positive_fraction", "total_nuclei", "counts", "matches", "density_per_mm2",
+                    "intensity_histogram", "intensity_distribution", "intensity_sampled_pixels", "intensity_mean"):
             summary.pop(key, None)
         summary["warnings"] = warnings
         return summary
-    if overlay and overlay.get("type") == "rgb":
+    if is_stain and job.artifact_dir:
+        hist, sampling = _histogram(job, overlay, scope, slide, luminance=True)
+        summary.update(intensity_statistics(hist))
+        summary["sampling"] = sampling
+        summary["sampled_pixels"] = int(hist.sum())
+        if sampling["missing_pixels"]:
+            warnings.append("结果瓦片不完整，缺失像素未参与统计。")
+        if not hist.sum():
+            warnings.append("所选范围内没有有效预测像素。")
         summary["warnings"] = list(dict.fromkeys(warnings))
-        return summary  # Predicted stain colors are not class labels or measured IHC scores.
+        return summary  # Luminance is not a class label or measured IHC score.
+    if overlay and overlay.get("type") in {"rgb", "image"}:
+        summary["warnings"] = list(dict.fromkeys(warnings))
+        return summary
     if overlay and job.artifact_dir:
         hist, sampling = _histogram(job, overlay, scope, slide)
         total = int(hist.sum())

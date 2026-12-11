@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.services.analysis.base import AnalysisContext, AnalysisResult, roi_bounds, write_json
 from app.services.analysis.virtual_stain import write_rgb_pyramid
 from app.services.slide_io import get_reader, dzi_max_level
+from app.services.intensity import image_intensity_statistics
 
 WEIGHTS_SHA256 = "db25debe9240fb08b51cbb9b589d7ecf9cfd347ddde22d18c6fa15ef96987381"
 SOURCE = "https://github.com/uw-loci/he_shg_synth_workflow"
@@ -105,6 +106,7 @@ def run(ctx: AnalysisContext):
                   "license": "author-published research workflow; commercial/redistribution rights unverified"},
         "display": {"input_interval_uint8": [20, 180], "output_interval_uint8": [0, 255],
                     "raw_file": "virtual-shg-raw.tiff", "display_file": "virtual-shg.png"}}
+    summary.update(image_intensity_statistics(image))
     write_json(ctx.artifact_dir / "summary.json", summary)
     write_json(ctx.artifact_dir / "manifest.json", {"schema_version": 1, "summary": "summary.json", "overlay": overlay,
         "image": "virtual-shg.png", "raw_prediction": "virtual-shg-raw.tiff", "coordinate_space": "level0_px"})

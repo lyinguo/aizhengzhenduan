@@ -5,6 +5,7 @@ import terms from '../../../../services/backend/app/services/translation_terms.j
 import phrases from '../../../../services/backend/app/services/translation_phrases.json'
 import { api } from './api'
 import { bilingualPairs, chineseInlineTerms } from './content-lexicon'
+import { isTechnicalDisplayValue } from './technicalText'
 
 export type Locale = 'zh' | 'en'
 const dictionary: Record<string, string> = { ...english, ...terms, ...phrases }
@@ -38,6 +39,7 @@ export function registerContentTranslations(payload: unknown) {
 }
 
 function needsTranslation(text: string): boolean {
+  if (isTechnicalDisplayValue(text)) return false
   if (!text.trim() || /^(?:© \d{4} Lamina Workbench|llm:[\w.-]+|Lamina Workbench|PathMNIST(?: ResNet18)?|HoVer-NeXt(?: PanNuke(?: tiny fold 1)?)?|Qwen[\w.-]*|Lamina Lung U-Net|UW-LOCI SHG generator|BCI attention_unet_32|MedMNIST PathMNIST ResNet18 28 seed1)$/i.test(text)) return false
   if (/^[A-Za-z0-9_./:@-]+$/.test(text) && /(?:[_/@]|-v?\d)/i.test(text)) return false
   if (/^(?:SAM ViT-[BLH]|Phikon(?:-v2)?|DINOv2)$/i.test(text)) return false

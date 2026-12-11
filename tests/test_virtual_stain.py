@@ -30,7 +30,7 @@ def test_virtual_stain_colors_never_become_class_counts(tmp_path):
     job = SimpleNamespace(id="test", kind="virtual_her2", artifact_dir=str(tmp_path), input_json={},
         result_json={"kind": "virtual_her2", "warnings": [virtual_stain.NOTE]})
     summary = summarize_job(job, SimpleNamespace(width0=32, height0=32), {"type": "whole_slide"})
-    assert "distribution" not in summary and "sampled_pixels" not in summary
+    assert "distribution" not in summary and summary["intensity_sampled_pixels"] == 1024
     assert summary["warnings"] == [virtual_stain.NOTE]
     from app.services.interpretation import generate
     report = generate({"id": "slide"}, [summary])

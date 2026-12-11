@@ -6,6 +6,7 @@ import { MAX_NUCLEI } from './VectorLayer'
 import InterpretationPanel from './InterpretationPanel'
 import ProjectPanel from './ProjectPanel'
 import ReportPanel from './ReportPanel'
+import IntensityDistribution from './IntensityDistribution'
 import {
   deviceLabel,
   modelDisplayName,
@@ -102,7 +103,7 @@ function StatRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-baseline justify-between gap-2 py-1">
       <span className="text-xs text-ink-500">{t(label)}</span>
-      <span className="font-mono text-xs tabular-nums text-ink">{t(value)}</span>
+      <span className="font-mono text-xs tabular-nums text-ink">{/[\u3400-\u9fff]/.test(value) ? t(value) : value}</span>
     </div>
   )
 }
@@ -248,7 +249,7 @@ function LayersTab({
 
           <div className="rounded-xl border border-sand-300/70 bg-white px-3 py-2">
             <p className="lamina-label">{t("叠加层信息")}</p>
-            <StatRow label={t("类型")} value={overlay.type} />
+            <StatRow label={t("类型")} value={overlay.type === 'rgb' || overlay.type === 'image' ? t('RGB 图像') : overlay.type} />
             <StatRow label={t("分析层 a")} value={String(overlay.analysis_level ?? overlay.max_level)} />
             <StatRow label={t("下采样")} value={overlay.downsample ? `${overlay.downsample}×` : '—'} />
             <StatRow label={t("网格尺寸")} value={`${overlay.width}×${overlay.height}`} />
@@ -310,8 +311,9 @@ function StatsTab({ result }: { result: JobResult | null }) {
   }
 
   if (kind === 'virtual_her2' || kind === 'virtual_shg') return <div className="space-y-3">
+    <IntensityDistribution key={result.job_id} summary={summary} />
     <p className="text-xs text-coral-600">{t(summary.note)}</p>
-    <StatRow label={t('输出像素')} value={formatInt(summary.output_pixels)} />
+    <StatRow label={t('原任务输出像素')} value={formatInt(summary.output_pixels)} />
     <StatRow label={t('耗时')} value={`${summary.elapsed_seconds}s`} />
     <p className="break-all text-[11px] text-ink-500">SHA-256: {summary.model?.weights_sha256}</p>
   </div>

@@ -13,6 +13,7 @@ from PIL import Image
 from app.core.config import get_settings
 from app.services.analysis.base import AnalysisContext, AnalysisResult, roi_bounds, write_json
 from app.services.slide_io import get_reader, dzi_max_level
+from app.services.intensity import image_intensity_statistics
 
 WEIGHTS_SHA256 = "af1cabeaca25e8fb44f6240498f83e8332186905999b2329277ae144833cde91"
 SOURCE = "https://github.com/bupt-ai-cz/BCI/releases/tag/v1.0"
@@ -104,6 +105,7 @@ def run(ctx: AnalysisContext) -> AnalysisResult:
         "model": {"name": "BCI released attention_unet_32", "weights_sha256": WEIGHTS_SHA256,
                   "source": SOURCE, "license": "BCI noncommercial research", "input": "RGB / 127.5 - 1", "tile_size": step},
         "elapsed_seconds": round(time.monotonic() - start, 3), "device": {"type": ctx.device}}
+    summary.update(image_intensity_statistics(canvas))
     write_json(ctx.artifact_dir / "summary.json", summary)
     write_json(ctx.artifact_dir / "manifest.json", {"schema_version": 1, "summary": "summary.json", "overlay": overlay,
         "image": "virtual-her2.png", "coordinate_space": "level0_px"})
