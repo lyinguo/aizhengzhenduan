@@ -1,0 +1,99 @@
+import io,json,zipfile
+from pathlib import Path
+from types import SimpleNamespace
+import numpy as np
+from PIL import Image
+import pytest
+from sqlalchemy import create_engine,select
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from app.core.db import Base,get_db
+from app.core.deps import get_current_user
+from app.core.errors import install_error_handlers
+from app.core.config import get_settings
+from app.models.entities import Dataset,DatasetItem
+from app.models.lifecycle import DatasetRevision
+from app.routers.lifecycle_data import router
+from app.services.dataset_versions import KINDS,validate_items
+
+@pytest.fixture
+def lifecycle_app(tmp_path,monkeypatch):
+    monkeypatch.setattr(get_settings(),'data_root',tmp_path)
+    engine=create_engine('sqlite://',connect_args={'check_same_thread':False},poolclass=StaticPool);Base.metadata.create_all(engine)
+    db=Session(engine);app=FastAPI();install_error_handlers(app);app.include_router(router,prefix='/api/v1')
+    app.dependency_overrides[get_db]=lambda:db
+    user=SimpleNamespace(id='admin',is_superuser=True)
+    app.dependency_overrides[get_current_user]=lambda:user
+    yield TestClient(app),db,user
+    db.close();engine.dispose()
+
+def archive(duplicate=False,leak=False,corrupt=False):
+    output=io.BytesIO();samples=[]
+    with zipfile.ZipFile(output,'w') as z:
+        for i,split in enumerate(('train','val','test')):
+            name=f'{i}.png';b=io.BytesIO();Image.fromarray(np.full((32,32,3),50 if duplicate else 30+i*60,dtype=np.uint8)).save(b,format='PNG')
+            z.writestr(name,b'broken' if corrupt else b.getvalue())
+            samples.append({'image':name,'label':'a' if i<2 else 'b','split':split,'group_id':'same' if leak else f'group{i}'})
+        z.writestr('manifest.json',json.dumps({'samples':samples}))
+    output.seek(0);return output
+def create(client):return client.post('/api/v1/lifecycle/datasets',json={'name':'dataset','kind':'tissue_semantic','source_info':{'source':'isolated software test','license':'synthetic'},'label_schema':['a','b']}).json()['id']
+
+def test_actual_decode_snapshot_hash_preprocessing_and_archive(lifecycle_app):
+    client,db,user=lifecycle_app;id=create(client)
+    response=client.post(f'/api/v1/lifecycle/datasets/{id}/import',files={'file':('data.zip',archive())})
+    assert response.status_code==201 and response.json()['validation']['state']=='ready'
+    frozen=client.post(f'/api/v1/lifecycle/datasets/{id}/revisions',json={'version':'v1','preprocess':{'input_size':16,'normalization':'imagenet','augment':'none'}})
+    assert frozen.status_code==201
+    revision=db.get(DatasetRevision,frozen.json()['id']);sample=revision.manifest_json['samples'][0]
+    assert Image.open(sample['image_path']).size==(16,16)
+    original=db.scalar(select(DatasetItem).where(DatasetItem.dataset_id==id));Path(original.image_path).write_bytes(b'changed')
+    assert Image.open(sample['image_path']).size==(16,16)
+    assert len(revision.manifest_sha256)==64
+    assert client.post(f'/api/v1/lifecycle/datasets/{id}/revisions',json={'version':'v1'}).status_code==409
+    assert client.post(f'/api/v1/lifecycle/datasets/{id}/archive',json={'archived':True}).status_code==200
+    assert client.post(f'/api/v1/lifecycle/datasets/{id}/validate').status_code==409
+    assert client.post(f'/api/v1/lifecycle/datasets/{id}/archive',json={'archived':False}).status_code==200
+    assert len(client.get(f'/api/v1/lifecycle/datasets/{id}').json()['revisions'])==1
+
+@pytest.mark.parametrize('options,code',[({'duplicate':True},'DUPLICATE_IMAGE'),({'leak':True},'GROUP_SPLIT_LEAKAGE'),({'corrupt':True},'INVALID_SAMPLE')])
+def test_upload_is_not_training_readiness(lifecycle_app,options,code):
+    client,_,_=lifecycle_app;id=create(client)
+    report=client.post(f'/api/v1/lifecycle/datasets/{id}/import',files={'file':('data.zip',archive(**options))}).json()['validation']
+    assert report['state']=='invalid' and any(x['code']==code for x in report['errors'])
+    assert client.post(f'/api/v1/lifecycle/datasets/{id}/revisions',json={'version':'v1'}).status_code==422
+
+def test_unsafe_archive_and_nonadmin_are_rejected(lifecycle_app,tmp_path):
+    client,db,user=lifecycle_app;id=create(client);b=io.BytesIO()
+    with zipfile.ZipFile(b,'w') as z:z.writestr('../escape.png',b'bad')
+    b.seek(0);assert client.post(f'/api/v1/lifecycle/datasets/{id}/import',files={'file':('bad.zip',b)}).status_code==422
+    user.is_superuser=False
+    assert client.get('/api/v1/lifecycle/datasets').status_code==403
+    assert client.post('/api/v1/lifecycle/datasets',json={'name':'x','kind':'fine_tissue'}).status_code==403
+
+def test_category_contract_masks_pairs_and_group_split(lifecycle_app,tmp_path):
+    client,db,_=lifecycle_app
+    assert len(client.get('/api/v1/lifecycle/categories').json()['items'])==len(KINDS)==10
+    assert client.post('/api/v1/lifecycle/datasets',json={'name':'x','kind':'invented'}).status_code==422
+    id=create(client);client.post(f'/api/v1/lifecycle/datasets/{id}/import',files={'file':('data.zip',archive())})
+    assert client.post(f'/api/v1/lifecycle/datasets/{id}/split',json={'train':.7,'val':.15,'test':.15}).status_code==200
+    items=list(db.scalars(select(DatasetItem).where(DatasetItem.dataset_id==id)))
+    profile=SimpleNamespace(kind='lung_segmentation',label_schema=['0','1','2','3'],source_info={'source':'synthetic','license':'test'})
+    assert any(x['code']=='INVALID_SAMPLE' for x in validate_items(items,profile)['errors'])
+    profile.kind='virtual_her2'
+    assert any(x['code']=='INVALID_SAMPLE' for x in validate_items(items,profile)['errors'])
+@pytest.mark.parametrize('kind,asset',[('lung_segmentation','mask_path'),('virtual_her2','paired_path'),('nuclei_segmentation','annotation_path')])
+def test_real_task_specific_annotation_validation(tmp_path,kind,asset):
+    rows=[]
+    for i,split in enumerate(('train','val','test')):
+        image=tmp_path/f'{i}.png';Image.fromarray(np.full((20,20,3),i*60,dtype=np.uint8)).save(image)
+        path=tmp_path/(f'{i}-annotation'+('.json' if asset=='annotation_path' else '.png'))
+        if asset=='annotation_path':path.write_text(json.dumps({'instances':[{'type':'1','points':[[1,1],[9,1],[5,8]]}]}))
+        elif asset=='mask_path':Image.fromarray(np.ones((20,20),dtype=np.uint8)).save(path)
+        else:Image.fromarray(np.full((20,20,3),100+i,dtype=np.uint8)).save(path)
+        rows.append(SimpleNamespace(id=str(i),image_path=str(image),label='1',split=split,slide_id=None,meta_json={'group_id':str(i),asset:str(path)}))
+    profile=SimpleNamespace(kind=kind,label_schema=['0','1','2','3'],source_info={'source':'test','license':'synthetic'})
+    assert validate_items(rows,profile)['state']=='ready'
+    Path(rows[1].meta_json[asset]).write_bytes(b'corrupt')
+    assert validate_items(rows,profile)['state']=='invalid'

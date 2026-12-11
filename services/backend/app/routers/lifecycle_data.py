@@ -1,0 +1,133 @@
+"""Administrator dataset lifecycle, layered over the existing dataset tables."""
+from typing import Annotated
+from pathlib import Path
+import hashlib, random
+from fastapi import APIRouter, Depends, File, UploadFile
+from pydantic import BaseModel,Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from app.core.db import get_db
+from app.core.deps import get_current_user,record_audit
+from app.core.errors import AppError
+from app.models.entities import Dataset,DatasetItem,User,TrainingRun,ModelVersion,Slide
+from app.models.lifecycle import DatasetProfile,DatasetRevision
+from app.services.dataset_versions import KINDS,profile_for,validate_dataset,import_archive,make_revision,revision_payload,root_for
+
+router=APIRouter(prefix='/lifecycle',tags=['dataset-lifecycle'])
+DB=Annotated[Session,Depends(get_db)]
+def admin(user:Annotated[User,Depends(get_current_user)]):
+    if not user.is_superuser:raise AppError('FORBIDDEN','数据及模型生命周期管理需要管理员权限',403)
+    return user
+Admin=Annotated[User,Depends(admin)]
+def get_dataset(db,id):
+    row=db.get(Dataset,id)
+    if not row:raise AppError('NOT_FOUND','数据集不存在',404)
+    return row
+def editable(db,id):
+    row=get_dataset(db,id)
+    if row.state=='archived':raise AppError('DATASET_ARCHIVED','请先恢复归档数据集',409)
+    return row
+def audit(db,user,action,id,detail=None):record_audit(db,actor_id=user.id,action=action,resource_type='dataset',resource_id=id,detail=detail or {})
+def payload(db,row):
+    p=profile_for(db,row)
+    return {'id':row.id,'name':row.name,'description':row.description,'kind':p.kind,'task_type':KINDS[p.kind],
+      'data_type':p.data_type,'source_info':p.source_info,'label_schema':p.label_schema,'state':row.state,'validation':p.validation,
+      'item_count':db.query(DatasetItem).filter_by(dataset_id=row.id).count(),'created_at':str(row.created_at),'storage_path':str(root_for(row.id)),
+      'revisions':[revision_payload(x) for x in db.scalars(select(DatasetRevision).where(DatasetRevision.dataset_id==row.id).order_by(DatasetRevision.created_at.desc()))]}
+class Create(BaseModel):
+    name:str=Field(min_length=1,max_length=128)
+    kind:str
+    data_type:str=Field(default='patch',pattern='^(wsi|patch|image|annotation)$')
+    description:str=''
+    source_info:dict=Field(default_factory=dict)
+    label_schema:list=Field(default_factory=list)
+class RevCreate(BaseModel):
+    version:str=Field(min_length=1,max_length=64,pattern=r'^[a-zA-Z0-9._-]+$')
+    preprocess:dict=Field(default_factory=dict)
+class State(BaseModel):
+    archived:bool
+class Split(BaseModel):
+    train:float=Field(default=.7,gt=0,lt=1)
+    val:float=Field(default=.15,gt=0,lt=1)
+    test:float=Field(default=.15,gt=0,lt=1)
+    seed:int=42
+class SlideImport(BaseModel):
+    slide_id:str
+    label:str
+    split:str=Field(default='train',pattern='^(train|val|test)$')
+    group_id:str=Field(min_length=1,max_length=128)
+    x:int=Field(ge=0);y:int=Field(ge=0)
+    width:int=Field(ge=16,le=4096);height:int=Field(ge=16,le=4096)
+    patch_size:int=Field(default=256,ge=16,le=1024)
+
+@router.get('/categories')
+def categories(db:DB,user:Admin):
+    from app.routers.jobs import KIND_LABELS
+    return {'items':[{'kind':key,'name':KIND_LABELS[key],'task':task} for key,task in KINDS.items()]}
+@router.get('/datasets')
+def listing(db:DB,user:Admin):return {'items':[payload(db,x) for x in db.scalars(select(Dataset).order_by(Dataset.created_at.desc()))]}
+@router.post('/datasets',status_code=201)
+def create(body:Create,db:DB,user:Admin):
+    if body.kind not in KINDS:raise AppError('INVALID_CATEGORY','只能使用现有功能类别',422)
+    row=Dataset(name=body.name,description=body.description,task_type=KINDS[body.kind],state='pending',source='upload',created_by=user.id)
+    db.add(row);db.flush();db.add(DatasetProfile(dataset_id=row.id,kind=body.kind,data_type=body.data_type,source_info=body.source_info,label_schema=body.label_schema))
+    audit(db,user,'dataset.lifecycle.create',row.id);db.commit();return payload(db,row)
+@router.get('/datasets/{id}')
+def detail(id:str,db:DB,user:Admin):return payload(db,get_dataset(db,id))
+@router.patch('/datasets/{id}')
+def update(id:str,body:Create,db:DB,user:Admin):
+    row=editable(db,id);p=profile_for(db,row)
+    if body.kind!=p.kind:raise AppError('CATEGORY_IMMUTABLE','数据集类别不能变更，请创建新的数据集',422)
+    row.name=body.name;row.description=body.description;p.source_info=body.source_info;p.label_schema=body.label_schema;p.validation={};row.state='pending'
+    audit(db,user,'dataset.lifecycle.update',id);db.commit();return payload(db,row)
+@router.post('/datasets/{id}/import',status_code=201)
+def upload(id:str,db:DB,user:Admin,file:Annotated[UploadFile,File()]):
+    row=editable(db,id);count=import_archive(db,row,file.file);report=validate_dataset(db,row)
+    audit(db,user,'dataset.lifecycle.import',id,{'samples':count});db.commit()
+    return {'created':count,'validation':{k:v for k,v in report.items() if k!='records'}}
+@router.post('/datasets/{id}/import-slide',status_code=201)
+def import_slide(id:str,body:SlideImport,db:DB,user:Admin):
+    from app.services.slide_io import get_reader
+    from PIL import Image
+    import uuid
+    row=editable(db,id);slide=db.get(Slide,body.slide_id)
+    if not slide or slide.state!='ready':raise AppError('SLIDE_NOT_READY','切片不存在或不可读',422)
+    if body.x+body.width>slide.width0 or body.y+body.height>slide.height0:raise AppError('INVALID_ROI','提取范围超出切片',422)
+    reader=get_reader(slide.source_path);root=root_for(id)/'patches'/uuid.uuid4().hex;root.mkdir(parents=True)
+    count=0
+    for y in range(body.y,body.y+body.height,body.patch_size):
+        for x in range(body.x,body.x+body.width,body.patch_size):
+            if count>=1024:raise AppError('PATCH_LIMIT','单次提取最多1024图块，请缩小范围',422)
+            path=root/f'{x}-{y}.png';w=min(body.patch_size,body.x+body.width-x);h=min(body.patch_size,body.y+body.height-y)
+            Image.fromarray(reader.read_region(x,y,w,h,0)[:,:,:3]).save(path)
+            db.add(DatasetItem(dataset_id=id,slide_id=slide.id,label=body.label,split=body.split,image_path=str(path),patch_x=x,patch_y=y,patch_size=body.patch_size,
+                meta_json={'group_id':body.group_id,'data_type':'patch','source_slide_sha256':slide.source_sha256,'label_source':'administrator supplied; not inferred ground truth'}));count+=1
+    db.flush();row.source='slide';row.item_count=db.query(DatasetItem).filter_by(dataset_id=id).count();row.state='pending'
+    audit(db,user,'dataset.lifecycle.extract',id,{'slide_id':slide.id,'patches':count});db.commit();return {'created':count}
+@router.post('/datasets/{id}/validate')
+def validate(id:str,db:DB,user:Admin):
+    report=validate_dataset(db,editable(db,id));db.commit();return {k:v for k,v in report.items() if k!='records'}
+@router.post('/datasets/{id}/split')
+def split(id:str,body:Split,db:DB,user:Admin):
+    if abs(body.train+body.val+body.test-1)>1e-6:raise AppError('INVALID_SPLIT','划分比例之和必须为1',422)
+    row=editable(db,id);items=list(db.scalars(select(DatasetItem).where(DatasetItem.dataset_id==id)));groups={}
+    for item in items:
+        group=(item.meta_json or {}).get('group_id') or item.slide_id
+        if not group:raise AppError('MISSING_SOURCE_GROUP','划分前必须填写来源分组',422)
+        groups.setdefault(group,[]).append(item)
+    if len(groups)<3:raise AppError('INSUFFICIENT_GROUPS','至少需要3个独立来源分组',422)
+    keys=sorted(groups);random.Random(body.seed).shuffle(keys);a=max(1,min(len(keys)-2,round(len(keys)*body.train)));b=max(a+1,min(len(keys)-1,a+round(len(keys)*body.val)))
+    for index,key in enumerate(keys):
+        for item in groups[key]:item.split='train' if index<a else 'val' if index<b else 'test'
+    row.state='pending';profile_for(db,row).validation={};audit(db,user,'dataset.lifecycle.split',id,body.model_dump());db.commit();return {'groups':len(groups),'seed':body.seed}
+@router.post('/datasets/{id}/revisions',status_code=201)
+def freeze(id:str,body:RevCreate,db:DB,user:Admin):
+    revision=make_revision(db,editable(db,id),body.version,body.preprocess,user.id);audit(db,user,'dataset.revision.freeze',id,{'revision_id':revision.id});db.commit();return revision_payload(revision)
+@router.post('/datasets/{id}/archive')
+def archive(id:str,body:State,db:DB,user:Admin):
+    row=get_dataset(db,id);row.state='archived' if body.archived else 'pending';audit(db,user,'dataset.archive',id,{'archived':body.archived});db.commit();return payload(db,row)
+@router.get('/datasets/{id}/usage')
+def usage(id:str,db:DB,user:Admin):
+    get_dataset(db,id)
+    return {'training_runs':[{'id':r.id,'name':r.name,'state':r.state,'revision_id':(r.config_json or {}).get('dataset_revision_id')} for r in db.scalars(select(TrainingRun).where(TrainingRun.dataset_id==id))],
+     'model_versions':[{'id':v.id,'version':v.version,'status':v.status} for v in db.scalars(select(ModelVersion).where(ModelVersion.dataset_id==id))]}

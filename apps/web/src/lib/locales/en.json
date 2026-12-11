@@ -897,5 +897,17 @@
   "报告打印内容为空或不完整": "The printable report is empty or incomplete",
   "语言版本暂不可用，已显示已保存原文；可重试当前语言。": "The translated version is unavailable. Showing the saved original; you can retry the current language.",
   "报告打印内容": "Printable report content",
-  "报告打印内容尚未加载完成": "The printable report has not finished loading"
+  "报告打印内容尚未加载完成": "The printable report has not finished loading",
+  "数据集管理中心": "Dataset lifecycle center",
+  "校验真实文件、隔离来源分组、冻结不可变版本，再用于训练。": "Validate actual files, isolate source groups and freeze immutable versions before training.",
+  "数据集列表": "Dataset list", "创建数据集": "Create dataset", "数据集名称": "Dataset name",
+  "功能类别": "Functional category", "数据来源及授权链接": "Data source and authorization link", "数据许可证": "Data license",
+  "标签定义（JSON数组）": "Label schema (JSON array)", "搜索数据集": "Search datasets", "筛选功能类别": "Filter category",
+  "导入ZIP数据包": "Import ZIP dataset", "查看导入格式": "Import format",
+  "manifest.json位于ZIP根目录；每个来源分组只进入一个划分。示例字段仅说明格式。": "Place manifest.json at the ZIP root. Each source group belongs to one split. Example fields describe the format only.",
+  "校验数据集": "Validate dataset", "按来源分组划分": "Split by source group", "冻结数据集版本": "Freeze dataset version",
+  "图像尺寸": "Image size", "归一化": "Normalization",
+  "尺寸与归一化必须符合所选模型契约；增强在训练时执行。冻结版本不会随草稿修改而变化。": "Size and normalization must match the model contract. Augmentation runs during training. Frozen versions are independent of draft edits.",
+  "校验并冻结版本": "Validate and freeze", "数据集使用追溯": "Dataset usage lineage",
+  "归档数据集": "Archive dataset", "恢复数据集": "Restore dataset"
 }

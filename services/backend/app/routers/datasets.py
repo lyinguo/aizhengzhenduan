@@ -283,6 +283,10 @@ def delete_dataset(
 ) -> dict:
     dataset = _get_dataset(db, dataset_id)
     _require_write(db, user, dataset)
+    from app.models.lifecycle import DatasetRevision
+    from app.models.entities import TrainingRun
+    if db.scalar(select(DatasetRevision.id).where(DatasetRevision.dataset_id==dataset_id).limit(1)) or db.scalar(select(TrainingRun.id).where(TrainingRun.dataset_id==dataset_id).limit(1)):
+        raise AppError('DATASET_IN_USE','已有不可变版本或训练引用，请归档而不要删除',409)
     db.execute(delete(DatasetItem).where(DatasetItem.dataset_id == dataset.id))
     db.delete(dataset)
     record_audit(

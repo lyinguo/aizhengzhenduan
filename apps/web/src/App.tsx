@@ -10,6 +10,7 @@ import DashboardPage from './pages/console/DashboardPage'
 import CmsPage from './pages/console/CmsPage'
 import SlidesPage from './pages/console/SlidesPage'
 import DatasetsPage from './pages/console/DatasetsPage'
+import DatasetCenter from './pages/console/DatasetCenter'
 import ModelsPage from './pages/console/ModelsPage'
 import JobsPage from './pages/console/JobsPage'
 import UsersPage from './pages/console/UsersPage'
@@ -35,6 +36,8 @@ export default function App() {
           <Route path="cms" element={<CmsPage />} />
           <Route path="slides" element={<SlidesPage />} />
           <Route path="datasets" element={<DatasetsPage />} />
+          <Route path="data-center" element={<DatasetCenter />} />
+          <Route path="data-center/:datasetId" element={<DatasetCenter />} />
           <Route path="models" element={<ModelsPage />} />
           <Route path="jobs" element={<JobsPage />} />
           <Route path="users" element={<UsersPage />} />
