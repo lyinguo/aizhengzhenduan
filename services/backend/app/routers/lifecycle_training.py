@@ -1,0 +1,83 @@
+from pathlib import Path
+from fastapi import APIRouter
+from pydantic import BaseModel,Field,ConfigDict
+from sqlalchemy import select
+from app.routers.lifecycle_data import DB,Admin,audit
+from app.models.entities import TrainingRun,ModelVersion,Dataset
+from app.models.lifecycle import ModelProfile,DatasetRevision
+from app.core.config import get_settings
+from app.core.errors import AppError
+from app.services.model_catalog import sync_catalog,CLASSIFIERS
+from app.services.lifecycle_training import verified_revision
+from app.services.execution_devices import device_status
+
+router=APIRouter(prefix='/lifecycle',tags=['versioned-training'])
+@router.get('/training-options')
+def options(db:DB,user:Admin):return {'devices':{name:device_status(db,name) for name in ('cpu','cuda')},'unsupported_modes':['lora'],'pause_boundary':'completed epoch with optimizer/RNG checkpoint'}
+class Train(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    name:str=Field(min_length=1,max_length=128)
+    model_id:str
+    dataset_revision_id:str
+    base_version_id:str|None=None
+    mode:str=Field(default='full',pattern='^(full|head|scratch)$')
+    epochs:int=Field(default=3,ge=1,le=1000)
+    batch_size:int=Field(default=8,ge=1,le=128)
+    learning_rate:float=Field(default=.0001,gt=0,le=.1)
+    optimizer:str=Field(default='adamw',pattern='^(adamw|sgd)$')
+    weight_decay:float=Field(default=.0001,ge=0,le=1)
+    validation_frequency:int=Field(default=1,ge=1,le=100)
+    early_stopping:int=Field(default=3,ge=0,le=100)
+    augment:str=Field(default='flips',pattern='^(flips|none)$')
+    device:str=Field(default='cpu',pattern='^(cpu|cuda)$')
+    seed:int=42
+def run_payload(row):return {'id':row.id,'name':row.name,'model_id':row.model_id,'model_version_id':row.model_version_id,'dataset_id':row.dataset_id,
+ 'state':row.state,'phase':row.phase,'epoch':row.epoch,'total_epochs':row.total_epochs,'progress':row.progress,'config':row.config_json,
+ 'metrics':row.metrics_json,'history':row.history_json,'logs':row.logs,'artifact_dir':row.artifact_dir,'error':row.error_message,
+ 'created_at':str(row.created_at),'started_at':str(row.started_at) if row.started_at else None,'finished_at':str(row.finished_at) if row.finished_at else None}
+@router.get('/training')
+def listing(db:DB,user:Admin):return {'items':[run_payload(r) for r in db.scalars(select(TrainingRun).order_by(TrainingRun.created_at.desc())) if (r.config_json or {}).get('dataset_revision_id')]}
+@router.post('/training',status_code=202)
+def create(body:Train,db:DB,user:Admin):
+    sync_catalog(db);profile=db.get(ModelProfile,body.model_id);revision=db.get(DatasetRevision,body.dataset_revision_id)
+    if not profile or profile.adapter not in CLASSIFIERS|{'lung_unet'}:raise AppError('TRAINING_NOT_SUPPORTED','该模型尚无真实训练适配器',422)
+    manifest=verified_revision(revision);dataset=db.get(Dataset,revision.dataset_id)
+    if not dataset or dataset.state=='archived':raise AppError('DATASET_ARCHIVED','数据集已归档或不存在',422)
+    if profile.kind!=revision.kind:raise AppError('DATASET_TASK_MISMATCH','模型类别与数据版本类别不匹配',422)
+    prep=manifest['preprocess'];size=profile.contract['input_size']
+    if prep.get('normalization')!=profile.contract['normalization'] or prep.get('input_size')!=size:raise AppError('PREPROCESS_CONTRACT_MISMATCH','数据版本尺寸/归一化不匹配模型契约',422)
+    if profile.adapter!='lung_unet':
+        labels=set(profile.contract.get('labels') or {s['label'] for s in manifest['samples']})
+        if any({s['label'] for s in manifest['samples'] if s['split']==part}!=labels for part in ('train','val','test')):raise AppError('SPLIT_CLASS_MISSING','每个独立划分必须覆盖相同的目标类别',422)
+    if body.mode!='scratch' and not body.base_version_id:raise AppError('BASE_WEIGHTS_REQUIRED','微调必须选择真实预训练或已训练权重',422)
+    if body.mode=='scratch' and body.base_version_id:raise AppError('INVALID_TRAINING_MODE','从头训练不能同时指定预训练权重',422)
+    if body.base_version_id:
+        base=db.get(ModelVersion,body.base_version_id);source=db.get(ModelProfile,base.model_id) if base else None
+        if not source or source.adapter!=profile.adapter or source.kind!=profile.kind:raise AppError('BASE_TASK_MISMATCH','基础版本任务或架构不匹配',422)
+    if not device_status(db,body.device)['available']:raise AppError('DEVICE_UNAVAILABLE','所选设备没有可用的运行环境和工作进程',422)
+    config=body.model_dump(exclude={'name','model_id'});config.update(input_size=size,adapter=profile.adapter,normalization=profile.contract['normalization'],dataset_manifest_sha256=revision.manifest_sha256,pause_requested=False,
+        base_weights_sha256=base.weights_sha256 if body.base_version_id else None)
+    row=TrainingRun(name=body.name,model_id=body.model_id,dataset_id=revision.dataset_id,created_by=user.id,state='queued',config_json=config,total_epochs=body.epochs)
+    db.add(row);db.flush();audit(db,user,'training.versioned.create',row.id,{'dataset_revision_id':revision.id});db.commit();return run_payload(row)
+@router.get('/training/{id}')
+def detail(id:str,db:DB,user:Admin):
+    row=db.get(TrainingRun,id)
+    if not row:raise AppError('NOT_FOUND','训练任务不存在',404)
+    return run_payload(row)
+@router.post('/training/{id}/{action}')
+def control(id:str,action:str,db:DB,user:Admin):
+    row=db.get(TrainingRun,id)
+    if not row or not (row.config_json or {}).get('dataset_revision_id'):raise AppError('NOT_FOUND','版本化训练任务不存在',404)
+    config=dict(row.config_json)
+    if action=='pause' and row.state in {'queued','running'}:
+        config['pause_requested']=True
+        if row.state=='queued':row.state='paused'
+    elif action=='resume' and row.state in {'paused','failed'}:
+        checkpoint=get_settings().models_path/'runs'/row.id/'last.pt'
+        if row.state=='failed' and not checkpoint.is_file():raise AppError('CHECKPOINT_MISSING','失败任务没有可恢复的真实检查点',409)
+        config.update(pause_requested=False,resume=checkpoint.is_file());row.cancel_requested=False;row.state='queued';row.error_message=None
+    elif action=='cancel' and row.state in {'queued','running','paused'}:
+        row.cancel_requested=True
+        if row.state!='running':row.state='canceled'
+    else:raise AppError('INVALID_TRAINING_STATE','当前状态不支持此操作',409)
+    row.config_json=config;audit(db,user,'training.'+action,id);db.commit();return run_payload(row)

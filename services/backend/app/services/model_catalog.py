@@ -44,6 +44,9 @@ def sync_catalog(db):
             'arch':adapter,'task':KINDS[kind],'source':model.source_url,'license':model.license,'training_modes':[],
             'training_blocker':'旧训练入口保留；版本化训练尚未接入' if adapter!='inference_only' else '目前仅提供真实推理，没有版本化训练适配',
             'input':'RGB patches or ROI','output':kind,'input_size':224,'normalization':'imagenet','commercial_allowed':False,'research_only':True}))
+    for profile in db.scalars(select(ModelProfile)):
+        if profile.adapter in CLASSIFIERS|{'lung_unet'}:
+            profile.contract={**profile.contract,'training_modes':['full','head','scratch'],'training_blocker':'','checkpoint_pause_resume':True}
     db.flush()
 def version_payload(version):
     exists=bool(version.weights_path and Path(version.weights_path).is_file())

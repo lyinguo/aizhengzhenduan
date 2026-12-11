@@ -140,9 +140,9 @@ def train_classifier(
     if not splits["train"]:
         raise RuntimeError("EMPTY_TRAIN_SPLIT")
     if not splits["val"]:
-        splits["val"] = splits["train"][: max(1, len(splits["train"]) // 5)]
+        raise RuntimeError("EMPTY_INDEPENDENT_VALIDATION_SPLIT")
     if not splits["test"]:
-        splits["test"] = splits["val"]
+        raise RuntimeError("EMPTY_INDEPENDENT_TEST_SPLIT")
 
     train_ds = PatchDataset(splits["train"], labels, config.input_size, config.augment)
     val_ds = PatchDataset(splits["val"], labels, config.input_size, False)

@@ -111,6 +111,8 @@ def import_archive(db,dataset,stream):
                     target.parent.mkdir(parents=True,exist_ok=True)
                     with z.open(m) as src,target.open('wb') as dst:shutil.copyfileobj(src,dst)
         manifest=json.loads((root/'manifest.json').read_text(encoding='utf-8'))
+        provenance=manifest.get('provenance') or {}
+        if not isinstance(provenance,dict) or len(canonical(provenance))>65536:raise ValueError('INVALID_PROVENANCE')
         for entry in manifest['samples']:
             def asset(key):
                 value=entry.get(key)
@@ -119,10 +121,17 @@ def import_archive(db,dataset,stream):
                 if not target.is_relative_to(root.resolve()) or not target.is_file():raise ValueError('MISSING_OR_UNSAFE_ASSET:'+key)
                 return str(target)
             meta={'group_id':str(entry.get('group_id','')),'filename':entry.get('image'),'data_type':entry.get('data_type','patch')}
+            if 'source_index' in entry:meta['source_index']=entry['source_index']
+            image_path=asset('image')
+            if entry.get('sha256') and sha(image_path)!=entry['sha256']:raise ValueError('DECLARED_IMAGE_HASH_MISMATCH')
             for field,key in [('mask_path','mask'),('paired_path','paired_image'),('annotation_path','annotation')]:
                 if entry.get(key):meta[field]=asset(key)
-            item=DatasetItem(dataset_id=dataset.id,image_path=asset('image'),label=str(entry.get('label','')),split=entry.get('split','train'),meta_json=meta)
+            item=DatasetItem(dataset_id=dataset.id,image_path=image_path,label=str(entry.get('label','')),split=entry.get('split','train'),meta_json=meta)
             db.add(item);created.append(item)
+        profile=profile_for(db,dataset)
+        history=list((profile.source_info or {}).get('imports',[]))
+        history.append({'manifest_sha256':sha(root/'manifest.json'),'provenance':provenance,'samples':len(created)})
+        profile.source_info={**(profile.source_info or {}),'imports':history}
         db.flush();dataset.source='upload';dataset.item_count=db.query(DatasetItem).filter_by(dataset_id=dataset.id).count()
         return len(created)
     except Exception as exc:
@@ -152,6 +161,11 @@ def make_revision(db,dataset,version,preprocess,user_id):
             else:record['meta'][key]=str(destination)
         samples.append(record)
     samples=preprocess_samples(target,samples,preprocess,report['task'])
+    processed_hashes={}
+    for sample in samples:
+        _,_,digest=image_info(sample['image_path'])
+        if digest in processed_hashes:raise AppError('PREPROCESS_DUPLICATE','预处理后出现重复图像，请去重后重新冻结',422,{'first':processed_hashes[digest],'second':sample['id']})
+        processed_hashes[digest]=sample['id']
     report['samples']=len(samples);report['splits']={key:sum(x['split']==key for x in samples) for key in ('train','val','test')}
     report['labels']={key:sum(x['label']==key for x in samples) for key in sorted({x['label'] for x in samples})}
     manifest={'schema_version':1,'kind':report['kind'],'task':report['task'],'samples':samples,'validation':report,'preprocess':preprocess}

@@ -373,6 +373,12 @@ class WorkerLoop:
     # ------------------------------------------------------------ 训练
     def run_training(self, run_id: str) -> None:
         with SessionLocal() as db:
+            versioned=db.get(TrainingRun,run_id)
+            if versioned and (versioned.config_json or {}).get('dataset_revision_id'):
+                from app.services.lifecycle_training import run_versioned_training
+                run_versioned_training(run_id,self.heartbeat)
+                return
+        with SessionLocal() as db:
             run = db.get(TrainingRun, run_id)
             if not run:
                 return

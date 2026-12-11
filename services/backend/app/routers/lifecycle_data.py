@@ -33,7 +33,7 @@ def payload(db,row):
     return {'id':row.id,'name':row.name,'description':row.description,'kind':p.kind,'task_type':KINDS[p.kind],
       'data_type':p.data_type,'source_info':p.source_info,'label_schema':p.label_schema,'state':row.state,'validation':p.validation,
       'item_count':db.query(DatasetItem).filter_by(dataset_id=row.id).count(),'created_at':str(row.created_at),'storage_path':str(root_for(row.id)),
-      'revisions':[revision_payload(x) for x in db.scalars(select(DatasetRevision).where(DatasetRevision.dataset_id==row.id).order_by(DatasetRevision.created_at.desc()))]}
+      'revisions':[revision_payload(db.get(DatasetRevision,id)) for id in db.scalars(select(DatasetRevision.id).where(DatasetRevision.dataset_id==row.id).order_by(DatasetRevision.created_at.desc()))]}
 class Create(BaseModel):
     name:str=Field(min_length=1,max_length=128)
     kind:str

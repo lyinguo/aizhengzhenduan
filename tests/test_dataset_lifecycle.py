@@ -72,6 +72,27 @@ def test_unsafe_archive_and_nonadmin_are_rejected(lifecycle_app,tmp_path):
     assert client.get('/api/v1/lifecycle/datasets').status_code==403
     assert client.post('/api/v1/lifecycle/datasets',json={'name':'x','kind':'fine_tissue'}).status_code==403
 
+def test_import_preserves_provenance_and_rejects_declared_hash_mismatch(lifecycle_app):
+    client,db,_=lifecycle_app;id=create(client)
+    def package(digest=None):
+        original=archive();result=io.BytesIO()
+        with zipfile.ZipFile(original) as src,zipfile.ZipFile(result,'w') as dst:
+            for name in src.namelist():
+                raw=src.read(name)
+                if name=='manifest.json':
+                    data=json.loads(raw);data['provenance']={'source':'official splits','full_npz_md5_verified':False}
+                    data['samples'][0]['source_index']=0
+                    if digest:data['samples'][0]['sha256']=digest
+                    raw=json.dumps(data).encode()
+                dst.writestr(name,raw)
+        result.seek(0);return result
+    assert client.post(f'/api/v1/lifecycle/datasets/{id}/import',files={'file':('x.zip',package('0'*64))}).status_code==422
+    db.rollback()
+    assert client.post(f'/api/v1/lifecycle/datasets/{id}/import',files={'file':('x.zip',package())}).status_code==201
+    data=client.get(f'/api/v1/lifecycle/datasets/{id}').json()
+    assert data['source_info']['imports'][0]['provenance']['full_npz_md5_verified'] is False
+    assert db.scalar(select(DatasetItem).where(DatasetItem.dataset_id==id)).meta_json['source_index']==0
+
 def test_category_contract_masks_pairs_and_group_split(lifecycle_app,tmp_path):
     client,db,_=lifecycle_app
     assert len(client.get('/api/v1/lifecycle/categories').json()['items'])==len(KINDS)==10

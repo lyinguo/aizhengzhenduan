@@ -916,5 +916,11 @@
   "支持的训练方式": "Supported training modes", "当前不可训练": "Training unavailable",
   "数据及权重授权仍需核实": "Dataset and weight rights still require verification", "不允许未经授权的商业发布": "Commercial publication requires authorization",
   "只有真实架构源码，尚无已登记权重；不宣称已预训练。": "Real architecture code is available, but no weights are registered; this is not a pretrained checkpoint.",
-  "实际加载并试推理": "Load and run real inference", "版本与训练追溯": "Version and training lineage"
+  "实际加载并试推理": "Load and run real inference", "版本与训练追溯": "Version and training lineage",
+  "版本化模型训练": "Versioned model training", "训练中心": "Training center",
+  "训练绑定真实数据版本与基础权重；验证集选择最佳检查点，测试集保留给独立评估。": "Training uses immutable data and base checkpoints. Validation selects the best checkpoint; test data is reserved for independent evaluation.",
+  "训练任务名称": "Training run name", "选择预置模型": "Select preset model", "不可变数据版本": "Immutable dataset version",
+  "训练方式": "Training mode", "基础权重版本": "Base checkpoint version", "模型输入契约": "Model input contract",
+  "创建真实训练任务": "Create real training run", "训练任务监控": "Training monitor", "验证指标": "Validation metrics",
+  "暂停训练": "Pause training", "恢复训练": "Resume training"
 }

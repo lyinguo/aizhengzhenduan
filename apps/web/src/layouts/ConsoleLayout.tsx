@@ -26,6 +26,7 @@ const NAV = [
   { to: '/console/datasets', label: '数据集', icon: Database },
   { to: '/console/data-center', label: '数据集管理中心', icon: Database },
   { to: '/console/catalog', label: '预置模型库', icon: Cpu },
+  { to: '/console/training', label: '训练中心', icon: Cpu },
   { to: '/console/models', label: '模型与训练台', icon: Cpu },
   { to: '/console/jobs', label: '任务中心', icon: ListChecks },
   { to: '/console/users', label: '用户与权限', icon: Users },
