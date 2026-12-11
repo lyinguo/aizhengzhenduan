@@ -1,17 +1,13 @@
 /**
- * 矢量层：细胞核实例多边形 / 相似图块矩形。
+ * 可交互矢量层：相似图块矩形。密集细胞轮廓由nucleiCanvas直接绘入OSD画布。
  * 用绝对定位 SVG 覆盖画布，viewBox 直接取当前视口的 level 0 像素范围，
  * 因此视口变化时只需更新 viewBox（几何元素不重绘），描边用 non-scaling-stroke 保持屏幕像素宽度。
  */
-import { memo, useId, useLayoutEffect, useMemo } from 'react'
+import { useId, useLayoutEffect } from 'react'
 import type OpenSeadragon from 'openseadragon'
 import { bindVectorCamera } from './vectorCamera'
-import { groupNucleiGeometry, indexNucleiGeometry } from './nucleiGeometry'
 import {
-  isNucleiVector,
   isSimilarVector,
-  type NucleiVector,
-  type NucleusInstance,
   type SimilarMatch,
   type SimilarVector,
   type VectorPayload,
@@ -27,40 +23,10 @@ interface VectorLayerProps {
   info: ViewportInfo | null
   vector: VectorPayload | null
   visible: boolean
-  nucleiInstances: NucleusInstance[]
   /** 相似图块检索的查询 ROI（level 0 像素） */
   query?: { x: number; y: number; size: number } | null
   onSelectMatch?: (match: SimilarMatch) => void
 }
-
-const NucleiGeometry = memo(function NucleiGeometry({ vector, instances }: { vector: NucleiVector; instances: NucleusInstance[] }) {
-  const colorByType = useMemo(() => {
-    const map = new Map<string, string>()
-    vector.types.forEach((type) => map.set(type.key, type.color))
-    return map
-  }, [vector.types])
-
-  const geometry = useMemo(() => indexNucleiGeometry(vector.instances), [vector])
-  const groups = useMemo(() => groupNucleiGeometry(geometry, instances), [geometry, instances])
-
-  return (
-    <g>
-      {groups.map((group) => (
-        <path
-          key={group.type}
-          data-cell-type={group.type}
-          data-instance-count={group.count}
-          d={group.d}
-          fill={colorByType.get(group.type) || '#9CCC65'}
-          fillOpacity={0.16}
-          stroke={colorByType.get(group.type) || '#9CCC65'}
-          strokeWidth={1.1}
-          vectorEffect="non-scaling-stroke"
-        />
-      ))}
-    </g>
-  )
-})
 
 interface SimilarGeometryProps {
   vector: SimilarVector
@@ -147,7 +113,6 @@ export default function VectorLayer({
   info,
   vector,
   visible,
-  nucleiInstances,
   query,
   onSelectMatch,
 }: VectorLayerProps) {
@@ -161,7 +126,6 @@ export default function VectorLayer({
   }, [viewer, ready, svgRef])
   if (!info || !visible || !vector) return null
   const { pxPerLevel0 } = info
-  const nuclei = isNucleiVector(vector) ? vector : null
   const similar = isSimilarVector(vector) ? vector : null
 
   return (
@@ -174,7 +138,6 @@ export default function VectorLayer({
     >
       {roi ? <defs><clipPath id={clipId} clipPathUnits="userSpaceOnUse"><rect x={roi.x} y={roi.y} width={roi.width} height={roi.height} /></clipPath></defs> : null}
       <g clipPath={roi ? `url(#${clipId})` : undefined}>
-      {nuclei ? <NucleiGeometry vector={nuclei} instances={nucleiInstances} /> : null}
       {t(similar ? (
         <SimilarGeometry vector={similar} scale={pxPerLevel0} query={query} onSelectMatch={onSelectMatch} />
       ) : null)}

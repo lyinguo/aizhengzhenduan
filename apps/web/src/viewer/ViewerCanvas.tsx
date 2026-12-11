@@ -4,7 +4,7 @@
  * 切换模型时先移除旧图层再添加新图层，并用代数标记处理异步回调竞态。
  */
 import OpenSeadragon from 'openseadragon'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { pushToast } from '../components/ui'
 import { downloadBlob } from '../lib/download'
 import AnnotationLayer from './AnnotationLayer'
@@ -13,7 +13,8 @@ import Minimap from './Minimap'
 import RoiLayer from './RoiLayer'
 import ScaleBar from './ScaleBar'
 import VectorLayer from './VectorLayer'
-import { indexNuclei, selectNucleiInView, MAX_NUCLEI } from './nucleiSelection'
+import { MAX_NUCLEI } from './nucleiSelection'
+import { bindNucleiCanvas, createNucleiPainter, type NucleiPaintOptions } from './nucleiCanvas'
 import { createBaseTileSource, createOverlayTileSource } from './tileSources'
 import { isNucleiVector, isSimilarVector } from './types'
 import { viewportStore } from './viewportStore'
@@ -109,6 +110,10 @@ export default function ViewerCanvas({
   const [overlayItem, setOverlayItem] = useState<OpenSeadragon.TiledImage | null>(null)
   const [compareItem, setCompareItem] = useState<OpenSeadragon.TiledImage | null>(null)
   const [info, setInfo] = useState<ViewportInfo | null>(null)
+  const [nucleiTruncated, setNucleiTruncated] = useState(false)
+  const nucleiPainter = useMemo(() => result?.kind === 'nuclei_segmentation' && isNucleiVector(vector)
+    ? createNucleiPainter(vector) : null, [vector, result?.kind])
+  const nucleiOptions = useRef<NucleiPaintOptions>({classes: visibleClasses, roi, compare, split})
 
   const classesKey = visibleClasses.join(',')
   const rangeKey = intensityRange ? `${intensityRange.low}-${intensityRange.high}` : ''
@@ -244,6 +249,20 @@ export default function ViewerCanvas({
     if (!overlayItem) return
     overlayItem.setOpacity(overlayOpacity)
   }, [overlayItem, overlayOpacity])
+
+  useLayoutEffect(() => {
+    nucleiOptions.current = {classes: visibleClasses, roi, compare, split}
+    viewer?.forceRedraw()
+  }, [viewer, classesKey, roi, compare, split])
+
+  useLayoutEffect(() => {
+    if (!viewer || !baseItem || !nucleiPainter || !overlayVisible) {
+      setNucleiTruncated(false)
+      return
+    }
+    const layer = bindNucleiCanvas(viewer, nucleiPainter, () => nucleiOptions.current, setNucleiTruncated)
+    return layer.dispose
+  }, [viewer, baseItem, nucleiPainter, overlayVisible])
 
   // Clip in the overlay's own pixel coordinates, after mapping from the base image.
   useEffect(() => {
@@ -486,18 +505,7 @@ export default function ViewerCanvas({
 
   // ---------------------------------------------------------------- 渲染
   const query = (result?.summary?.query as { x: number; y: number; size: number } | undefined) ?? null
-  const nucleiIndex = useMemo(() => indexNuclei(isNucleiVector(vector) ? vector.instances : []), [vector])
-  const previousSelection = useRef<ReturnType<typeof selectNucleiInView> | null>(null)
-  const displayedNuclei = useMemo(() => {
-    const next = selectNucleiInView(nucleiIndex, visibleClasses, info?.bounds || null)
-    const previous = previousSelection.current
-    if (previous && previous.truncated === next.truncated && previous.instances.length === next.instances.length &&
-      previous.instances.every((instance, index) => instance === next.instances[index])) return previous
-    previousSelection.current = next
-    return next
-  }, [nucleiIndex, visibleClasses, info])
-  const nucleiTruncated = overlayVisible && displayedNuclei.truncated
-  const showVector = overlayVisible && !!vector
+  const showVector = overlayVisible && result?.kind === 'similar_patches' && isSimilarVector(vector)
   const stainBounds = overlayVisible ? partialStainBounds(result, slide) : null
 
   const handleSelectMatch = (match: SimilarMatch) => {
@@ -525,9 +533,8 @@ export default function ViewerCanvas({
           viewer={viewer}
           roi={roi}
           info={info}
-          vector={vector}
+          vector={isSimilarVector(vector) ? vector : null}
           visible={showVector}
-          nucleiInstances={displayedNuclei.instances}
           query={isSimilarVector(vector) ? query : null}
           onSelectMatch={handleSelectMatch}
         />

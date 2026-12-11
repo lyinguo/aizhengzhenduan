@@ -1,5 +1,7 @@
 # 细胞轮廓缩放和平移同步修复
 
+后续用户仍观察到蓝色轮廓滞后，本页记录的SVG优化未完全消除独立绘制表面的呈现差异。当前已改为[与底图合并到同一Canvas绘制](nuclei-single-canvas.md)，以下保留为历史修复与当时验收记录。
+
 2026-12-11。复现入口`/?model=nuclei#workspace`。原实现由OpenSeadragon绘制底图后，再排一次requestAnimationFrame并通过React更新SVG视野；每次视口更新重新生成最多3000个多边形元素及坐标字符串，蓝色细胞轮廓因此容易落后底图。
 
 ## 修改
