@@ -65,9 +65,9 @@ export default function InfoBar({
           ) : null)}
         </div>
         <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-ink-400">
-          <span className="truncate">
+          <span className="truncate" title={result?.algorithm_version || undefined}>
             {t(result?.summary?.result_name || model?.title || '未选择模型')}
-            {t(result?.algorithm_version ? ` · ${result.algorithm_version}` : '')}
+            {result?.algorithm_version ? ` · ${result.algorithm_version}` : ''}
             {result ? ` · ${deviceLabel(result.device)}` : ''}
           </span>
         </div>

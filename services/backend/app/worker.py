@@ -321,6 +321,7 @@ class WorkerLoop:
                 row.phase = None
                 row.finished_at = utcnow()
                 row.result_json = result.summary
+                row.algorithm_version = result.summary.get("algorithm_version") or row.algorithm_version
                 row.artifact_dir = str(published)
                 row.actual_device_json = result.device_info or {"type": self.device}
                 db.add(

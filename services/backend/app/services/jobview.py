@@ -7,6 +7,15 @@ from pathlib import Path
 from app.models.entities import Job
 
 
+def algorithm_version(job: Job) -> str | None:
+    actual=(job.result_json or {}).get("algorithm_version")
+    if isinstance(actual,str) and actual.strip():
+        return actual
+    stored=job.algorithm_version
+    app=(job.input_json or {}).get("app_version")
+    return stored if stored and stored != app and stored != "1.0.0" else None
+
+
 def job_brief(job: Job) -> dict:
     return {
         "id": job.id,
@@ -20,7 +29,8 @@ def job_brief(job: Job) -> dict:
         "total_units": job.total_units,
         "requested_device": job.requested_device,
         "actual_device": job.actual_device_json,
-        "algorithm_version": job.algorithm_version,
+        "algorithm_version": algorithm_version(job),
+        "application_version": (job.input_json or {}).get("app_version"),
         "model_version_id": job.model_version_id,
         "input": job.input_json,
         "error_code": job.error_code,
@@ -41,7 +51,8 @@ def job_result(job: Job) -> dict:
         "job_id": job.id,
         "kind": job.kind,
         "state": job.state,
-        "algorithm_version": job.algorithm_version,
+        "algorithm_version": algorithm_version(job),
+        "application_version": (job.input_json or {}).get("app_version"),
         "device": job.actual_device_json,
         "summary": job.result_json,
         "overlay": manifest.get("overlay"),

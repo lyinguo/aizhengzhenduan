@@ -319,7 +319,7 @@ export function JobResultModal({
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone="pine">{t(String(summary.result_name ?? data.kind))}</Badge>
             <span className="font-mono text-xs text-ink-400">
-              {t(String(summary.algorithm_version ?? data.algorithm_version))}
+              {String(summary.algorithm_version ?? data.algorithm_version ?? '—')}
             </span>
             <span className="font-mono text-xs text-ink-400">{t("设备")}{t(data.device?.type ?? '—')}</span>
             <span className="font-mono text-xs text-ink-400">{t("坐标空间")}{t(data.coordinate_space)}</span>

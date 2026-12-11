@@ -336,7 +336,7 @@ export default function JobsPage() {
                   key: 'algorithm',
                   label: '算法版本',
                   className: 'w-28',
-                  render: (row) => <span className="font-mono text-xs text-ink-400">{t(row.algorithm_version)}</span>,
+                  render: (row) => <span className="font-mono text-xs text-ink-400">{row.algorithm_version || '—'}</span>,
                 },
                 {
                   key: 'created_at',
