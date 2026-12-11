@@ -3,7 +3,10 @@
  * 用绝对定位 SVG 覆盖画布，viewBox 直接取当前视口的 level 0 像素范围，
  * 因此视口变化时只需更新 viewBox（几何元素不重绘），描边用 non-scaling-stroke 保持屏幕像素宽度。
  */
-import { memo, useMemo } from 'react'
+import { memo, useId, useLayoutEffect, useMemo } from 'react'
+import type OpenSeadragon from 'openseadragon'
+import { bindVectorCamera } from './vectorCamera'
+import { groupNucleiGeometry, indexNucleiGeometry } from './nucleiGeometry'
 import {
   isNucleiVector,
   isSimilarVector,
@@ -19,6 +22,8 @@ import { t, useI18n } from "../lib/i18n"
 
 interface VectorLayerProps {
   svgRef: React.RefObject<SVGSVGElement>
+  viewer: OpenSeadragon.Viewer | null
+  roi?: { x: number; y: number; width: number; height: number } | null
   info: ViewportInfo | null
   vector: VectorPayload | null
   visible: boolean
@@ -29,38 +34,30 @@ interface VectorLayerProps {
 }
 
 const NucleiGeometry = memo(function NucleiGeometry({ vector, instances }: { vector: NucleiVector; instances: NucleusInstance[] }) {
-  useI18n()
   const colorByType = useMemo(() => {
     const map = new Map<string, string>()
     vector.types.forEach((type) => map.set(type.key, type.color))
     return map
   }, [vector.types])
 
-  const polygons = useMemo(
-    () =>
-      instances.map((instance, index) => ({
-        key: index,
-        type: instance.type,
-        color: colorByType.get(instance.type) || '#9CCC65',
-        points: instance.points.map((point) => `${point[0]},${point[1]}`).join(' '),
-      })),
-    [instances, colorByType],
-  )
+  const geometry = useMemo(() => indexNucleiGeometry(vector.instances), [vector])
+  const groups = useMemo(() => groupNucleiGeometry(geometry, instances), [geometry, instances])
 
   return (
     <g>
-      {t(polygons.map((polygon) => (
-        <polygon
-          key={polygon.key}
-          data-cell-type={polygon.type}
-          points={polygon.points}
-          fill={polygon.color}
+      {groups.map((group) => (
+        <path
+          key={group.type}
+          data-cell-type={group.type}
+          data-instance-count={group.count}
+          d={group.d}
+          fill={colorByType.get(group.type) || '#9CCC65'}
           fillOpacity={0.16}
-          stroke={polygon.color}
+          stroke={colorByType.get(group.type) || '#9CCC65'}
           strokeWidth={1.1}
           vectorEffect="non-scaling-stroke"
         />
-      )))}
+      ))}
     </g>
   )
 })
@@ -145,6 +142,8 @@ function SimilarGeometry({ vector, scale, query, onSelectMatch }: SimilarGeometr
 
 export default function VectorLayer({
   svgRef,
+  viewer,
+  roi,
   info,
   vector,
   visible,
@@ -153,8 +152,15 @@ export default function VectorLayer({
   onSelectMatch,
 }: VectorLayerProps) {
   useI18n()
+  const clipId = 'nuclei-roi-' + useId().replace(/:/g, '')
+  const ready = !!info && visible && !!vector
+  useLayoutEffect(() => {
+    if (!viewer || !ready) return
+    const camera = bindVectorCamera(viewer, () => svgRef.current)
+    return camera.dispose
+  }, [viewer, ready, svgRef])
   if (!info || !visible || !vector) return null
-  const { bounds, pxPerLevel0, width, height } = info
+  const { pxPerLevel0 } = info
   const nuclei = isNucleiVector(vector) ? vector : null
   const similar = isSimilarVector(vector) ? vector : null
 
@@ -163,16 +169,16 @@ export default function VectorLayer({
       ref={svgRef}
       xmlns="http://www.w3.org/2000/svg"
       className="pointer-events-none absolute inset-0 h-full w-full"
-      width={width}
-      height={height}
-      viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`}
       preserveAspectRatio="none"
       aria-hidden="true"
     >
-      {t(nuclei ? <NucleiGeometry vector={nuclei} instances={nucleiInstances} /> : null)}
+      {roi ? <defs><clipPath id={clipId} clipPathUnits="userSpaceOnUse"><rect x={roi.x} y={roi.y} width={roi.width} height={roi.height} /></clipPath></defs> : null}
+      <g clipPath={roi ? `url(#${clipId})` : undefined}>
+      {nuclei ? <NucleiGeometry vector={nuclei} instances={nucleiInstances} /> : null}
       {t(similar ? (
         <SimilarGeometry vector={similar} scale={pxPerLevel0} query={query} onSelectMatch={onSelectMatch} />
       ) : null)}
+      </g>
     </svg>
   )
 }

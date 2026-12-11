@@ -487,11 +487,18 @@ export default function ViewerCanvas({
   // ---------------------------------------------------------------- 渲染
   const query = (result?.summary?.query as { x: number; y: number; size: number } | undefined) ?? null
   const nucleiIndex = useMemo(() => indexNuclei(isNucleiVector(vector) ? vector.instances : []), [vector])
-  const displayedNuclei = useMemo(() => selectNucleiInView(nucleiIndex, visibleClasses, info?.bounds || null), [nucleiIndex, visibleClasses, info])
+  const previousSelection = useRef<ReturnType<typeof selectNucleiInView> | null>(null)
+  const displayedNuclei = useMemo(() => {
+    const next = selectNucleiInView(nucleiIndex, visibleClasses, info?.bounds || null)
+    const previous = previousSelection.current
+    if (previous && previous.truncated === next.truncated && previous.instances.length === next.instances.length &&
+      previous.instances.every((instance, index) => instance === next.instances[index])) return previous
+    previousSelection.current = next
+    return next
+  }, [nucleiIndex, visibleClasses, info])
   const nucleiTruncated = overlayVisible && displayedNuclei.truncated
   const showVector = overlayVisible && !!vector
   const stainBounds = overlayVisible ? partialStainBounds(result, slide) : null
-  const roiClip = roi && info ? `inset(${Math.max(0, (roi.y - info.bounds.y) * info.pxPerLevel0)}px ${Math.max(0, info.width - (roi.x + roi.width - info.bounds.x) * info.pxPerLevel0)}px ${Math.max(0, info.height - (roi.y + roi.height - info.bounds.y) * info.pxPerLevel0)}px ${Math.max(0, (roi.x - info.bounds.x) * info.pxPerLevel0)}px)` : undefined
 
   const handleSelectMatch = (match: SimilarMatch) => {
     fitRect({ x: match.x, y: match.y, width: match.size, height: match.size })
@@ -513,9 +520,10 @@ export default function ViewerCanvas({
         className="pointer-events-none absolute inset-0"
         style={compare ? { clipPath: `inset(0 0 0 ${split}%)` } : undefined}
       >
-        <div className="absolute inset-0" style={{ clipPath: roiClip }}>
         <VectorLayer
           svgRef={vectorSvgRef}
+          viewer={viewer}
+          roi={roi}
           info={info}
           vector={vector}
           visible={showVector}
@@ -523,7 +531,6 @@ export default function ViewerCanvas({
           query={isSimilarVector(vector) ? query : null}
           onSelectMatch={handleSelectMatch}
         />
-        </div>
       </div>
 
       <RoiLayer
