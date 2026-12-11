@@ -633,6 +633,7 @@ export default function ViewerPage() {
       </div>
       <div className={`viewer-grid grid items-start gap-5 ${panelOpen ? 'lg:grid-cols-[minmax(0,1fr)_330px]' : ''}`}>
       <div className="viewer-main min-w-0 overflow-hidden rounded-2xl border border-white bg-white/70 shadow-card">
+      <div className="viewer-controls">
       <InfoBar
         mode={isProject ? 'project' : 'demo'}
         slide={slide}
@@ -671,6 +672,7 @@ export default function ViewerPage() {
         }} onDrawRoi={() => { stopPlayback(); setRoiTool(true) }} onUseSavedRegion={region => { stopPlayback(); setRoi(region); setRoiTool(false) }}
         onExportJob={handleExportJob} exporting={exporting} canExport={Boolean(result)}
       /> : <div className="p-3 text-sm"><button className="text-pine-700 underline" onClick={() => { setPanelTab('analysis'); setPanelOpen(true); setDrawerOpen(true) }}>{t('登录并分析当前切片')}</button></div> : null}
+      </div>
         <Toolbar
           viewMode={viewMode}
           onViewModeChange={handleViewModeChange}
@@ -688,7 +690,7 @@ export default function ViewerPage() {
           disabled={!slide}
         />
 
-        {coverage ? <div role="status" aria-label={t('虚拟染色结果范围')} className="flex flex-wrap items-center justify-between gap-2 border-b border-sand-300 bg-pine-50 px-3 py-2 text-xs text-pine-700">
+        {coverage ? <div role="status" aria-label={t('虚拟染色结果范围')} className="viewer-result-coverage flex flex-wrap items-center justify-between gap-2 border-b border-sand-300 bg-pine-50 px-3 py-2 text-xs text-pine-700">
           <div className="space-y-1">
             <p><strong>{t(coverage.partial ? '局部虚拟染色结果' : '全片虚拟染色结果')}</strong> · {coverage.bounds.width} × {coverage.bounds.height} px · {t('覆盖全片')} {(coverage.fraction * 100).toFixed(2)}%</p>
             <p>{coverage.partial ? <>{t('未分析区域保留原图，虚线框标出已分析范围。')} · X {coverage.bounds.x} · Y {coverage.bounds.y}</> : t('已保存结果覆盖整张切片。')}{' '}{t('切换模型和显示模式保持当前视野。')}</p>
@@ -709,7 +711,7 @@ export default function ViewerPage() {
           ) : null)}
         </div>
 
-        {!result && slide ? <div className="border-t border-sand-300 p-4 text-sm text-ink-500">{t('当前切片没有此模型的已保存结果。')} <button type="button" className="text-pine-700 underline" onClick={() => { setPanelTab('analysis'); setPanelOpen(true); setDrawerOpen(true); document.getElementById('model-analysis-controls')?.scrollIntoView({behavior: 'smooth', block: 'center'}) }}>{t('在当前切片上发起真实分析')}</button></div> : null}
+        {!result && slide ? <div className="viewer-empty border-t border-sand-300 p-4 text-sm text-ink-500">{t('当前切片没有此模型的已保存结果。')} <button type="button" className="text-pine-700 underline" onClick={() => { setPanelTab('analysis'); setPanelOpen(true); setDrawerOpen(true); document.getElementById('model-analysis-controls')?.scrollIntoView({behavior: 'smooth', block: 'center'}) }}>{t('在当前切片上发起真实分析')}</button></div> : null}
       </div>
       {panelOpen && slide ? <div onPointerDown={stopPlayback} className="viewer-panel hidden h-[820px] min-w-0 overflow-hidden rounded-2xl border border-white shadow-card lg:block">{panel}</div> : null}
       </div>
