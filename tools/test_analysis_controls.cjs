@@ -41,4 +41,7 @@ const installed=page({...fine,model_versions:[{...fine.model_versions[0],origin:
 assert.match(installed,/已安装权重/)
 assert.match(installed,/无需先训练/)
 assert.doesNotMatch(installed,/暂无已上架训练版本/)
+const streamed=page({...fine,supports_whole_slide_streaming:true},{id:'large',width:95615,height:74462})
+assert.match(streamed,/整片分块识别/)
+assert.doesNotMatch(streamed,/整片暂不可运行/)
 console.log('PASS: real React controls render whole-image defaults, truthful size blocks, persistent model versions and category-specific publication links')

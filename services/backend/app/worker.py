@@ -18,7 +18,7 @@ import traceback
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import select,or_,and_
+from sqlalchemy import select,or_,and_,func
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -86,6 +86,8 @@ class LeaseKeeper(threading.Thread):
                 if job.lease_token != self.token or job.state != "running":
                     return
                 job.lease_until = utcnow() + timedelta(seconds=settings.job_lease_seconds)
+                worker=db.scalar(select(Worker).where(Worker.name==self.worker_name))
+                if worker:worker.last_heartbeat_at=utcnow()
                 db.commit()
 
     def stop(self) -> None:
@@ -93,18 +95,20 @@ class LeaseKeeper(threading.Thread):
 
 
 class WorkerLoop:
-    def __init__(self, name: str, device: str, kinds: list[str] | None = None, poll: float = 2.0):
+    def __init__(self, name: str, device: str, kinds: list[str] | None = None, poll: float = 2.0, streaming_only: bool = False):
         self.name = name
         self.device = device
         self.kinds = kinds or list(ANALYSIS_KINDS.keys())
         self.poll = poll
         self.stop = False
+        self.streaming_only = streaming_only
 
     # ------------------------------------------------------------ 基础设施
     def register(self, db: Session) -> None:
         worker = db.scalar(select(Worker).where(Worker.name == self.name))
         capabilities = {
             "kinds": self.kinds,
+            "streaming_only": self.streaming_only,
             "models": model_status(),
             "python": platform.python_version(),
             "host": socket.gethostname(),
@@ -141,6 +145,7 @@ class WorkerLoop:
                 Job.state == "queued",
                 Job.kind.in_(self.kinds),
                 Job.requested_device == self.device,
+                func.coalesce(Job.input_json['streaming_plan']['mode'].as_string(),'') == 'native-streaming-v1' if self.streaming_only else func.coalesce(Job.input_json['streaming_plan']['mode'].as_string(),'') != 'native-streaming-v1',
             )
             .order_by(Job.created_at, Job.id)
             .limit(1)
@@ -199,6 +204,7 @@ class WorkerLoop:
             slide_id = job.slide_id
             input_json = dict(job.input_json or {})
             params = dict(input_json.get("params") or {})
+            params['_whole_slide_streaming']=bool(input_json.get('streaming_plan'))
             model_version_id = job.model_version_id
             slide = db.get(Slide, slide_id) if slide_id else None
 
@@ -533,6 +539,14 @@ class WorkerLoop:
         last_heartbeat = time.monotonic()
         while not self.stop:
             try:
+                if self.streaming_only:
+                    with SessionLocal() as db:
+                        self.heartbeat(db)
+                        job=self.claim_job(db)
+                        job_id=job.id if job else None
+                    if job_id:self.run_job(job_id)
+                    else:time.sleep(self.poll)
+                    continue
                 with SessionLocal() as db:
                     report_id = db.scalar(select(AnalysisReport.id).where(AnalysisReport.state == "queued")
                                           .order_by(AnalysisReport.created_at).limit(1))
@@ -575,12 +589,14 @@ def main() -> None:
     parser.add_argument("--name", default=f"worker-{os.getpid()}")
     parser.add_argument("--kinds", default=",".join(ANALYSIS_KINDS.keys()))
     parser.add_argument("--poll", type=float, default=2.0)
+    parser.add_argument("--streaming-only", action="store_true")
     args = parser.parse_args()
     loop = WorkerLoop(
         name=args.name,
         device=args.device,
         kinds=[k for k in args.kinds.split(",") if k],
         poll=args.poll,
+        streaming_only=args.streaming_only,
     )
     loop.serve()
 

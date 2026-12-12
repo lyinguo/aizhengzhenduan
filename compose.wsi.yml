@@ -1,0 +1,33 @@
+# Enable explicitly with docker-compose.yml + compose.research.yml + this file.
+# Installed, privately licensed weights stay outside the images and Git.
+services:
+  api:
+    environment:
+      WSI_STREAMING_ENABLED: "true"
+  worker-wsi:
+    build:
+      context: ./services/backend
+      args:
+        BASE_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: mysql+pymysql://${MYSQL_USER:-lamina}:${MYSQL_PASSWORD:-lamina}@mysql:3306/${MYSQL_DATABASE:-lamina}?charset=utf8mb4
+      DATA_ROOT: /data
+      WSI_STREAMING_ENABLED: "true"
+      RESEARCH_MODELS_ENABLED: ${RESEARCH_MODELS_ENABLED:-false}
+      HER2_WEIGHTS_PATH: ${HER2_WEIGHTS_PATH:-/research-assets/bci/latest_net_G.pth}
+      SHG_WEIGHTS_PATH: ${SHG_WEIGHTS_PATH:-/research-assets/shg/model_SHG.pth}
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    command: ["python", "-m", "app.worker", "--device", "cpu", "--name", "worker-wsi-cpu", "--kinds", "virtual_shg,virtual_her2", "--streaming-only"]
+    mem_limit: 6g
+    cpus: 4
+    volumes:
+      - lamina_data:/data
+      - ${RESEARCH_MODELS_DIR:-./runtime/research}:/research-assets:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - internal

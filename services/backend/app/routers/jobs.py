@@ -8,10 +8,12 @@ import json
 import math
 import uuid
 import zipfile
+import time
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -38,6 +40,7 @@ from app.services.slide_io import dzi_max_level
 from app.services.slide_io import get_reader
 from app.services.scoped_results import normalize_scope, scoped_summaries
 from app.services.analysis import virtual_stain, lung, shg, fine_tissue, hovernext
+from app.services.wsi_streaming import worker_available
 
 settings = get_settings()
 router = APIRouter(prefix="/projects/{project_id}", tags=["jobs"])
@@ -187,6 +190,7 @@ def create_job(
         raise AppError("GPU_UNAVAILABLE", "所选设备暂不可用", 503)
 
     scope = _resolve_scope(db, slide, payload.scope)
+    streaming_plan=None
     if payload.kind in {"virtual_her2", "lung_segmentation", "virtual_shg", "fine_tissue"}:
         provider = {"virtual_her2": virtual_stain, "lung_segmentation": lung, "virtual_shg": shg, "fine_tissue": fine_tissue}[payload.kind]
         if not provider.available():
@@ -197,7 +201,10 @@ def create_job(
                    "lung_segmentation": settings.lung_max_pixels, "virtual_shg": settings.shg_max_pixels,
                    "fine_tissue": settings.fine_tissue_max_pixels}[payload.kind]
         requested = _roi_pixel_area(scope) or slide.width0 * slide.height0
-        if requested > maximum:
+        if settings.wsi_streaming_enabled and scope.get('type')=='whole_slide' and payload.kind in {'virtual_shg','virtual_her2'} and (requested > maximum or payload.params.get('whole_slide_streaming') is True):
+            from app.services.wsi_streaming import preflight
+            streaming_plan=preflight(db,settings,payload.kind,slide.width0,slide.height0,device)
+        elif requested > maximum:
             raise AppError("SCOPE_TOO_LARGE", f"模型分析区域 {requested:,} 像素，超过单次上限 {maximum:,} 像素；请缩小 ROI。没有启动新任务，也没有截取部分区域代替分析。", 422,
                            {"requested_pixels": requested, "max_region_pixels": maximum})
     input_json = {
@@ -215,6 +222,7 @@ def create_job(
         },
         "app_version": settings.app_version,
         "model_release":release_info,
+        "streaming_plan":streaming_plan,
     }
     if (slide.source_path or "").endswith(".gdc.json"):
         input_json["slide"]["provenance"] = get_reader(slide.source_path).metadata().extra
@@ -388,6 +396,10 @@ def retry_job(
         raise AppError("FORBIDDEN", "只能重试自己创建的任务", 403)
     if job.state not in {"failed", "canceled"}:
         raise AppError("INVALID_STATE", "只有失败或已取消的任务可以重试", 409)
+    if (job.input_json or {}).get('streaming_plan'):
+        from app.services.wsi_streaming import preflight
+        size=job.input_json['streaming_plan']
+        preflight(db,settings,job.kind,size['width'],size['height'],job.requested_device)
     retry = Job(
         project_id=project_id,
         slide_id=job.slide_id,
@@ -530,12 +542,15 @@ def export_job(
         manifest_path = root / "manifest.json"
         if manifest_path.exists():
             zf.writestr("manifest.json", manifest_path.read_text(encoding="utf-8"))
-        for extra in ("nuclei.json", "similar.json", "virtual-her2.png", "lung-mask.png", "virtual-shg.png", "virtual-shg-raw.tiff", "fine-tissue-labels.png", "fine-tissue-confidence.npy"):
+        streaming=bool(summary.get('streaming'))
+        if streaming:
+            zf.writestr('NATIVE-TIFF.txt','完整原分辨率结果通过 /prediction-ticket → /prediction 下载。此 ZIP 仅含摘要、清单与预览。\n')
+        for extra in (("preview.png",) if streaming else ("nuclei.json", "similar.json", "virtual-her2.png", "lung-mask.png", "virtual-shg.png", "virtual-shg-raw.tiff", "fine-tissue-labels.png", "fine-tissue-confidence.npy")):
             path = root / extra
             if path.exists():
                 zf.writestr(extra, path.read_bytes())
         overlay_dir = root / "overlay"
-        if overlay_dir.exists():
+        if overlay_dir.exists() and not streaming:
             for level_dir in sorted(overlay_dir.iterdir(), key=lambda p: int(p.name), reverse=True):
                 if level_dir.name != str(tiles.load_manifest(str(root)).get("overlay", {}).get("max_level", "")):
                     continue
@@ -563,6 +578,28 @@ def export_job(
             "Cache-Control": "private, no-store",
         },
     )
+
+
+@router.post('/jobs/{job_id}/prediction-ticket')
+def prediction_ticket(project_id:str,job_id:str,db:Annotated[Session,Depends(get_db)],user:Annotated[User,Depends(get_current_user)]):
+    from app.services.prediction_download import signature,prediction_path
+    require_project_access(project_id,db,user)
+    job=_get_job(db,project_id,job_id);path=prediction_path(job);expires=int(time.time())+300
+    grant=signature(project_id,job_id,user.id,expires)
+    record_audit(db,actor_id=user.id,action='job.prediction.download',project_id=project_id,resource_type='job',resource_id=job_id)
+    db.commit()
+    return {'url':f'{settings.api_prefix}/projects/{project_id}/jobs/{job_id}/prediction?user_id={user.id}&expires={expires}&grant={grant}','bytes':path.stat().st_size,'filename':path.name}
+
+
+@router.get('/jobs/{job_id}/prediction')
+def download_prediction(project_id:str,job_id:str,user_id:str,expires:int,grant:str,db:Annotated[Session,Depends(get_db)]):
+    from app.services.prediction_download import verify,prediction_path
+    verify(project_id,job_id,user_id,expires,grant)
+    user=db.get(User,user_id)
+    if not user or not user.is_active:raise AppError('FORBIDDEN','下载用户不可用',403)
+    require_project_access(project_id,db,user)
+    path=prediction_path(_get_job(db,project_id,job_id))
+    return FileResponse(path,filename=path.name,media_type='image/tiff',headers={'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'})
 
 
 @router.post("/slides/{slide_id}/interpret")
@@ -637,6 +674,7 @@ def list_kinds(
                 "supports_roi": kind in ROI_KINDS,
                 "available_devices": available_devices,
                 "scope_note": scope_notes.get(kind),
+                "supports_whole_slide_streaming": (settings.wsi_streaming_enabled and kind in {'virtual_shg','virtual_her2'} and worker_available(db,kind)),
                 "max_region_pixels": {
                     "virtual_shg": settings.shg_max_pixels,
                     "virtual_her2": settings.virtual_stain_max_pixels,

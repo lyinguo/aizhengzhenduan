@@ -77,6 +77,9 @@ def display_image(raw):
 
 
 def run(ctx: AnalysisContext):
+    if ctx.params.get('_whole_slide_streaming'):
+        from app.services.analysis.streaming_stain import run as stream
+        return stream(ctx,'virtual_shg')
     if not available():
         raise RuntimeError("未启用研究用途或缺少真实 SHG 权重；不生成滤镜替代结果")
     settings = get_settings()

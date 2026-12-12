@@ -180,7 +180,7 @@ function LayersTab({
       <EmptyState
         title={t("当前模型暂无结果")}
         description={
-          t('暂无结果不代表权重未安装。请在图像上方选择模型并开始识别；默认整图，超出单次上限时可选择较小切片或 ROI。')
+          t('暂无结果不代表权重未安装。请在图像上方选择模型、版本和识别范围，再点击开始识别；结果会保存到历史记录。')
         }
         action={
           hasAnalysisTab ? (

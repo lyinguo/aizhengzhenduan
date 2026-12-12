@@ -71,6 +71,9 @@ def write_rgb_pyramid(root: Path, image: Image.Image, zmax: int) -> dict:
 
 
 def run(ctx: AnalysisContext) -> AnalysisResult:
+    if ctx.params.get('_whole_slide_streaming'):
+        from app.services.analysis.streaming_stain import run as stream
+        return stream(ctx,'virtual_her2')
     settings = get_settings()
     if not available():
         raise RuntimeError("未启用研究用途或缺少 BCI 权重；不会生成模拟染色")

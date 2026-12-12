@@ -333,6 +333,12 @@ export function createProjectSource(projectId: string, slideId: string, selected
       return created
     },
     async exportJob(jobId) {
+      const result = await api.get<{summary?: {streaming?: unknown}}>(`/projects/${projectId}/jobs/${jobId}/result`)
+      if (result.summary?.streaming) {
+        const ticket=await api.post<{url:string}>(`/projects/${projectId}/jobs/${jobId}/prediction-ticket`,{})
+        const link=document.createElement('a');link.href=ticket.url;link.rel='noreferrer';link.download='prediction.tiff'
+        document.body.appendChild(link);link.click();link.remove();return
+      }
       const response = await apiFetch<Response>(`/projects/${projectId}/jobs/${jobId}/export`, {
         method: 'GET',
         raw: true,

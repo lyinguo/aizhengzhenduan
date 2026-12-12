@@ -74,6 +74,9 @@ class Settings(BaseSettings):
     lung_max_pixels: int = 16_000_000
     shg_weights_path: str = ""
     shg_max_pixels: int = 4_000_000
+    wsi_streaming_enabled: bool = False
+    wsi_streaming_max_pixels: int = 10_000_000_000
+    wsi_streaming_disk_reserve_bytes: int = 10 * 1024**3
     fine_tissue_weights_path: str = ""
     fine_tissue_max_pixels: int = 16_000_000
     hovernext_base_url: str = ""

@@ -52,12 +52,12 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   const exportControl = <div className="space-y-2">
     <p className="lamina-label">{t('产物导出')}</p>
     <Button size="sm" variant="secondary" className="w-full" onClick={onExportJob} loading={exporting} disabled={!canExport}
-      icon={<Package className="h-3.5 w-3.5" />} aria-label={t('导出任务产物')}>{t('导出当前结果产物（ZIP）')}</Button>
-    <p className="text-[11px] leading-relaxed text-ink-400">{t('压缩包包含任务摘要、指标 CSV、清单与矢量产物，不含原始切片图像。')}</p>
+      icon={<Package className="h-3.5 w-3.5" />} aria-label={t('导出任务产物')}>{t(result?.summary?.streaming ? '导出完整整片结果（TIFF）' : '导出当前结果产物（ZIP）')}</Button>
+    <p className="text-[11px] leading-relaxed text-ink-400">{t(result?.summary?.streaming ? '完整 TIFF 包含所有原分辨率预测像素，由浏览器直接下载；预览图仅供快速查看。' : '压缩包包含任务摘要、指标 CSV、清单与矢量产物，不含原始切片图像。')}</p>
   </div>
   if (exportOnly) return exportControl
   const number = (n: number) => n.toLocaleString('en-US')
-  const submit = () => { if (!busy && !issue && region) onCreateJob({...analysisBody(kind, scope, region, device),model_version_id:version||undefined,params:{model_environment:current?.model_environment||'production'}}) }
+  const submit = () => { if (!busy && !issue && region) onCreateJob({...analysisBody(kind, scope, region, device),model_version_id:version||undefined,params:{model_environment:current?.model_environment||'production',whole_slide_streaming:scope==='whole_slide'&&Boolean(current?.supports_whole_slide_streaming)}}) }
   return <section id="model-analysis-controls" aria-label={t('模型识别控制栏')} className="space-y-3 border-b border-sand-300 bg-pine-50/60 p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-sm font-semibold text-pine-700">{t('模型识别')}</h2>
@@ -84,8 +84,9 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       <Button size="sm" variant="secondary" onClick={() => { setScope('rect'); onDrawRoi?.() }} disabled={busy || current?.supports_roi === false} icon={<Scan className="h-3.5 w-3.5" />}>{t(roi ? '重新框选区域' : '框选识别区域')}</Button>
       {saved && onUseSavedRegion ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => { setScope('rect'); onUseSavedRegion(saved) }}>{t('沿用上次范围')}</Button> : null}
       <span>{t('本次范围')}：{region ? `${region.width} × ${region.height} px · ${number(region.width * region.height)} px` : t('尚未框选')}</span>
-      {current?.max_region_pixels ? <span>{t('单次上限')}：{number(current.max_region_pixels)} px</span> : null}
+      {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <span>{t('整片分块识别（后台）')}</span> : current?.max_region_pixels ? <span>{t('单次上限')}：{number(current.max_region_pixels)} px</span> : null}
     </div>
+    {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <p className="text-xs text-ink-500">{t('按原始分辨率处理全部像素，后台逐块计算并输出完整 TIFF。大切片在 CPU 上可能耗时数小时；关闭页面不会中断任务，可在历史任务查看进度或取消。')}</p> : null}
     <details className="text-xs text-ink-500"><summary className="cursor-pointer font-medium text-pine-700">{t('如何切换自己训练的模型？')}</summary>
       <p className="mt-2">{t('同一功能类别的模型训练完成后，需独立评估通过并发布到当前环境，才会出现在上方模型版本列表。选择版本后，点击开始或重新识别；已保存的旧结果不会自动重算。')}</p>
       <p className="mt-1">{t('在新页面完成发布后，回到这里点击刷新可用版本，再选择需要的模型。')}</p>

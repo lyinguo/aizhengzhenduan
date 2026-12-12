@@ -1040,5 +1040,10 @@
   "已安装权重": "Installed weights",
   "已上架训练版本": "Published trained version",
   "当前配置模型（资源未核验）": "Configured model (resource unverified)",
-  "已安装的预训练权重可直接识别，无需先训练；自己训练的新版本仍需评估和上架。": "Installed pretrained weights can run directly without training. Newly trained versions still require evaluation and publication."
+  "已安装的预训练权重可直接识别，无需先训练；自己训练的新版本仍需评估和上架。": "Installed pretrained weights can run directly without training. Newly trained versions still require evaluation and publication.",
+  "导出完整整片结果（TIFF）": "Download complete whole-slide result (TIFF)",
+  "整片分块识别（后台）": "Whole-slide tiled inference (background)",
+  "按原始分辨率处理全部像素，后台逐块计算并输出完整 TIFF。大切片在 CPU 上可能耗时数小时；关闭页面不会中断任务，可在历史任务查看进度或取消。": "Processes every pixel at native resolution in background tiles and writes a complete TIFF. Large CPU jobs may take hours. Closing this page does not stop processing; monitor or cancel in task history.",
+  "完整 TIFF 包含所有原分辨率预测像素，由浏览器直接下载；预览图仅供快速查看。": "The complete TIFF contains all native-resolution predictions and downloads directly in your browser. The preview is only an overview.",
+  "暂无结果不代表权重未安装。请在图像上方选择模型、版本和识别范围，再点击开始识别；结果会保存到历史记录。": "No result does not mean weights are missing. Choose a model, version and scope above, then start analysis. Results are saved in history."
 }
