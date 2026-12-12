@@ -273,6 +273,7 @@ export default function ViewerPage() {
   const [pendingJob, setPendingJob] = useState<JobBrief | null>(null)
   const [pendingJobId, setPendingJobId] = useState<string | null>(null)
   const [cancellingJob,setCancellingJob] = useState(false)
+  const [checkingJob,setCheckingJob] = useState(false)
   const [jobError, setJobError] = useState<string | null>(null)
   const [jobQueryError, setJobQueryError] = useState<string | null>(null)
   const submittedJobId = useRef<string | null>(null)
@@ -312,6 +313,21 @@ export default function ViewerPage() {
     }
     // Resume a persisted run once authorization has loaded, not on every poll.
   }, [source, kinds])
+
+  useEffect(() => {
+    if (!source?.getActiveJob || !kinds.length || !activeModel || searchParams.get('analysis_job') || pendingJobId || creatingJob || pendingJob?.kind === activeModel.kind) return
+    let canceled = false
+    setCheckingJob(true)
+    source.getActiveJob(activeModel.kind).then(job => {
+      if (canceled || !job) return
+      setPendingJob(job)
+      setPendingJobId(job.id)
+      setJobQueryError(null)
+    }).catch(err => {
+      if (!canceled) setJobQueryError(`查询任务状态失败：${errorMessage(err)}`)
+    }).finally(() => { if (!canceled) setCheckingJob(false) })
+    return () => { canceled = true; setCheckingJob(false) }
+  }, [source, kinds, activeModel?.kind, pendingJobId, creatingJob, pendingJob?.kind])
 
   const handleSelectResult = (id: string | null) => {
     setPendingJobId(null)
@@ -702,6 +718,7 @@ export default function ViewerPage() {
         creating={creatingJob} pendingJob={pendingJob} result={result} error={jobError || jobQueryError}
         onRefreshModels={()=>void handleRefreshModels()} refreshingModels={refreshingModels}
         onCancelJob={()=>void handleCancelJob()} cancellingJob={cancellingJob}
+        checkingJob={checkingJob}
         onCreateJob={handleCreateJob} onKindChange={kind => {
           const model = models.find(item => item.kind === kind)
           if (model) { stopPlayback(); handleModelSelect(model.key) }

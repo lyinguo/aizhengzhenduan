@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     # 切片限制
     max_slide_edge: int = 150_000
     max_slide_pixels: int = 12_000_000_000
+    raster_import_max_pixels: int = 32_000_000
     dzi_tile_size: int = 254
     dzi_overlap: int = 1
     jpeg_quality: int = 85

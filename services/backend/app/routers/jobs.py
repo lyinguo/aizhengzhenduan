@@ -136,6 +136,7 @@ def list_jobs(
     kind: Annotated[str | None, Query()] = None,
     state: Annotated[str | None, Query()] = None,
     slide_id: Annotated[str | None, Query()] = None,
+    active_only: Annotated[bool, Query()] = False,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> dict:
@@ -145,6 +146,8 @@ def list_jobs(
         stmt = stmt.where(Job.kind == kind)
     if state:
         stmt = stmt.where(Job.state == state)
+    if active_only:
+        stmt = stmt.where(Job.state.in_([WAITING, 'queued', 'running', 'cancel_requested']))
     if slide_id:
         stmt = stmt.where(Job.slide_id == slide_id)
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
@@ -233,6 +236,11 @@ def create_job(
     }
     if (slide.source_path or "").endswith(".gdc.json"):
         input_json["slide"]["provenance"] = get_reader(slide.source_path).metadata().extra
+    elif Path(slide.source_path or '').name=='source-rgb.tiff':
+        provenance=Path(slide.source_path).parent/'raster-source.json'
+        if provenance.is_file():
+            info=json.loads(provenance.read_text(encoding='utf-8'))
+            if info.get('analysis_sha256')==slide.source_sha256:input_json['slide']['provenance']=info
 
     if payload.kind in NEEDS_CLASSIFIER and not payload.model_version_id:
         from app.services.inference import active_deployment

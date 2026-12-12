@@ -263,13 +263,13 @@ export default function SlideUploader({
             </>
           ) : (
             <p className="text-sm text-ink-400">
-              {t("支持 .tif / .tiff / .svs / .ndpi / .mrxs / .scn，单文件不超过 5 GB")}</p>
+              {t("支持 PNG/JPEG/BMP/WebP 普通图片和 TIFF/SVS 等切片；普通图片最多3200万像素，单文件不超过5 GB。")}</p>
           ))}
         </div>
         <input
           ref={inputRef}
           type="file"
-          accept=".tif,.tiff,.svs,.ndpi,.mrxs,.scn"
+          accept=".png,.jpg,.jpeg,.bmp,.webp,.tif,.tiff,.svs,.ndpi,.mrxs,.scn"
           className="hidden"
           onChange={(event) => {
             const picked = event.target.files?.[0] ?? null

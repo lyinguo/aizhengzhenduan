@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import shutil
+import json
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -13,7 +14,30 @@ from app.services import tiles
 from app.services.slide_io import SlideReader
 
 settings = get_settings()
-SUPPORTED_SUFFIXES = {".tif", ".tiff", ".svs", ".ndpi", ".mrxs", ".scn"}
+RASTER_SUFFIXES = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
+SUPPORTED_SUFFIXES = {".tif", ".tiff", ".svs", ".ndpi", ".mrxs", ".scn"} | RASTER_SUFFIXES
+
+
+def normalize_raster(source: Path) -> Path:
+    """Preserve uploaded bytes; losslessly store decoded RGB in a worker-readable TIFF."""
+    import numpy as np
+    import tifffile
+    from PIL import Image, ImageOps
+    with Image.open(source) as image:
+        if image.width * image.height > settings.raster_import_max_pixels:
+            raise ValueError(f'普通图片最多 {settings.raster_import_max_pixels:,} 像素；大型扫描切片请上传原始 WSI/TIFF')
+        image=ImageOps.exif_transpose(image)
+        rgba=image.convert('RGBA')
+        rgb=Image.alpha_composite(Image.new('RGBA',rgba.size,'white'),rgba).convert('RGB')
+        target=source.parent/'source-rgb.tiff'
+        temporary=source.parent/'source-rgb.tmp.tiff'
+        tifffile.imwrite(temporary,np.asarray(rgb),photometric='rgb',tile=(256,256),compression='deflate',metadata=None,resolutionunit='NONE')
+        temporary.replace(target)
+        provenance={'original_format':source.suffix.lower().lstrip('.'),'original_sha256':sha256_file(str(source)),
+                    'analysis_sha256':sha256_file(str(target)),'width':rgb.width,'height':rgb.height,
+                    'conversion':'decoded RGB; EXIF orientation applied; alpha on white; no inferred pathology calibration'}
+        (source.parent/'raster-source.json').write_text(json.dumps(provenance),encoding='utf-8')
+        return target
 
 
 def import_slide(db: Session, slide: Slide) -> Slide:
@@ -32,6 +56,10 @@ def import_slide(db: Session, slide: Slide) -> Slide:
         return slide
 
     try:
+        original_format=source.suffix.lower().lstrip('.')
+        if source.suffix.lower() in RASTER_SUFFIXES:
+            source=normalize_raster(source)
+            slide.source_path=str(source)
         reader = SlideReader(source)
         meta = reader.metadata()
     except Exception as exc:  # noqa: BLE001
@@ -54,7 +82,7 @@ def import_slide(db: Session, slide: Slide) -> Slide:
     slide.height0 = meta.height0
     slide.level_count = len(meta.levels)
     slide.levels_json = [level.as_dict() for level in meta.levels]
-    slide.format = meta.format
+    slide.format = original_format if original_format in {s.lstrip('.') for s in RASTER_SUFFIXES} else meta.format
     slide.mpp_x = meta.mpp_x
     slide.mpp_y = meta.mpp_y
     slide.objective_power = meta.objective_power

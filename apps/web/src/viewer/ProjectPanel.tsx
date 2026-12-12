@@ -31,10 +31,11 @@ interface ProjectPanelProps {
   refreshingModels?: boolean
   onCancelJob?: () => void
   cancellingJob?: boolean
+  checkingJob?: boolean
 }
 
 export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating, pendingJob, onCreateJob,
-  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onKindChange, onDrawRoi, onUseSavedRegion, onShowSavedResult, onRefreshModels, refreshingModels = false, onCancelJob, cancellingJob = false }: ProjectPanelProps) {
+  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onKindChange, onDrawRoi, onUseSavedRegion, onShowSavedResult, onRefreshModels, refreshingModels = false, onCancelJob, cancellingJob = false, checkingJob = false }: ProjectPanelProps) {
   useI18n()
   const [kind, setKind] = useState(defaultKind)
   const [scope, setScope] = useState<'whole_slide' | 'rect'>('whole_slide')
@@ -48,8 +49,8 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   const region = analysisRegion(scope, roi, slide)
   const issue = analysisIssue(current, region, slide, scope)
   const wholeSlideBlocked = scope === 'whole_slide' && Boolean(current && issue)
-  const busy = creating || refreshingModels || isAnalysisBusy(pendingJob)
-  const rawStatus = analysisStatus(pendingJob, kind, result, creating)
+  const busy = creating || checkingJob || refreshingModels || isAnalysisBusy(pendingJob)
+  const rawStatus = checkingJob ? '正在查找运行中的任务' : analysisStatus(pendingJob, kind, result, creating)
   const status = error ? '识别请求异常' : result?.kind === kind && ['已有保存结果','识别完成'].includes(rawStatus) ? savedResultLabel(result,slide) : rawStatus
   const saved = savedAnalysisRegion(result?.kind === kind ? result : null, slide)
   const sameRegion = Boolean(region && saved && ['x', 'y', 'width', 'height'].every(key => region[key as keyof RoiRect] === saved[key as keyof RoiRect]))
@@ -81,7 +82,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       <Field label={t('设备')}><Select aria-label={t('设备')} value={device} disabled={busy} onChange={event => setDevice(event.target.value as typeof device)}><option value="cpu">CPU</option><option value="cuda" disabled={!current?.available_devices?.includes('cuda')}>{t(current?.available_devices?.includes('cuda') ? 'CUDA' : 'CUDA（当前不可用）')}</option></Select></Field>
       <Button size="sm" variant="primary" onClick={submit} loading={creating} disabled={busy || Boolean(issue) || (scope === 'rect' && current?.supports_roi === false)}
         icon={result?.kind === kind ? <RefreshCw className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}>
-        {t(creating ? '正在提交' : isAnalysisBusy(pendingJob) ? '任务处理中' : wholeSlideBlocked ? '整片暂不可运行' : result?.kind === kind ? '重新识别' : '开始识别')}
+        {t(creating ? '正在提交' : checkingJob ? '正在查询任务' : isAnalysisBusy(pendingJob) ? '任务处理中' : wholeSlideBlocked ? '整片暂不可运行' : result?.kind === kind ? '重新识别' : '开始识别')}
       </Button>
     </div>
     <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -109,6 +110,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
     {current?.scope_note ? <p className="text-[11px] leading-relaxed text-ink-500">{t(current.scope_note)}</p> : null}
     {saved ? <p className="text-xs text-pine-700">{t('当前显示的保存结果')}：X {saved.x} · Y {saved.y} · {saved.width} × {saved.height} px · {t('覆盖全片')} {(saved.width * saved.height / (slide.width * slide.height) * 100).toFixed(4)}%。{t('未分析区域保留原图，不代表阴性或漏检。')}{!sameRegion && roi ? ' ' + t('当前框选区域与保存结果不同，需点击开始或重新识别。') : ''}</p> : null}
     {error ? <p role="alert" className="rounded-lg border border-coral-600/30 bg-white p-2 text-xs text-coral-600">{t(error)}</p> : null}
+    {!result && !pendingJob && !checkingJob ? <p className="text-xs text-pine-700">{t('本片尚无保存结果。选择可用模型后点击开始识别，完成后会自动加载实际结果图层。')}</p> : null}
     {pendingJob ? <div aria-label={t('当前任务进度')} className="rounded-lg border border-sand-300 bg-white p-2 text-xs">
       <div className="flex flex-wrap justify-between gap-2"><span>{t(pendingJob.kind_label || pendingJob.kind)} · {pendingJob.id.slice(0, 8)}</span><span>{t(analysisStatus(pendingJob, pendingJob.kind, null, false))}{progress !== null ? ` · ${progress}% (${pendingJob.done_units || 0}/${pendingJob.total_units})` : ''}</span></div>
       {progress !== null ? <div role="progressbar" aria-label={t('识别进度')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-2 h-1.5 overflow-hidden rounded-full bg-sand-200"><div className="h-full bg-pine-600 transition-all" style={{width: `${progress}%`}} /></div> : null}

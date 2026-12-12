@@ -295,6 +295,7 @@ export interface ViewerSource {
   getKinds?(): Promise<JobKindItem[]>
   createJob?(body: JobCreate): Promise<JobBrief>
   getJob?(jobId: string): Promise<JobBrief>
+  getActiveJob?(kind: string): Promise<JobBrief | null>
   getAnnotations?(): Promise<AnnotationItem[]>
   createAnnotation?(body: AnnotationCreate): Promise<AnnotationItem>
   /** 导出任务产物（fetch + Authorization + Blob 下载） */

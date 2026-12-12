@@ -1061,5 +1061,9 @@
   "其他任务剩余预留": "Remaining reservations for other jobs",
   "安全保留空间": "Safety reserve",
   "等待空间，不会重复提交或截取局部代替整片。": "Waiting for capacity; no duplicate submission or partial-slide substitution.",
-  "取消当前任务": "Cancel current job"
+  "取消当前任务": "Cancel current job",
+  "正在查找运行中的任务": "Looking for an existing analysis job",
+  "正在查询任务": "Checking jobs",
+  "本片尚无保存结果。选择可用模型后点击开始识别，完成后会自动加载实际结果图层。": "This slide has no saved result. Select an available model and start analysis. The actual result layer will load automatically when the job completes.",
+  "支持 PNG/JPEG/BMP/WebP 普通图片和 TIFF/SVS 等切片；普通图片最多3200万像素，单文件不超过5 GB。": "Supports PNG/JPEG/BMP/WebP images and TIFF/SVS slides. Ordinary images are limited to 32 million pixels; files are limited to 5 GB."
 }

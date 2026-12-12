@@ -161,6 +161,7 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null)
       return withPublishedModels(context.items,'portal_demo')
     },
     async createJob(body) { return requireProject().createJob!({...body,params:{...body.params,model_environment:'portal_demo'}}) },
+    async getActiveJob(kind) { return requireProject().getActiveJob!(kind) },
     async getJob(id) {
       const job = await requireProject().getJob!(id) as JobBrief & {slide_id: string}
       if (job.slide_id !== slideId) throw new Error('任务不属于当前切片')
@@ -314,6 +315,13 @@ export function createProjectSource(projectId: string, slideId: string, selected
       const job = await api.get<JobBrief>(`/projects/${projectId}/jobs/${jobId}`)
       if (job.slide_id !== slideId) throw new Error('任务不属于当前切片')
       return job
+    },
+    async getActiveJob(kind) {
+      const page = await api.get<{ items: JobBrief[] }>(`/projects/${projectId}/jobs`, {
+        slide_id: slideId, kind, active_only: true, limit: 1,
+      })
+      const job = page.items.find(item => item.slide_id === slideId && item.kind === kind && ['waiting_resources','queued','running','cancel_requested'].includes(item.state))
+      return job ? this.getJob!(job.id) : null
     },
     async getAnnotations() {
       if (!annotations) {

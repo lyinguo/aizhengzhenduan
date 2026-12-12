@@ -18,7 +18,7 @@ import traceback
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import select,or_,and_,func
+from sqlalchemy import select,or_,and_,func,case
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -95,13 +95,14 @@ class LeaseKeeper(threading.Thread):
 
 
 class WorkerLoop:
-    def __init__(self, name: str, device: str, kinds: list[str] | None = None, poll: float = 2.0, streaming_only: bool = False):
+    def __init__(self, name: str, device: str, kinds: list[str] | None = None, poll: float = 2.0, streaming_only: bool = False, max_region_pixels: int | None = None):
         self.name = name
         self.device = device
         self.kinds = kinds or list(ANALYSIS_KINDS.keys())
         self.poll = poll
         self.stop = False
         self.streaming_only = streaming_only
+        self.max_region_pixels = max_region_pixels
 
     # ------------------------------------------------------------ 基础设施
     def register(self, db: Session) -> None:
@@ -109,6 +110,7 @@ class WorkerLoop:
         capabilities = {
             "kinds": self.kinds,
             "streaming_only": self.streaming_only,
+            "max_region_pixels": self.max_region_pixels,
             "models": model_status(),
             "python": platform.python_version(),
             "host": socket.gethostname(),
@@ -151,6 +153,12 @@ class WorkerLoop:
             .limit(1)
             .with_for_update(skip_locked=True)
         )
+        if self.max_region_pixels is not None:
+            whole=Job.input_json['slide']['width'].as_integer()*Job.input_json['slide']['height'].as_integer()
+            geometry=Job.input_json['roi']['geometry']
+            rect=(geometry['max_x'].as_float()-geometry['min_x'].as_float())*(geometry['max_y'].as_float()-geometry['min_y'].as_float())
+            area=case((Job.input_json['scope']['type'].as_string()=='whole_slide',whole),else_=rect)
+            stmt=stmt.where(area>0,area<=self.max_region_pixels)
         job = db.scalar(stmt)
         if job is None:
             return None
@@ -539,7 +547,7 @@ class WorkerLoop:
         last_heartbeat = time.monotonic()
         while not self.stop:
             try:
-                if self.streaming_only:
+                if self.streaming_only or self.max_region_pixels is not None:
                     with SessionLocal() as db:
                         self.heartbeat(db)
                         job=self.claim_job(db)
@@ -590,6 +598,7 @@ def main() -> None:
     parser.add_argument("--kinds", default=",".join(ANALYSIS_KINDS.keys()))
     parser.add_argument("--poll", type=float, default=2.0)
     parser.add_argument("--streaming-only", action="store_true")
+    parser.add_argument("--max-region-pixels", type=int, default=None, help="Dedicated bounded analysis queue; no training or reports")
     args = parser.parse_args()
     loop = WorkerLoop(
         name=args.name,
@@ -597,6 +606,7 @@ def main() -> None:
         kinds=[k for k in args.kinds.split(",") if k],
         poll=args.poll,
         streaming_only=args.streaming_only,
+        max_region_pixels=args.max_region_pixels,
     )
     loop.serve()
 

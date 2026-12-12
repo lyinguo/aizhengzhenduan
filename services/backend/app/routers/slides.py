@@ -179,7 +179,7 @@ def get_slide(
     require_project_access(project_id, db, user)
     slide = get_slide_or_404(db, project_id, slide_id)
     payload = slide_payload(slide)
-    payload["viewer"] = tiles.slide_levels(slide.source_path or "")
+    payload["viewer"] = tiles.slide_levels(slide.source_path or "") if slide.state == 'ready' else {}
     return payload
 
 

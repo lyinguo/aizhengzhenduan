@@ -41,3 +41,9 @@ services:
     volumes:
       - ${GDC_NATIVE_SOURCES_DIR:-./runtime/gdc}:/research-assets-round3/gdc:ro
     mem_limit: 4g
+  worker-interactive:
+    extends:
+      service: worker-wsi
+    command: ["python", "-m", "app.worker", "--device", "cpu", "--name", "worker-interactive-cpu", "--max-region-pixels", "4000000"]
+    mem_limit: 4g
+    cpus: 2
