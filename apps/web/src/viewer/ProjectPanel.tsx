@@ -29,10 +29,12 @@ interface ProjectPanelProps {
   onShowSavedResult?: () => void
   onRefreshModels?: () => void
   refreshingModels?: boolean
+  onCancelJob?: () => void
+  cancellingJob?: boolean
 }
 
 export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating, pendingJob, onCreateJob,
-  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onKindChange, onDrawRoi, onUseSavedRegion, onShowSavedResult, onRefreshModels, refreshingModels = false }: ProjectPanelProps) {
+  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onKindChange, onDrawRoi, onUseSavedRegion, onShowSavedResult, onRefreshModels, refreshingModels = false, onCancelJob, cancellingJob = false }: ProjectPanelProps) {
   useI18n()
   const [kind, setKind] = useState(defaultKind)
   const [scope, setScope] = useState<'whole_slide' | 'rect'>('whole_slide')
@@ -52,6 +54,8 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   const saved = savedAnalysisRegion(result?.kind === kind ? result : null, slide)
   const sameRegion = Boolean(region && saved && ['x', 'y', 'width', 'height'].every(key => region[key as keyof RoiRect] === saved[key as keyof RoiRect]))
   const progress = pendingJob?.total_units ? Math.min(100, Math.round((pendingJob.done_units || 0) / pendingJob.total_units * 100)) : null
+  const disk = pendingJob?.state === 'waiting_resources' ? pendingJob.storage_status : null
+  const gib = (value: number) => `${(value / 1024 ** 3).toFixed(1)} GiB`
   const exportControl = <div className="space-y-2">
     <p className="lamina-label">{t('产物导出')}</p>
     <Button size="sm" variant="secondary" className="w-full" onClick={onExportJob} loading={exporting} disabled={!canExport}
@@ -108,7 +112,15 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
     {pendingJob ? <div aria-label={t('当前任务进度')} className="rounded-lg border border-sand-300 bg-white p-2 text-xs">
       <div className="flex flex-wrap justify-between gap-2"><span>{t(pendingJob.kind_label || pendingJob.kind)} · {pendingJob.id.slice(0, 8)}</span><span>{t(analysisStatus(pendingJob, pendingJob.kind, null, false))}{progress !== null ? ` · ${progress}% (${pendingJob.done_units || 0}/${pendingJob.total_units})` : ''}</span></div>
       {progress !== null ? <div role="progressbar" aria-label={t('识别进度')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-2 h-1.5 overflow-hidden rounded-full bg-sand-200"><div className="h-full bg-pine-600 transition-all" style={{width: `${progress}%`}} /></div> : null}
-      {isAnalysisBusy(pendingJob) ? <Spinner label={t('正在处理，请勿重复提交；可继续浏览切片。')} /> : null}
+      {disk ? <div aria-label={t('磁盘空间账目')} className="mt-2 space-y-1 text-ink-600">
+        <p>{t('当前空间被后台任务预留，任务已进入等待队列；空间满足后自动开始，可继续浏览切片。')}</p>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
+          {(['当前空闲磁盘','本任务预计占用','其他任务剩余预留','安全保留空间'] as const).map((label,index) => <div key={label}><dt>{t(label)}</dt><dd>{gib([disk.free_bytes,disk.requested_bytes,disk.reserved_remaining_bytes,disk.safety_reserve_bytes][index])}</dd></div>)}
+        </dl>
+        {disk.blocking_jobs.map((job,index) => <p key={job.job_id || index}>{t(kinds.find(item=>item.kind===job.kind)?.label || job.kind)} · {job.job_id?.slice(0,8)} · {job.total_units ? `${Math.floor(job.done_units/job.total_units*100)}%` : t('排队中')}</p>)}
+      </div> : null}
+      {isAnalysisBusy(pendingJob) ? <Spinner label={t(pendingJob.state === 'waiting_resources' ? '等待空间，不会重复提交或截取局部代替整片。' : '正在处理，请勿重复提交；可继续浏览切片。')} /> : null}
+      {isAnalysisBusy(pendingJob) && onCancelJob ? <Button size="sm" variant="secondary" onClick={onCancelJob} loading={cancellingJob} disabled={pendingJob.state==='cancel_requested'}>{t('取消当前任务')}</Button> : null}
       {pendingJob.error_message ? <p role="alert" className="mt-2 text-coral-600">{t(pendingJob.error_message)}</p> : null}
       {busy && result ? <p className="mt-2 text-ink-500">{t('正在显示旧结果；新任务完成后才会替换。')}</p> : null}
     </div> : null}

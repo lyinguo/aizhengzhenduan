@@ -54,7 +54,7 @@ def archive(id:str,db:DB,user:Admin,archived:bool=True):
     if version.source!='trained' or (version.params_json or {}).get('runtime'):raise AppError('PRESET_RESOURCE_MANAGED','原始预置权重由资源配置管理；此入口归档独立训练版本',409)
     if archived:
         active=db.scalar(select(PortalModelBinding.id).join(ModelRelease,ModelRelease.id==PortalModelBinding.release_id).where(ModelRelease.model_version_id==id))
-        busy=db.scalar(select(Job.id).where(Job.model_version_id==id,Job.state.in_(['queued','running'])))
+        busy=db.scalar(select(Job.id).where(Job.model_version_id==id,Job.state.in_(['waiting_resources','queued','running','cancel_requested'])))
         evaluating=db.scalar(select(EvaluationRun.id).where(EvaluationRun.model_version_id==id,EvaluationRun.state.in_(['queued','running'])))
         if active or busy or evaluating:raise AppError('MODEL_IN_USE','当前绑定、执行或评估中的版本不能归档',409)
     latest=service.latest_evaluation(db,id)

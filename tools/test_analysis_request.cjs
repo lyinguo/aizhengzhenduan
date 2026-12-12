@@ -33,6 +33,8 @@ assert.equal(analysisStatus({kind:'virtual_shg',state:'running'},'virtual_shg',n
 assert.equal(analysisStatus({kind:'virtual_her2',state:'succeeded'},'virtual_shg',null,false),'尚未开始识别')
 assert.equal(analysisStatus({kind:'virtual_shg',state:'failed'},'virtual_shg',null,false),'识别失败')
 assert.ok(isAnalysisBusy({state:'queued'})); assert.ok(isAnalysisBusy({state:'cancel_requested'})); assert.ok(!isAnalysisBusy({state:'failed'}))
+assert.ok(isAnalysisBusy({state:'waiting_resources'}))
+assert.equal(analysisStatus({kind:'virtual_shg',state:'waiting_resources'},'virtual_shg',null,false),'等待磁盘空间')
 assert.equal(savedAnalysisRegion({summary:{scope:body.scope}},slide).width,2500)
 assert.equal(savedAnalysisRegion({summary:{scope:{type:'whole_slide'}}},slide).width,slide.width)
 assert.equal(savedAnalysisRegion({summary:{}},slide),null) // don't invent full-slide coverage

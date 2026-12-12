@@ -12,9 +12,10 @@ import { t, useI18n } from "../../lib/i18n"
 
 const PAGE_SIZE = 25
 const POLL_MS = 5000
-const ACTIVE_STATES = ['queued', 'running', 'cancel_requested']
+const ACTIVE_STATES = ['waiting_resources', 'queued', 'running', 'cancel_requested']
 
 const STATE_OPTIONS = [
+  { value: 'waiting_resources', label: '等待磁盘空间' },
   { value: 'queued', label: '排队中' },
   { value: 'running', label: '运行中' },
   { value: 'cancel_requested', label: '取消中' },
@@ -35,6 +36,7 @@ function StateBadge({ state }: { state: string }) {
     string,
     { label: string; tone: 'neutral' | 'pine' | 'coral' | 'warn'; className?: string }
   > = {
+    waiting_resources: { label: '等待磁盘空间', tone: 'warn' },
     queued: { label: '排队中', tone: 'neutral' },
     running: { label: '运行中', tone: 'pine' },
     cancel_requested: { label: '取消中', tone: 'warn' },
@@ -363,7 +365,7 @@ export default function JobsPage() {
               }
               actions={(row) => {
                 const busy = busyId === row.id
-                const canCancel = row.state === 'queued' || row.state === 'running'
+                const canCancel = row.state === 'waiting_resources' || row.state === 'queued' || row.state === 'running'
                 const canRetry = row.state === 'failed' || row.state === 'canceled'
                 const succeeded = row.state === 'succeeded'
                 if (!canCancel && !canRetry && !succeeded) {

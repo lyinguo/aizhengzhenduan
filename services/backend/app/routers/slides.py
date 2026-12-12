@@ -195,7 +195,7 @@ def archive_slide(
     slide = get_slide_or_404(db, project_id, slide_id)
     active = db.scalar(
         select(func.count(Job.id)).where(
-            Job.slide_id == slide_id, Job.state.in_(["queued", "running", "cancel_requested"])
+            Job.slide_id == slide_id, Job.state.in_(["waiting_resources", "queued", "running", "cancel_requested"])
         )
     )
     if active:

@@ -205,6 +205,12 @@ class ArtifactSet(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class StorageGate(Base):
+    """Single transaction mutex for shared result-volume admission; no clinical data."""
+    __tablename__ = "wsi_storage_gate"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+
 class Dataset(Base):
     __tablename__ = "datasets"
 

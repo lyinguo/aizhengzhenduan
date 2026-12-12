@@ -32,7 +32,7 @@ def plan(kind,width,height,patch_size=None):
             'mode':'native-streaming-v1','skips_background':False}
 
 
-def preflight(db,settings,kind,width,height,device='cpu',exclude_job=None,patch_size=None):
+def preflight(db,settings,kind,width,height,device='cpu',exclude_job=None,patch_size=None,allow_wait=False):
     if not settings.wsi_streaming_enabled or kind not in KINDS or not worker_available(db,kind,device):
         raise AppError('WSI_WORKER_UNAVAILABLE','整片分块工作进程尚未就绪，请稍后重试；没有截取局部代替整片。',503)
     if width*height>settings.wsi_streaming_max_pixels:
@@ -40,13 +40,17 @@ def preflight(db,settings,kind,width,height,device='cpu',exclude_job=None,patch_
     output=plan(kind,width,height,patch_size)
     if kind=='fine_tissue' and output['total_patches']>settings.fine_tissue_max_grid_cells:
         raise AppError('WSI_GRID_CAPACITY','整片分类图块数量超过当前处理容量',422,{'requested_cells':output['total_patches'],'max_grid_cells':settings.fine_tissue_max_grid_cells})
-    reserved=0
-    for job in db.scalars(select(Job).where(Job.state.in_(['queued','running','cancel_requested']))):
-        if job.id==exclude_job:continue
-        current=(job.input_json or {}).get('streaming_plan') or {}
-        if current:reserved+=int(current['estimated_disk_bytes'])
-    free=shutil.disk_usage(settings.results_path).free
-    if free-reserved<output['estimated_disk_bytes']+settings.wsi_streaming_disk_reserve_bytes:
-        raise AppError('WSI_DISK_CAPACITY','整片输出所需磁盘不足，请释放空间或等待当前整片任务完成。',409,
-                       {'estimated_bytes':output['estimated_disk_bytes'],'available_bytes':max(0,free-reserved),'reserved_bytes':reserved})
+    from app.services.wsi_storage import capacity,WAITING
+    snapshot=capacity(db,settings,output,exclude_job=exclude_job,lock=True)
+    waiting=allow_wait and snapshot['fits_without_other_jobs'] and bool(snapshot['blockers'])
+    if not snapshot['can_start'] and not waiting:
+        gib=lambda value:f'{value/1024**3:.1f}'
+        message=(f"整片磁盘空间不足：当前空闲 {gib(snapshot['free_bytes'])} GiB，本任务预计需要 {gib(snapshot['requested_bytes'])} GiB，"
+                 f"其他任务尚需预留 {gib(snapshot['reserved_remaining_bytes'])} GiB，安全保留 {gib(snapshot['safety_reserve_bytes'])} GiB。"
+                 '请释放空间或等待当前整片任务完成；未启动新任务，也未截取局部代替整片。')
+        raise AppError('WSI_DISK_CAPACITY',message,409,{k:v for k,v in snapshot.items() if k!='blockers'})
+    if allow_wait:
+        # Ephemeral admission data must not enter the immutable input/hash.
+        output['_admission_state']='queued' if snapshot['can_start'] else WAITING
+        output['_capacity']=snapshot
     return output

@@ -218,6 +218,14 @@ export interface JobBrief {
   total_units?: number
   error_message?: string | null
   algorithm_version?: string | null
+  storage_status?: {
+    free_bytes: number
+    requested_bytes: number
+    reserved_remaining_bytes: number
+    safety_reserve_bytes: number
+    shortfall_bytes: number
+    blocking_jobs: { job_id?: string; kind: string; state: string; done_units: number; total_units: number }[]
+  }
 }
 
 export interface JobCreate {

@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import uuid
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -28,7 +29,15 @@ async def lifespan(app: FastAPI):
     with SessionLocal() as db:
         sync_runtime_registry(db)
         db.commit()
-    yield
+    from app.services.wsi_storage import resource_loop
+    maintenance=asyncio.create_task(resource_loop()) if settings.wsi_streaming_enabled else None
+    try:
+        yield
+    finally:
+        if maintenance:
+            maintenance.cancel()
+            with suppress(asyncio.CancelledError):
+                await maintenance
 
 
 app = FastAPI(

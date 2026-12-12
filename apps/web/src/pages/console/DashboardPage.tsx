@@ -10,6 +10,7 @@ import { t, useI18n } from "../../lib/i18n"
 
 
 const STATE_META: Record<string, { label: string; bar: string }> = {
+  waiting_resources: { label: '等待磁盘空间', bar: 'bg-amber-400' },
   queued: { label: '排队中', bar: 'bg-sand-400' },
   running: { label: '运行中', bar: 'bg-pine-500' },
   cancel_requested: { label: '取消中', bar: 'bg-amber-400' },
@@ -19,7 +20,7 @@ const STATE_META: Record<string, { label: string; bar: string }> = {
   canceled: { label: '已取消', bar: 'bg-ink-300' },
 }
 
-const STATE_ORDER = ['queued', 'running', 'cancel_requested', 'starting', 'succeeded', 'failed', 'canceled']
+const STATE_ORDER = ['waiting_resources', 'queued', 'running', 'cancel_requested', 'starting', 'succeeded', 'failed', 'canceled']
 
 function stateMeta(state: string): { label: string; bar: string } {
   return STATE_META[state] ?? { label: state, bar: 'bg-ink-300' }

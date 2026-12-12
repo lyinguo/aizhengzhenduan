@@ -272,6 +272,7 @@ export default function ViewerPage() {
   const [creatingJob, setCreatingJob] = useState(false)
   const [pendingJob, setPendingJob] = useState<JobBrief | null>(null)
   const [pendingJobId, setPendingJobId] = useState<string | null>(null)
+  const [cancellingJob,setCancellingJob] = useState(false)
   const [jobError, setJobError] = useState<string | null>(null)
   const [jobQueryError, setJobQueryError] = useState<string | null>(null)
   const submittedJobId = useRef<string | null>(null)
@@ -405,6 +406,20 @@ export default function ViewerPage() {
       window.clearTimeout(timer)
     }
   }, [pendingJobId, source, models, handleModelSelect, reload])
+
+  const handleCancelJob = async () => {
+    if (!source?.projectId || !pendingJob || !isAnalysisBusy(pendingJob) || cancellingJob) return
+    setCancellingJob(true)
+    try {
+      const job = await api.post<JobBrief>(`/projects/${source.projectId}/jobs/${pendingJob.id}/cancel`)
+      if (currentSource.current !== source) return
+      setPendingJob(job)
+      if (job.state === 'canceled') setPendingJobId(null)
+      setJobError(null)
+    } catch (err) {
+      if (currentSource.current === source) setJobError(`取消任务失败：${errorMessage(err)}`)
+    } finally { setCancellingJob(false) }
+  }
 
   const handleSaveAnnotation = useCallback(
     async (label: string) => {
@@ -686,6 +701,7 @@ export default function ViewerPage() {
         kinds={kinds} defaultKind={activeModel?.kind || ''} roi={roi} slide={slide}
         creating={creatingJob} pendingJob={pendingJob} result={result} error={jobError || jobQueryError}
         onRefreshModels={()=>void handleRefreshModels()} refreshingModels={refreshingModels}
+        onCancelJob={()=>void handleCancelJob()} cancellingJob={cancellingJob}
         onCreateJob={handleCreateJob} onKindChange={kind => {
           const model = models.find(item => item.kind === kind)
           if (model) { stopPlayback(); handleModelSelect(model.key) }

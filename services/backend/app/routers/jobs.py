@@ -41,6 +41,7 @@ from app.services.slide_io import get_reader
 from app.services.scoped_results import normalize_scope, scoped_summaries
 from app.services.analysis import virtual_stain, lung, shg, fine_tissue, hovernext
 from app.services.wsi_streaming import worker_available
+from app.services.wsi_storage import WAITING, capacity, public_status
 
 settings = get_settings()
 router = APIRouter(prefix="/projects/{project_id}", tags=["jobs"])
@@ -191,6 +192,8 @@ def create_job(
 
     scope = _resolve_scope(db, slide, payload.scope)
     streaming_plan=None
+    admission_state='queued'
+    storage_snapshot=None
     if payload.kind in {"virtual_her2", "lung_segmentation", "virtual_shg", "fine_tissue"}:
         provider = {"virtual_her2": virtual_stain, "lung_segmentation": lung, "virtual_shg": shg, "fine_tissue": fine_tissue}[payload.kind]
         if not provider.available():
@@ -202,10 +205,12 @@ def create_job(
                    "fine_tissue": settings.fine_tissue_max_pixels}[payload.kind]
         requested = _roi_pixel_area(scope) or slide.width0 * slide.height0
         if settings.wsi_streaming_enabled and scope.get('type')=='whole_slide' and payload.kind in {'virtual_shg','virtual_her2','fine_tissue'} and (payload.kind=='fine_tissue' or requested > maximum or payload.params.get('whole_slide_streaming') is True):
-            from app.services.wsi_streaming import preflight
+            from app.services.wsi_streaming import plan
+            from app.services.wsi_storage import lock_storage
             try:patch=fine_tissue.patch_size(slide.mpp_x,slide.mpp_y)[0] if payload.kind=='fine_tissue' else None
             except RuntimeError as exc:raise AppError('INVALID_CALIBRATION',str(exc),422) from exc
-            streaming_plan=preflight(db,settings,payload.kind,slide.width0,slide.height0,device,patch_size=patch)
+            lock_storage(db)
+            streaming_plan=plan(payload.kind,slide.width0,slide.height0,patch_size=patch)
         elif requested > maximum:
             raise AppError("SCOPE_TOO_LARGE", f"模型分析区域 {requested:,} 像素，超过单次上限 {maximum:,} 像素；请缩小 ROI。没有启动新任务，也没有截取部分区域代替分析。", 422,
                            {"requested_pixels": requested, "max_region_pixels": maximum})
@@ -280,15 +285,23 @@ def create_job(
                 IdempotencyKey.project_id == project_id,
                 IdempotencyKey.operation == f"job.create:{slide_id}",
                 IdempotencyKey.key == idempotency_key,
-            )
+            ).with_for_update()
         )
         if existing:
             if existing.request_hash != request_hash:
                 raise AppError("IDEMPOTENCY_CONFLICT", "同一幂等键的请求内容不一致", 409)
             job = db.get(Job, existing.resource_id)
             if job:
-                return {**job_brief(job), "idempotent": True}
+                return {**_brief_with_storage(db,job,user), "idempotent": True}
 
+    if streaming_plan:
+        # A repeated accepted request returns its existing job even if free space
+        # has since fallen. Only new jobs need another admission decision.
+        from app.services.wsi_streaming import preflight
+        checked=preflight(db,settings,payload.kind,slide.width0,slide.height0,device,
+                          patch_size=streaming_plan.get('patch_size'),allow_wait=True)
+        admission_state=checked.pop('_admission_state')
+        storage_snapshot=checked.pop('_capacity')
     job = Job(
         project_id=project_id,
         slide_id=slide.id,
@@ -298,8 +311,8 @@ def create_job(
         model_version_id=payload.model_version_id,
         input_json=input_json,
         requested_device=device,
-        state="queued",
-        phase="queued",
+        state=admission_state,
+        phase=admission_state,
     )
     db.add(job)
     db.flush()
@@ -325,7 +338,8 @@ def create_job(
         request_id=getattr(request.state, "request_id", None),
     )
     db.commit()
-    return {**job_brief(job), "kind_label": KIND_LABELS.get(job.kind, job.kind)}
+    return {**job_brief(job), "kind_label": KIND_LABELS.get(job.kind, job.kind),
+            **({'storage_status':public_status(storage_snapshot,project_id,user.is_superuser)} if job.state==WAITING else {})}
 
 
 def _get_job(db: Session, project_id: str, job_id: str) -> Job:
@@ -333,6 +347,14 @@ def _get_job(db: Session, project_id: str, job_id: str) -> Job:
     if not job or job.project_id != project_id:
         raise AppError("NOT_FOUND", "任务不存在", 404)
     return job
+
+
+def _brief_with_storage(db,job,user):
+    result=job_brief(job)
+    plan=(job.input_json or {}).get('streaming_plan')
+    if job.state==WAITING and plan:
+        result['storage_status']=public_status(capacity(db,settings,plan,exclude_job=job.id),job.project_id,user.is_superuser)
+    return result
 
 
 @router.get("/jobs/{job_id}")
@@ -344,7 +366,7 @@ def get_job(
 ) -> dict:
     require_project_access(project_id, db, user)
     job = _get_job(db, project_id, job_id)
-    payload = job_brief(job)
+    payload = _brief_with_storage(db,job,user)
     payload["kind_label"] = KIND_LABELS.get(job.kind, job.kind)
     if job.state == "succeeded":
         payload["result_url"] = f"{settings.api_prefix}/projects/{project_id}/jobs/{job.id}/result"
@@ -360,11 +382,13 @@ def cancel_job(
     user: Annotated[User, Depends(get_current_user)],
 ) -> dict:
     _, role = require_project_access(project_id, db, user, min_role="researcher")
-    job = _get_job(db, project_id, job_id)
+    job=db.scalar(select(Job).where(Job.id==job_id,Job.project_id==project_id).with_for_update())
+    if not job:raise AppError('NOT_FOUND','任务不存在',404)
     if role != "admin" and job.created_by != user.id:
         raise AppError("FORBIDDEN", "只能取消自己创建的任务", 403)
-    if job.state == "queued":
+    if job.state in {"queued", WAITING}:
         job.state = "canceled"
+        job.phase = "canceled"
         job.finished_at = utcnow()
     elif job.state in {"running", "cancel_requested"}:
         job.cancel_requested_at = utcnow()
@@ -398,10 +422,12 @@ def retry_job(
         raise AppError("FORBIDDEN", "只能重试自己创建的任务", 403)
     if job.state not in {"failed", "canceled"}:
         raise AppError("INVALID_STATE", "只有失败或已取消的任务可以重试", 409)
+    admission_state='queued'
     if (job.input_json or {}).get('streaming_plan'):
         from app.services.wsi_streaming import preflight
         size=job.input_json['streaming_plan']
-        preflight(db,settings,job.kind,size['width'],size['height'],job.requested_device,patch_size=size.get('patch_size'))
+        checked=preflight(db,settings,job.kind,size['width'],size['height'],job.requested_device,patch_size=size.get('patch_size'),allow_wait=True)
+        admission_state=checked.pop('_admission_state')
     retry = Job(
         project_id=project_id,
         slide_id=job.slide_id,
@@ -411,8 +437,8 @@ def retry_job(
         model_version_id=job.model_version_id,
         input_json=job.input_json,
         requested_device=job.requested_device,
-        state="queued",
-        phase="queued",
+        state=admission_state,
+        phase=admission_state,
         retry_of=job.id,
     )
     db.add(retry)
@@ -428,7 +454,7 @@ def retry_job(
         request_id=getattr(request.state, "request_id", None),
     )
     db.commit()
-    return {**job_brief(retry), "retry_of": job.id}
+    return {**_brief_with_storage(db,retry,user), "retry_of": job.id}
 
 
 @router.get("/jobs/{job_id}/result")
