@@ -3,7 +3,7 @@ const root = path.resolve(__dirname, '..'), ts = require(path.join(root, 'apps/w
 const compile = name => ts.transpileModule(fs.readFileSync(path.join(root, 'apps/web/src/viewer', name + '.ts'), 'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
 const types = {exports:{}}; vm.runInNewContext(compile('types'), types)
 const selection = {exports:{}}; vm.runInNewContext(compile('resultSelection'), selection)
-let allowed = true, detailCalls = 0, posted = 0, subject = 'slide'
+let allowed = true, detailCalls = 0, posted = 0, subject = 'slide', submitted=[]
 const whole = {job_id:'whole',kind:'virtual_shg',summary:{scope:{type:'whole_slide'}}}
 const roi = {job_id:'roi',kind:'virtual_shg',summary:{scope:{type:'rectangle'}}}
 const api = {
@@ -14,7 +14,7 @@ const api = {
     if (url === '/projects/project/jobs/job') return {id:'job',slide_id:subject,state:'succeeded'}
     throw new Error('unexpected GET '+url)
   },
-  async post(url, body) { assert.equal(url,'/projects/project/slides/slide/jobs'); assert.equal(body.kind,'virtual_shg');assert.equal(body.params.model_environment,'portal_demo'); posted++; return {id:'job',slide_id:'slide',state:'queued'} }
+  async post(url, body) { assert.equal(url,'/projects/project/slides/slide/jobs'); assert.equal(body.kind,'virtual_shg');assert.equal(body.params.model_environment,'portal_demo');submitted.push(body); posted++; return {id:'job',slide_id:'slide',state:'queued'} }
 }
 const sourceModule = {exports:{}, require(name) {
   return name === '../lib/api' ? {api} : name === './types' ? types.exports : name === './resultSelection' ? selection.exports : assert.fail(name)
@@ -28,7 +28,8 @@ vm.runInNewContext(compile('sources'), sourceModule)
   await assert.rejects(s.createJob({kind:'virtual_shg'}),/登录/)
   assert.equal(posted,0)
   assert.equal((await s.getKinds())[0].current_model.version,'reviewed-version'); assert.equal(s.projectId,'project')
-  assert.equal((await s.createJob({kind:'virtual_shg'})).id,'job'); assert.equal(posted,1)
+  assert.equal((await s.createJob({kind:'virtual_shg',model_version_id:'published-test-version',scope:{type:'whole_slide'}})).id,'job'); assert.equal(posted,1)
+  assert.equal(submitted[0].model_version_id,'published-test-version');assert.equal(submitted[0].scope.type,'whole_slide')
   assert.equal((await s.getJob('job')).id,'job')
   subject='another-slide'; await assert.rejects(s.getJob('job'),/不属于当前切片/)
   s.invalidate(); assert.equal((await s.getResults())[0].job_id,'roi'); assert.equal(detailCalls,2)

@@ -256,6 +256,16 @@ export default function ViewerPage() {
   const [kinds, setKinds] = useState<JobKindItem[]>([])
   const [kindsError, setKindsError] = useState<unknown>(null)
   const [kindsLoading, setKindsLoading] = useState(false)
+  const [refreshingModels,setRefreshingModels]=useState(false)
+  const handleRefreshModels=async()=>{
+    if(!source?.getKinds||refreshingModels)return
+    setRefreshingModels(true)
+    try{
+      const items=await source.getKinds()
+      if(currentSource.current===source){setKinds(items);setKindsError(null);setJobError(null)}
+    }catch(err){if(currentSource.current===source)setJobError('刷新模型版本失败：'+errorMessage(err))}
+    finally{if(currentSource.current===source)setRefreshingModels(false)}
+  }
   const [creatingJob, setCreatingJob] = useState(false)
   const [pendingJob, setPendingJob] = useState<JobBrief | null>(null)
   const [pendingJobId, setPendingJobId] = useState<string | null>(null)
@@ -274,6 +284,7 @@ export default function ViewerPage() {
       return
     }
     let cancelled = false
+    setRefreshingModels(false)
     setKinds([])
     setKindsError(null)
     setKindsLoading(true)
@@ -630,7 +641,7 @@ export default function ViewerPage() {
       <div className="viewer-heading mb-6 flex flex-wrap items-center justify-between gap-4">
         <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">LAMINA · PATHOLOGY EXPLORER</p>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-pine-700">{t('同一切片，五重洞察')}</h1>
-          <p className="mt-2 text-sm text-ink-500">{t('选择模型、框选组织、开始识别；保存结果后可切换对照和复核。')}</p></div>
+          <p className="mt-2 text-sm text-ink-500">{t('选择模型，默认整图识别；也可框选局部分析，保存结果后切换对照和复核。')}</p></div>
         <div className="space-y-1 text-right">
           <Button disabled={!tour.available} onClick={handleModelPlayback} className="rounded-full bg-pine-600 px-6 text-white hover:bg-pine-700">{t(tour.running ? '暂停演示' : '播放多模态演示')}</Button>
           <p className="text-xs text-ink-400">{t('播放保持当前视野')}</p>
@@ -670,6 +681,7 @@ export default function ViewerPage() {
         key={`${source?.mode}:${source?.slideId}`}
         kinds={kinds} defaultKind={activeModel?.kind || ''} roi={roi} slide={slide}
         creating={creatingJob} pendingJob={pendingJob} result={result} error={jobError || jobQueryError}
+        onRefreshModels={()=>void handleRefreshModels()} refreshingModels={refreshingModels}
         onCreateJob={handleCreateJob} onKindChange={kind => {
           const model = models.find(item => item.kind === kind)
           if (model) { stopPlayback(); handleModelSelect(model.key) }

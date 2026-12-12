@@ -1,0 +1,40 @@
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict')
+const root=path.resolve(__dirname,'..'),modules=path.join(root,'apps/web/node_modules')
+const ts=require(path.join(modules,'typescript')),React=require(path.join(modules,'react'))
+const {renderToStaticMarkup}=require(path.join(modules,'react-dom/server'))
+const {StaticRouter}=require(path.join(modules,'react-router-dom/server'))
+function compile(file,imports){
+ const scope={exports:{},require:n=>Object.prototype.hasOwnProperty.call(imports,n)?imports[n]:require(path.join(modules,n))}
+ const source=ts.transpileModule(fs.readFileSync(path.join(root,file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText
+ vm.runInNewContext(source,scope);return scope.exports
+}
+const i18n={t:v=>v,useI18n:()=>({locale:'zh'})}
+const ui=compile('apps/web/src/components/ui.tsx',{'../lib/i18n':i18n})
+const logic=compile('apps/web/src/viewer/analysisRequest.ts',{})
+const Panel=compile('apps/web/src/viewer/ProjectPanel.tsx',{'../components/ui':ui,'../lib/i18n':i18n,'./analysisRequest':logic}).default
+function page(kind,slide){
+ return renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(Panel,{
+ kinds:[kind],defaultKind:kind.kind,slide,roi:null,creating:false,pendingJob:null,result:null,
+ exporting:false,canExport:false,onCreateJob:()=>assert.fail('Choosing a model must not submit a task'),onExportJob:()=>{},onRefreshModels:()=>{}
+ })))
+}
+const shg={kind:'virtual_shg',label:'SHG engineering fixture',supports_roi:true,max_region_pixels:32000000,model_environment:'portal_demo',model_versions:[]}
+const small=page(shg,{id:'small',width:3000,height:2000})
+const range=small.match(/<select[^>]*aria-label="识别范围"[^>]*>([\s\S]*?)<\/select>/)[1]
+assert.match(range,/<option[^>]*value="whole_slide"[^>]*selected/)
+assert.ok(!small.includes('请先在组织上框选 ROI'))
+const start=[...small.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].find(b=>b[2].replace(/<[^>]*>/g,'')==='开始识别')
+assert.ok(start);assert.doesNotMatch(start[1],/\sdisabled(?:=|\s|$)/)
+const large=page(shg,{id:'actual-shape-fixture',width:95615,height:74462})
+assert.match(large,/整张切片超过当前模型单次处理上限/)
+assert.match(large,/整片暂不可运行/)
+assert.match(large,/<select[^>]*aria-label="模型版本"[^>]*disabled/)
+assert.match(large,/\/console\/training\?kind=virtual_shg/)
+assert.match(large,/\/console\/releases\?kind=virtual_shg&amp;environment=portal_demo/)
+const fine={...shg,kind:'fine_tissue',model_versions:[{model_version_id:'fixture-v1',model_name:'Fixture model',version:'v1',weights_sha256:'f'.repeat(64)}],current_model:{model_version_id:'fixture-v1',model_name:'Fixture model',version:'v1'}}
+const trained=page(fine,{id:'small',width:1024,height:1024})
+const versionSelect=trained.match(/<select[^>]*aria-label="模型版本"[^>]*>([\s\S]*?)<\/select>/)
+assert.ok(versionSelect&&!versionSelect[0].split('>')[0].includes('disabled'))
+assert.match(versionSelect[1],/value="fixture-v1"/)
+assert.match(trained,/刷新可用版本/)
+console.log('PASS: real React controls render whole-image defaults, truthful size blocks, persistent model versions and category-specific publication links')

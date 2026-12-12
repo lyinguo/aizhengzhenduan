@@ -1020,5 +1020,21 @@
   "整张切片（默认）": "Whole slide (default)",
   "当前 ROI（局部）": "Current ROI (local)",
   "整片暂不可运行": "Whole slide unavailable",
-  "整张切片超过当前模型单次处理上限。请选择较小切片，或切换为 ROI 局部识别；当前未启动任务。": "The slide exceeds this model's single-run limit. Choose a smaller slide or local ROI analysis. No task has started."
+  "整张切片超过当前模型单次处理上限。请选择较小切片，或切换为 ROI 局部识别；当前未启动任务。": "The slide exceeds this model's single-run limit. Choose a smaller slide or local ROI analysis. No task has started.",
+  "预置权重（暂无已上架训练版本）": "Preset weights (no published trained version)",
+  "如何切换自己训练的模型？": "How do I switch to a model I trained?",
+  "同一功能类别的模型训练完成后，需独立评估通过并发布到当前环境，才会出现在上方模型版本列表。选择版本后，点击开始或重新识别；已保存的旧结果不会自动重算。": "After training, a model in the same task category must pass independent evaluation and be published to this environment before it appears above. Select a version and start analysis; saved results are not recomputed automatically.",
+  "当前模型环境": "Current model environment",
+  "本类别暂无已上架训练版本，当前使用预置权重。是否支持训练，请查看本类模型的真实能力。": "This category has no published trained version and uses preset weights. Check the catalog for actual training support.",
+  "本类模型与训练能力": "Models and training support for this category",
+  "训练本类模型": "Train a model in this category",
+  "评估通过后上架": "Publish after passing evaluation",
+  "当前类别尚无可训练适配：预置权重可用于识别，不代表平台已经支持训练该模型。请查看本类模型中的具体阻塞说明。": "No training adapter is currently available for this category. Preset inference weights do not imply training support. See the category catalog for specific blockers.",
+  "训练完成不等于已上架；这里只列出同类且独立评估通过的版本。": "Training completion does not publish a model. Only versions in this category that passed independent evaluation are listed here.",
+  "请先选择可训练模型": "Select a trainable model first",
+  "预置权重（当前默认）": "Preset weights (current default)",
+  "刷新可用版本": "Refresh available versions",
+  "在新页面完成发布后，回到这里点击刷新可用版本，再选择需要的模型。": "After publishing in the new page, return here and refresh available versions, then select the model.",
+  "选择模型，默认整图识别；也可框选局部分析，保存结果后切换对照和复核。": "Choose a model for whole-slide analysis by default, or select a local ROI. Save results for comparison and review.",
+  "暂无结果不代表权重未安装。请在图像上方选择模型并开始识别；默认整图，超出单次上限时可选择较小切片或 ROI。": "No result does not mean weights are missing. Choose a model above and start whole-slide analysis, or choose a smaller slide or ROI if it exceeds the single-run limit."
 }

@@ -1,5 +1,6 @@
 /** Real model launch controls shared by project and public-slide viewers. */
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Play, Package, Scan, RefreshCw } from 'lucide-react'
 import { Button, Field, Select, Spinner } from '../components/ui'
 import { analysisBody, analysisIssue, analysisRegion, analysisStatus, isAnalysisBusy, savedAnalysisRegion } from './analysisRequest'
@@ -24,10 +25,12 @@ interface ProjectPanelProps {
   onKindChange?: (kind: string) => void
   onDrawRoi?: () => void
   onUseSavedRegion?: (region: RoiRect) => void
+  onRefreshModels?: () => void
+  refreshingModels?: boolean
 }
 
 export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating, pendingJob, onCreateJob,
-  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onKindChange, onDrawRoi, onUseSavedRegion }: ProjectPanelProps) {
+  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onKindChange, onDrawRoi, onUseSavedRegion, onRefreshModels, refreshingModels = false }: ProjectPanelProps) {
   useI18n()
   const [kind, setKind] = useState(defaultKind)
   const [scope, setScope] = useState<'whole_slide' | 'rect'>('whole_slide')
@@ -37,10 +40,11 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   useEffect(() => { setKind(defaultKind) }, [defaultKind])
   useEffect(() => { setScope(roi ? 'rect' : 'whole_slide') }, [roi])
   const current = kinds.find(item => item.kind === kind)
+  useEffect(()=>{if(version&&!current?.model_versions?.some(v=>v.model_version_id===version))setVersion('')},[version,current?.model_versions])
   const region = analysisRegion(scope, roi, slide)
   const issue = analysisIssue(current, region, slide, scope)
   const wholeSlideBlocked = scope === 'whole_slide' && Boolean(current && issue)
-  const busy = creating || isAnalysisBusy(pendingJob)
+  const busy = creating || refreshingModels || isAnalysisBusy(pendingJob)
   const status = error ? '识别请求异常' : analysisStatus(pendingJob, kind, result, creating)
   const saved = savedAnalysisRegion(result?.kind === kind ? result : null, slide)
   const sameRegion = Boolean(region && saved && ['x', 'y', 'width', 'height'].every(key => region[key as keyof RoiRect] === saved[key as keyof RoiRect]))
@@ -74,13 +78,24 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       </Button>
     </div>
     <div className="flex flex-wrap items-center gap-2 text-xs">
-      {current?.model_versions?.length ? <Field label={t('模型版本')}><Select aria-label={t('模型版本')} value={version} disabled={busy} onChange={e=>setVersion(e.target.value)}><option value="">{t('当前默认模型')} · {current.current_model?.version||t('原始配置')}</option>{current.model_versions.map(v=><option value={v.model_version_id} key={v.model_version_id}>{v.model_name} · {v.version} · {v.weights_sha256.slice(0,8)}</option>)}</Select></Field> : null}
+      <Field label={t('模型版本')}><Select aria-label={t('模型版本')} value={version} disabled={busy || !current?.model_versions?.length} onChange={e=>setVersion(e.target.value)}><option value="">{current?.current_model ? t('当前默认模型')+' · '+current.current_model.version : t(current?.model_versions?.length ? '预置权重（当前默认）' : '预置权重（暂无已上架训练版本）')}</option>{current?.model_versions?.map(v=><option value={v.model_version_id} key={v.model_version_id}>{v.model_name} · {v.version} · {v.weights_sha256.slice(0,8)}</option>)}</Select></Field>
+      <Button size="sm" variant="secondary" disabled={busy||!onRefreshModels} loading={refreshingModels} onClick={onRefreshModels}>{t('刷新可用版本')}</Button>
       <span>{t('当前演示模型')}：{current?.current_model ? current.current_model.model_name+' · '+current.current_model.version : t('原始配置')}</span>
       <Button size="sm" variant="secondary" onClick={() => { setScope('rect'); onDrawRoi?.() }} disabled={busy || current?.supports_roi === false} icon={<Scan className="h-3.5 w-3.5" />}>{t(roi ? '重新框选区域' : '框选识别区域')}</Button>
       {saved && onUseSavedRegion ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => { setScope('rect'); onUseSavedRegion(saved) }}>{t('沿用上次范围')}</Button> : null}
       <span>{t('本次范围')}：{region ? `${region.width} × ${region.height} px · ${number(region.width * region.height)} px` : t('尚未框选')}</span>
       {current?.max_region_pixels ? <span>{t('单次上限')}：{number(current.max_region_pixels)} px</span> : null}
     </div>
+    <details className="text-xs text-ink-500"><summary className="cursor-pointer font-medium text-pine-700">{t('如何切换自己训练的模型？')}</summary>
+      <p className="mt-2">{t('同一功能类别的模型训练完成后，需独立评估通过并发布到当前环境，才会出现在上方模型版本列表。选择版本后，点击开始或重新识别；已保存的旧结果不会自动重算。')}</p>
+      <p className="mt-1">{t('在新页面完成发布后，回到这里点击刷新可用版本，再选择需要的模型。')}</p>
+      <p className="mt-1">{t('当前模型环境')}：{t(current?.model_environment === 'portal_demo' ? '门户演示' : '正式部署')}。{!current?.model_versions?.length ? t('本类别暂无已上架训练版本，当前使用预置权重。是否支持训练，请查看本类模型的真实能力。') : ''}</p>
+      <div className="mt-2 flex flex-wrap gap-3 text-pine-700 underline">
+        <Link to={'/console/catalog?kind='+encodeURIComponent(kind)} target="_blank" rel="noreferrer">{t('本类模型与训练能力')}</Link>
+        <Link to={'/console/training?kind='+encodeURIComponent(kind)} target="_blank" rel="noreferrer">{t('训练本类模型')}</Link>
+        <Link to={'/console/releases?kind='+encodeURIComponent(kind)+'&environment='+(current?.model_environment||'production')} target="_blank" rel="noreferrer">{t('评估通过后上架')}</Link>
+      </div>
+    </details>
     {issue ? <p role="status" className="text-xs text-coral-600">{t(issue)}</p> : null}
     {current?.scope_note ? <p className="text-[11px] leading-relaxed text-ink-500">{t(current.scope_note)}</p> : null}
     {saved ? <p className="text-xs text-pine-700">{t('当前显示的保存结果')}：X {saved.x} · Y {saved.y} · {saved.width} × {saved.height} px · {t('覆盖全片')} {(saved.width * saved.height / (slide.width * slide.height) * 100).toFixed(4)}%。{t('未分析区域保留原图，不代表阴性或漏检。')}{!sameRegion && roi ? ' ' + t('当前框选区域与保存结果不同，需点击开始或重新识别。') : ''}</p> : null}
