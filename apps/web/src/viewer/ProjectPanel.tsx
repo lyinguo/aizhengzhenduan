@@ -78,7 +78,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       </Button>
     </div>
     <div className="flex flex-wrap items-center gap-2 text-xs">
-      <Field label={t('模型版本')}><Select aria-label={t('模型版本')} value={version} disabled={busy || !current?.model_versions?.length} onChange={e=>setVersion(e.target.value)}><option value="">{current?.current_model ? t('当前默认模型')+' · '+current.current_model.version : t(current?.model_versions?.length ? '预置权重（当前默认）' : '预置权重（暂无已上架训练版本）')}</option>{current?.model_versions?.map(v=><option value={v.model_version_id} key={v.model_version_id}>{v.model_name} · {v.version} · {v.weights_sha256.slice(0,8)}</option>)}</Select></Field>
+      <Field label={t('模型版本')}><Select aria-label={t('模型版本')} value={version} disabled={busy || !current?.model_versions?.length} onChange={e=>setVersion(e.target.value)}><option value="">{current?.current_model ? t('当前默认模型')+' · '+current.current_model.version : t('当前配置模型（资源未核验）')}</option>{current?.model_versions?.map(v=><option value={v.model_version_id} key={v.model_version_id}>{t(v.origin === 'installed' ? '已安装权重' : '已上架训练版本')} · {v.model_name} · {v.version} · {v.weights_sha256.slice(0,8)}</option>)}</Select></Field>
       <Button size="sm" variant="secondary" disabled={busy||!onRefreshModels} loading={refreshingModels} onClick={onRefreshModels}>{t('刷新可用版本')}</Button>
       <span>{t('当前演示模型')}：{current?.current_model ? current.current_model.model_name+' · '+current.current_model.version : t('原始配置')}</span>
       <Button size="sm" variant="secondary" onClick={() => { setScope('rect'); onDrawRoi?.() }} disabled={busy || current?.supports_roi === false} icon={<Scan className="h-3.5 w-3.5" />}>{t(roi ? '重新框选区域' : '框选识别区域')}</Button>
@@ -89,7 +89,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
     <details className="text-xs text-ink-500"><summary className="cursor-pointer font-medium text-pine-700">{t('如何切换自己训练的模型？')}</summary>
       <p className="mt-2">{t('同一功能类别的模型训练完成后，需独立评估通过并发布到当前环境，才会出现在上方模型版本列表。选择版本后，点击开始或重新识别；已保存的旧结果不会自动重算。')}</p>
       <p className="mt-1">{t('在新页面完成发布后，回到这里点击刷新可用版本，再选择需要的模型。')}</p>
-      <p className="mt-1">{t('当前模型环境')}：{t(current?.model_environment === 'portal_demo' ? '门户演示' : '正式部署')}。{!current?.model_versions?.length ? t('本类别暂无已上架训练版本，当前使用预置权重。是否支持训练，请查看本类模型的真实能力。') : ''}</p>
+      <p className="mt-1">{t('当前模型环境')}：{t(current?.model_environment === 'portal_demo' ? '门户演示' : '正式部署')}。{t('已安装的预训练权重可直接识别，无需先训练；自己训练的新版本仍需评估和上架。')}</p>
       <div className="mt-2 flex flex-wrap gap-3 text-pine-700 underline">
         <Link to={'/console/catalog?kind='+encodeURIComponent(kind)} target="_blank" rel="noreferrer">{t('本类模型与训练能力')}</Link>
         <Link to={'/console/training?kind='+encodeURIComponent(kind)} target="_blank" rel="noreferrer">{t('训练本类模型')}</Link>

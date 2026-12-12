@@ -88,6 +88,10 @@ def rollback(db,row,expected_generation):
     binding.release_id=prior.id if prior else None;binding.generation+=1;db.commit();return binding
 
 def resolve_release_version(db,kind,environment='production',requested=None):
+    if requested:
+        installed=next((x for x in installed_options(db,kind) if x['model_version_id']==requested),None)
+        if installed:
+            return requested,{'origin':'installed','environment':environment,'weights_sha256':installed['weights_sha256']}
     binding=binding_for(db,kind,environment)
     row=db.get(ModelRelease,binding.release_id) if binding and binding.release_id else None
     if requested:
@@ -98,17 +102,43 @@ def resolve_release_version(db,kind,environment='production',requested=None):
     version,_,_,_=release_requirements(db,row,False)
     return version.id,{'id':row.id,'environment':environment,'generation':binding.generation if binding else None,'weights_sha256':version.weights_sha256}
 
+def installed_options(db,kind):
+    """Configured, hash-verified weights are usable independently of training releases."""
+    from app.services.runtime_registry import contracts,resource_status
+    from app.core.config import get_settings
+    settings=get_settings();choices=[]
+    if settings.research_models_enabled:
+        for contract in contracts(settings):
+            if contract['kind']!=kind:continue
+            model=db.scalar(select(MLModel).where(MLModel.key==contract['key']))
+            version=db.scalar(select(ModelVersion).where(ModelVersion.model_id==model.id,ModelVersion.version==contract['algorithm'])) if model else None
+            if not version or version.status=='archived' or version.weights_sha256!=contract['sha']:continue
+            available,verification=resource_status(contract)
+            if available:choices.append({'release_id':None,'model_version_id':version.id,'model_name':model.name,'version':version.version,'weights_sha256':contract['sha'],'state':'installed','origin':'installed','verification':verification,'license':contract['license']})
+    if kind in {'tissue_semantic','tumor_heatmap'}:
+        from app.services.inference import active_deployment
+        deployment=active_deployment(db,device='cpu')
+        version=db.get(ModelVersion,deployment.model_version_id) if deployment else None
+        if version and not (version.params_json or {}).get('dataset_revision_id') and version.weights_path and version.weights_sha256 and sha(version.weights_path)==version.weights_sha256:
+            model=db.get(MLModel,version.model_id)
+            choices.append({'release_id':None,'model_version_id':version.id,'model_name':model.name,'version':version.version,'weights_sha256':version.weights_sha256,'state':'installed','origin':'installed','verification':'weights-sha256','license':model.license})
+    return choices
+
+
 def public_bindings(db,environment='portal_demo'):
     items=[]
-    for kind in sorted(SUPPORTED):
+    for kind in sorted(SUPPORTED|{'virtual_shg','virtual_her2','nuclei_segmentation'}):
         binding=binding_for(db,kind,environment);release=db.get(ModelRelease,binding.release_id) if binding and binding.release_id else None
+        presets=installed_options(db,kind)
         choices=[]
         seen=set()
         for id in db.scalars(select(ModelRelease.id).where(ModelRelease.kind==kind,ModelRelease.environment==environment,ModelRelease.state.in_(['published','rolled_back'])).order_by(ModelRelease.created_at.desc())):
             row=db.get(ModelRelease,id);v=db.get(ModelVersion,row.model_version_id);m=db.get(MLModel,v.model_id)
             if v.status!='archived' and v.id not in seen:
-                choices.append({'release_id':row.id,'model_version_id':v.id,'model_name':m.name,'version':v.version,'weights_sha256':v.weights_sha256,'state':row.state});seen.add(v.id)
+                choices.append({'release_id':row.id,'model_version_id':v.id,'model_name':m.name,'version':v.version,'weights_sha256':v.weights_sha256,'state':row.state,'origin':'published'});seen.add(v.id)
         current=next((dict(x,release_id=release.id,state=release.state) for x in choices if release and x['model_version_id']==release.model_version_id),None)
+        choices.extend(x for x in presets if x['model_version_id'] not in seen)
+        if current is None and not release:current=next(iter(presets),None)
         items.append({'kind':kind,'environment':environment,'generation':binding.generation if binding else 0,'current':current,'versions':choices,'fallback':'original-configured-model' if current is None else None})
     return {'items':items}
 

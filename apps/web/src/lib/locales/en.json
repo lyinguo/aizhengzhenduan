@@ -1036,5 +1036,9 @@
   "刷新可用版本": "Refresh available versions",
   "在新页面完成发布后，回到这里点击刷新可用版本，再选择需要的模型。": "After publishing in the new page, return here and refresh available versions, then select the model.",
   "选择模型，默认整图识别；也可框选局部分析，保存结果后切换对照和复核。": "Choose a model for whole-slide analysis by default, or select a local ROI. Save results for comparison and review.",
-  "暂无结果不代表权重未安装。请在图像上方选择模型并开始识别；默认整图，超出单次上限时可选择较小切片或 ROI。": "No result does not mean weights are missing. Choose a model above and start whole-slide analysis, or choose a smaller slide or ROI if it exceeds the single-run limit."
+  "暂无结果不代表权重未安装。请在图像上方选择模型并开始识别；默认整图，超出单次上限时可选择较小切片或 ROI。": "No result does not mean weights are missing. Choose a model above and start whole-slide analysis, or choose a smaller slide or ROI if it exceeds the single-run limit.",
+  "已安装权重": "Installed weights",
+  "已上架训练版本": "Published trained version",
+  "当前配置模型（资源未核验）": "Configured model (resource unverified)",
+  "已安装的预训练权重可直接识别，无需先训练；自己训练的新版本仍需评估和上架。": "Installed pretrained weights can run directly without training. Newly trained versions still require evaluation and publication."
 }

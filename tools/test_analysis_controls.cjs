@@ -37,4 +37,8 @@ const versionSelect=trained.match(/<select[^>]*aria-label="模型版本"[^>]*>([
 assert.ok(versionSelect&&!versionSelect[0].split('>')[0].includes('disabled'))
 assert.match(versionSelect[1],/value="fixture-v1"/)
 assert.match(trained,/刷新可用版本/)
+const installed=page({...fine,model_versions:[{...fine.model_versions[0],origin:'installed'}]},{id:'small',width:1024,height:1024})
+assert.match(installed,/已安装权重/)
+assert.match(installed,/无需先训练/)
+assert.doesNotMatch(installed,/暂无已上架训练版本/)
 console.log('PASS: real React controls render whole-image defaults, truthful size blocks, persistent model versions and category-specific publication links')

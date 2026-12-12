@@ -177,14 +177,12 @@ def create_job(
     environment=payload.params.get('model_environment','production')
     if environment not in {'portal_demo','production'}:raise AppError('INVALID_ENVIRONMENT','模型环境无效',422)
     release_info=None
-    if payload.kind in SUPPORTED:
+    if payload.kind in SUPPORTED or payload.model_version_id:
         # Explicit legacy models remain usable; versioned training must pass release review.
         from app.models.entities import ModelVersion
         requested=db.get(ModelVersion,payload.model_version_id) if payload.model_version_id else None
-        must_review=bool(requested and (requested.params_json or {}).get('dataset_revision_id'))
-        if must_review or not payload.model_version_id:
-            version_id,release_info=resolve_release_version(db,payload.kind,environment,payload.model_version_id if must_review else None)
-            if not payload.model_version_id:payload.model_version_id=version_id
+        version_id,release_info=resolve_release_version(db,payload.kind,environment,payload.model_version_id)
+        if not payload.model_version_id:payload.model_version_id=version_id
     if not _device_available(db, device):
         raise AppError("GPU_UNAVAILABLE", "所选设备暂不可用", 503)
 
