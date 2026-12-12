@@ -1,4 +1,4 @@
-/** 统一状态着色：queued 灰、running 松绿、succeeded 深绿、failed/canceled 珊瑚。 */
+/** 统一状态着色：queued 灰、running 蓝、succeeded 深蓝、failed/canceled 红。 */
 import { Badge } from '../ui'
 // localized-interface-v1
 import { t, useI18n } from "../../lib/i18n"

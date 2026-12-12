@@ -129,18 +129,18 @@ export interface PortalPayload {
   steps?: PortalStep[]
 }
 
-/** 图表配色：取自设计令牌（松绿 / 珊瑚 / 青 / 墨绿 / 沙），不使用第三方图表库。 */
+/** 门户统计图采用蓝、紫、红、琥珀和灰色；病理结果自己的标签颜色不受主题影响。 */
 export const CHART_COLORS = [
-  '#166659',
-  '#20B8AE',
-  '#D9603F',
-  '#3D5A52',
-  '#93A6A0',
-  '#0F4E43',
-  '#C4BEAA',
-  '#1F7F6E',
-  '#B07A3C',
-  '#6B827B',
+  '#1D4ED8',
+  '#7C3AED',
+  '#C94B42',
+  '#43516A',
+  '#8798B2',
+  '#1E40AF',
+  '#A78BFA',
+  '#60A5FA',
+  '#B7791F',
+  '#607088',
 ]
 
 export function pickColor(index: number, color?: string | null): string {

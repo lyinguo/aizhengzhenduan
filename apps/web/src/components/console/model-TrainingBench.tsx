@@ -609,7 +609,7 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
                       {
                         key: 'train_loss',
                         label: 'train_loss',
-                        color: '#D9603F',
+                        color: 'var(--lamina-danger)',
                         values: history.map((entry) => entry.train_loss),
                       },
                     ]}
@@ -624,19 +624,19 @@ export default function TrainingBench({ onDeployed }: { onDeployed?: () => void 
                       {
                         key: 'train_accuracy',
                         label: 'train_accuracy',
-                        color: '#166659',
+                        color: 'var(--lamina-primary)',
                         values: history.map((entry) => entry.train_accuracy),
                       },
                       {
                         key: 'val_accuracy',
                         label: 'val_accuracy',
-                        color: '#20B8AE',
+                        color: 'var(--lamina-secondary)',
                         values: history.map((entry) => entry.val_accuracy),
                       },
                       {
                         key: 'val_macro_f1',
                         label: 'val_macro_f1',
-                        color: '#3D5A52',
+                        color: 'var(--lamina-ink)',
                         values: history.map((entry) => entry.val_macro_f1),
                       },
                     ]}

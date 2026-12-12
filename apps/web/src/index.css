@@ -5,6 +5,15 @@
 @layer base {
   :root {
     color-scheme: light;
+    accent-color: theme('colors.pine.600');
+    --lamina-primary: theme('colors.pine.600');
+    --lamina-secondary: theme('colors.teal');
+    --lamina-ink: theme('colors.ink.DEFAULT');
+    --lamina-muted: theme('colors.ink.300');
+    --lamina-border: theme('colors.sand.300');
+    --lamina-surface: theme('colors.sand.50');
+    --lamina-page: theme('colors.sand.100');
+    --lamina-danger: theme('colors.coral.500');
   }
 
   html {
@@ -63,7 +72,7 @@
 #workspace.viewer-fullscreen {
   position: fixed; inset: 0; z-index: 100;
   width: 100%; max-width: none; height: 100dvh;
-  padding: 12px; background: #f3f7f2; overflow: hidden;
+  padding: 12px; background: var(--lamina-page); overflow: hidden;
 }
 .viewer-fullscreen > .viewer-heading,
 .viewer-fullscreen > .viewer-guide { display: none; }

@@ -125,7 +125,7 @@ export function DonutChart({
         cy={CENTER}
         r={R_OUT + 10}
         fill="none"
-        stroke="#DCD7C6"
+        stroke="var(--lamina-border)"
         strokeWidth={1}
         strokeDasharray="2 5"
       />
@@ -146,7 +146,7 @@ export function DonutChart({
               d={d}
               fill={segment.color}
               fillRule="evenodd"
-              stroke={isFocused ? '#132823' : '#FBFAF6'}
+              stroke={isFocused ? 'var(--lamina-ink)' : 'var(--lamina-surface)'}
               strokeWidth={isFocused ? 2.5 : 1.5}
               opacity={dimmed ? 0.32 : 1}
               role="button"

@@ -83,7 +83,7 @@ export function LineChart({
               x2={width - pad.right}
               y1={yAt(tick)}
               y2={yAt(tick)}
-              stroke="#DCD7C6"
+              stroke="var(--lamina-border)"
               strokeDasharray="3 3"
               strokeWidth={1}
               vectorEffect="non-scaling-stroke"
@@ -93,7 +93,7 @@ export function LineChart({
               y={yAt(tick) + 3}
               textAnchor="end"
               fontSize={10}
-              fill="#93A6A0"
+              fill="var(--lamina-muted)"
               fontFamily="JetBrains Mono, monospace"
             >
               {t(format(tick))}
@@ -108,7 +108,7 @@ export function LineChart({
               y={height - 8}
               textAnchor="middle"
               fontSize={10}
-              fill="#93A6A0"
+              fill="var(--lamina-muted)"
               fontFamily="JetBrains Mono, monospace"
             >
               {t(label)}
@@ -192,8 +192,8 @@ export function ConfusionMatrix({
                   }：${value}`)}
                   className="flex h-10 items-center justify-center rounded-lg border border-sand-300/60 font-mono text-xs tabular-nums"
                   style={{
-                    backgroundColor: `rgba(22, 102, 89, ${0.06 + ratio * 0.74})`,
-                    color: ratio > 0.55 ? '#FBFAF6' : '#132823',
+                    backgroundColor: `color-mix(in srgb, var(--lamina-primary) ${6 + ratio * 50}%, white)`,
+                    color: 'var(--lamina-ink)',
                   }}
                 >
                   {t(value)}

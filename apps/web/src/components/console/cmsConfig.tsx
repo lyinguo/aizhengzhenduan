@@ -324,7 +324,7 @@ export function annotationCategoriesTab(raw: PortalRaw, ctx: CmsContext): CrudTa
       { name: 'name', label: '中文名称', type: 'text', required: true, maxLength: 64 },
       { name: 'name_en', label: '英文名称', type: 'text', maxLength: 64 },
       { name: 'instances', label: '实例数', type: 'number', min: 0 },
-      { name: 'color', label: '颜色', type: 'text', maxLength: 16, placeholder: '#20B8AE' },
+      { name: 'color', label: '颜色', type: 'text', maxLength: 16, placeholder: '#1D4ED8' },
       { name: 'order_index', label: '排序', type: 'number', min: 0 },
     ],
   }

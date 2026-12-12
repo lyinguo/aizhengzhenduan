@@ -269,7 +269,7 @@ def export_html(report) -> str:
         images.append(f"<figure><h3>{escape(evidence['kind'])}</h3><img alt='{label(data, '局部复核图', 'Local review image')}' src='data:image/png;base64,{encoded}'><figcaption>{escape(selection_caption(evidence, data.get('language', 'zh')))}<br>{escape(json.dumps(evidence['geometry'], ensure_ascii=False))}</figcaption></figure>")
     translation = ("<p>" + label(data, "机器翻译须人工复核；原始报告 SHA-256：", "Machine translation requires review; original report SHA-256: ") + data["translation"]["source_report_sha256"] + "</p>") if data.get("translation") else ""
     return f"""<!doctype html><html lang="{label(data, 'zh-CN', 'en')}"><head><meta charset="utf-8"><title>{escape(data['title'])}</title>
-<style>body{{font:16px/1.7 sans-serif;max-width:900px;margin:40px auto;padding:24px;color:#173c34}}img{{max-width:100%}}figure{{break-inside:avoid}}p{{white-space:pre-wrap}}footer{{border-top:1px solid #ccc}}@media print{{body{{margin:0}}}}</style></head>
+<style>body{{font:16px/1.7 sans-serif;max-width:900px;margin:40px auto;padding:24px;color:#172033}}img{{max-width:100%}}figure{{break-inside:avoid}}p{{white-space:pre-wrap}}footer{{border-top:1px solid #ccc}}@media print{{body{{margin:0}}}}</style></head>
 <body><h1>{escape(data['title'])}</h1><p>Lamina Workbench · {escape(data['slide']['name'])}</p><p>{label(data, '范围：', 'Scope: ')}{escape(json.dumps(data['scope'], ensure_ascii=False))}</p>
 <p>{label(data, '引擎：', 'Engine: ')}{escape(data['engine'])} · {escape(data['generated_at'])}</p>{text}{clinical}{trace}{''.join(images)}{translation}<footer>{escape(data['disclaimer'])}</footer></body></html>"""
 

@@ -32,7 +32,7 @@ export default function IntensityDistribution({ summary, selected, onSelect, kin
     <Modal open={open} onClose={() => setOpen(false)} title={t(scalar ? '完整热图数值分布' : '完整亮度分布')} size="lg">
       <p className="mb-3 text-xs">{t(scalar ? '已保存热图网格（含零值）' : '有效预测像素')} {formatInt(summary.intensity_sampled_pixels)} · {t(scalar ? '平均原始数值' : '平均亮度')} {summary.intensity_mean == null ? '—' : Number(summary.intensity_mean).toFixed(2)}</p>
       <svg role="img" aria-label={t(scalar ? '0至255热图原始数值直方图' : '0至255亮度直方图')} viewBox="0 0 256 84" className="h-44 w-full rounded-lg bg-white" preserveAspectRatio="none">
-        {counts.map((count, index) => <rect key={index} x={index} y={80 - count * 78 / max} width="1" height={count * 78 / max} fill="#126c61" />)}
+        {counts.map((count, index) => <rect key={index} x={index} y={80 - count * 78 / max} width="1" height={count * 78 / max} fill="var(--lamina-primary)" />)}
         <line x1="0" y1="80" x2="256" y2="80" stroke="#94a3b8" strokeWidth="0.3" />
       </svg>
       <div className="mb-4 flex justify-between font-mono text-xs"><span>0</span><span>127</span><span>255</span></div>

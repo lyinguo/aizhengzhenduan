@@ -78,9 +78,9 @@ function SimilarGeometry({ vector, scale, query, onSelectMatch }: SimilarGeometr
               y={match.y}
               width={match.size}
               height={match.size}
-              fill="#20B8AE"
+              fill="var(--lamina-primary)"
               fillOpacity={0.1}
-              stroke="#20B8AE"
+              stroke="var(--lamina-primary)"
               strokeWidth={1.6}
               vectorEffect="non-scaling-stroke"
               pointerEvents="visiblePainted"
