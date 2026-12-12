@@ -12,10 +12,10 @@ const i18n={t:v=>v,useI18n:()=>({locale:'zh'})}
 const ui=compile('apps/web/src/components/ui.tsx',{'../lib/i18n':i18n})
 const logic=compile('apps/web/src/viewer/analysisRequest.ts',{})
 const Panel=compile('apps/web/src/viewer/ProjectPanel.tsx',{'../components/ui':ui,'../lib/i18n':i18n,'./analysisRequest':logic}).default
-function page(kind,slide){
+function page(kind,slide,extra={}){
  return renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(Panel,{
  kinds:[kind],defaultKind:kind.kind,slide,roi:null,creating:false,pendingJob:null,result:null,
- exporting:false,canExport:false,onCreateJob:()=>assert.fail('Choosing a model must not submit a task'),onExportJob:()=>{},onRefreshModels:()=>{}
+ exporting:false,canExport:false,onCreateJob:()=>assert.fail('Choosing a model must not submit a task'),onExportJob:()=>{},onRefreshModels:()=>{},...extra
  })))
 }
 const shg={kind:'virtual_shg',label:'SHG engineering fixture',supports_roi:true,max_region_pixels:32000000,model_environment:'portal_demo',model_versions:[]}
@@ -44,4 +44,7 @@ assert.doesNotMatch(installed,/暂无已上架训练版本/)
 const streamed=page({...fine,supports_whole_slide_streaming:true},{id:'large',width:95615,height:74462})
 assert.match(streamed,/整片分块识别/)
 assert.doesNotMatch(streamed,/整片暂不可运行/)
+const exported=page(shg,{id:'small',width:768,height:768},{exportOnly:true,canExport:true,result:{kind:'virtual_shg',summary:{streaming:{coverage:1}}}})
+assert.match(exported,/导出完整整片结果（TIFF）/)
+assert.doesNotMatch(exported,/导出当前结果产物（ZIP）/)
 console.log('PASS: real React controls render whole-image defaults, truthful size blocks, persistent model versions and category-specific publication links')

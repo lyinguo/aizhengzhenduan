@@ -849,6 +849,7 @@ export default function RightPanel({
           </> : (
           <ProjectPanel
             exportOnly
+            result={result}
             kinds={kinds}
             defaultKind={model?.kind || ''}
             roi={roi}
