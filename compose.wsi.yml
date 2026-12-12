@@ -4,6 +4,14 @@ services:
   api:
     environment:
       WSI_STREAMING_ENABLED: "true"
+      GDC_NATIVE_SOURCES_DIR: /research-assets-round3/gdc
+    volumes:
+      - ${GDC_NATIVE_SOURCES_DIR:-./runtime/gdc}:/research-assets-round3/gdc:ro
+  worker:
+    environment:
+      GDC_NATIVE_SOURCES_DIR: /research-assets-round3/gdc
+    volumes:
+      - ${GDC_NATIVE_SOURCES_DIR:-./runtime/gdc}:/research-assets-round3/gdc:ro
   worker-wsi:
     build:
       context: ./services/backend
@@ -20,12 +28,14 @@ services:
       SHG_WEIGHTS_PATH: ${SHG_WEIGHTS_PATH:-/research-assets/shg/model_SHG.pth}
       OMP_NUM_THREADS: "2"
       MKL_NUM_THREADS: "2"
+      GDC_NATIVE_SOURCES_DIR: /research-assets-round3/gdc
     command: ["python", "-m", "app.worker", "--device", "cpu", "--name", "worker-wsi-cpu", "--kinds", "virtual_shg,virtual_her2", "--streaming-only"]
     mem_limit: 6g
     cpus: 4
     volumes:
       - lamina_data:/data
       - ${RESEARCH_MODELS_DIR:-./runtime/research}:/research-assets:ro
+      - ${GDC_NATIVE_SOURCES_DIR:-./runtime/gdc}:/research-assets-round3/gdc:ro
     depends_on:
       mysql:
         condition: service_healthy

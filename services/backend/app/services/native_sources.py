@@ -18,7 +18,7 @@ def _checksums(path,size,mtime_ns):
 
 
 def verified_analysis_reader(reader):
-    if not isinstance(reader,GdcSlideReader):return reader,{'mode':'local-slide-reader','source_level':0}
+    if not isinstance(reader,GdcSlideReader):return reader,getattr(reader,'source_provenance',{'mode':'local-slide-reader','source_level':0})
     entry=reader.entry
     provenance={'provider':'NCI-GDC','file_id':reader.file_id,'source_level':0,'mode':'official-native-tile-streaming'}
     directory=get_settings().gdc_native_sources_dir

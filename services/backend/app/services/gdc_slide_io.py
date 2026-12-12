@@ -7,9 +7,11 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from io import BytesIO
 import json
+import logging
 import math
 from pathlib import Path
 import threading
+import time
 import uuid
 
 import httpx
@@ -24,6 +26,9 @@ ENDPOINT = "https://portal.gdc.cancer.gov/auth/api/v0/tile/"
 CATALOG = json.loads(Path(__file__).with_name("gdc_catalog.json").read_text(encoding="utf-8"))
 BY_ID = {row["file_id"]: row for row in CATALOG}
 NETWORK_SLOTS = threading.BoundedSemaphore(8)
+FETCH_ATTEMPTS = 4
+RETRYABLE_STATUS = {408, 429, 500, 502, 503, 504}
+logger = logging.getLogger(__name__)
 
 
 @lru_cache(maxsize=1)
@@ -33,17 +38,36 @@ def _client():
 
 
 def _fetch(path, maximum):
-    try:
-        with NETWORK_SLOTS, _client().stream("GET", ENDPOINT + path) as response:
-            response.raise_for_status()
-            data = bytearray()
-            for chunk in response.iter_bytes():
-                data.extend(chunk)
-                if len(data) > maximum:
-                    raise ValueError("GDC response exceeds image bound")
-            return bytes(data)
-    except (httpx.HTTPError, ValueError) as exc:
-        raise AppError("GDC_UNAVAILABLE", "GDC公开切片服务暂不可用，请重试；不会生成替代图像", 503) from exc
+    for attempt in range(1, FETCH_ATTEMPTS + 1):
+        status = None
+        delay = min(2 ** (attempt - 1), 8)
+        try:
+            with NETWORK_SLOTS, _client().stream("GET", ENDPOINT + path) as response:
+                status = response.status_code
+                # Respect short server backoffs without allowing an unbounded stall.
+                try:
+                    delay = min(8, max(delay, float(response.headers.get("Retry-After", "0"))))
+                except ValueError:
+                    pass
+                response.raise_for_status()
+                data = bytearray()
+                for chunk in response.iter_bytes():
+                    data.extend(chunk)
+                    if len(data) > maximum:
+                        raise ValueError("GDC response exceeds image bound")
+                return bytes(data)
+        except (httpx.HTTPError, ValueError) as exc:
+            retryable = isinstance(exc, httpx.TransportError) or status in RETRYABLE_STATUS
+            details = {"stage": "slide_read", "source": "NCI-GDC", "tile": path,
+                       "attempts": attempt, "http_status": status, "reason": type(exc).__name__}
+            logger.warning("GDC read failed: tile=%s attempt=%s/%s status=%s reason=%s",
+                           path, attempt, FETCH_ATTEMPTS, status, type(exc).__name__)
+            if not retryable or attempt == FETCH_ATTEMPTS:
+                message = ("GDC原始切片读取失败（网络或上游服务异常），尚未完成分析；"
+                           "这不是模型推理错误。请检查网络后重试；不会生成替代图像")
+                raise AppError("GDC_UNAVAILABLE", message, 503, details) from exc
+        # Release the connection and concurrency slot before waiting.
+        time.sleep(delay)
 
 
 def verify_catalog_metadata(file_id):

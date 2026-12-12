@@ -8,11 +8,46 @@ from urllib.parse import parse_qs
 import numpy as np
 from PIL import Image
 import pytest
+import httpx
 
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.services import gdc_slide_io as gdc
 from app.services.slide_io import get_reader, render_dzi_tile
+
+
+def test_gdc_fetch_retries_transport_and_server_failures(monkeypatch):
+    calls, waits = [], []
+    def handler(request):
+        calls.append(str(request.url))
+        if len(calls) == 1:
+            raise httpx.ConnectError("Network is unreachable", request=request)
+        if len(calls) == 2:
+            return httpx.Response(503, headers={"Retry-After": "3"})
+        return httpx.Response(200, content=b"real upstream bytes")
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        monkeypatch.setattr(gdc, "_client", lambda: client)
+        monkeypatch.setattr(gdc.time, "sleep", waits.append)
+        assert gdc._fetch("metadata/test", 100) == b"real upstream bytes"
+    assert len(calls) == 3 and waits == [1, 3]
+
+
+@pytest.mark.parametrize("status,maximum,expected_attempts", [(404, 100, 1), (429, 100, 4), (200, 2, 1)])
+def test_gdc_fetch_bounds_retries_and_never_returns_failed_or_oversized_data(monkeypatch, status, maximum, expected_attempts):
+    calls, waits = [], []
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(status, content=b"not a tile", headers={"Retry-After": "999"})
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        monkeypatch.setattr(gdc, "_client", lambda: client)
+        monkeypatch.setattr(gdc.time, "sleep", waits.append)
+        with pytest.raises(AppError) as caught:
+            gdc._fetch("test?level=1&x=2&y=3", maximum)
+    assert len(calls) == expected_attempts and all(delay <= 8 for delay in waits)
+    assert caught.value.code == "GDC_UNAVAILABLE"
+    assert caught.value.details["stage"] == "slide_read"
+    assert caught.value.details["http_status"] == status
+    assert caught.value.details["attempts"] == expected_attempts
 
 
 def pattern(x, y, width, height):

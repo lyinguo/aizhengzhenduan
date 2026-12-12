@@ -38,3 +38,36 @@ def test_absent_native_file_keeps_real_tile_reader(tmp_path,monkeypatch):
     monkeypatch.setattr(native,'get_settings',lambda:SimpleNamespace(gdc_native_sources_dir=str(tmp_path)))
     resolved,provenance=native.verified_analysis_reader(reader)
     assert resolved is reader and provenance['mode']=='official-native-tile-streaming'
+
+
+def test_shared_reader_factory_uses_verified_source_for_all_callers(tmp_path, monkeypatch):
+    from app.services import slide_io, gdc_slide_io
+    path = tmp_path / 'source.gdc.json'; path.write_text('{}')
+    descriptor = SimpleNamespace()
+    actual = SimpleNamespace()
+    provenance = {'mode': 'verified-original-svs', 'checksum_verified': True}
+    monkeypatch.setattr(gdc_slide_io, 'GdcSlideReader', lambda _: descriptor)
+    monkeypatch.setattr(native, 'verified_analysis_reader', lambda reader: (actual, provenance) if reader is descriptor else None)
+    slide_io.get_reader.cache_clear()
+    try:
+        assert slide_io.get_reader(str(path)) is actual
+        assert actual.source_provenance == provenance
+    finally:
+        slide_io.get_reader.cache_clear()
+
+
+def test_verified_source_provenance_survives_reuse_by_fine_tissue():
+    expected = {'mode': 'verified-original-svs', 'sha256': 'verified-fixture'}
+    reader = SimpleNamespace(source_provenance=expected)
+    assert native.verified_analysis_reader(reader) == (reader, expected)
+
+
+def test_native_metadata_exposes_verified_source_for_request_snapshots():
+    from app.services.slide_io import SlideReader
+    # Metadata does not need to decode pixels in this engineering fixture.
+    reader = object.__new__(SlideReader)
+    reader.path = Path('fixture.svs'); reader.backend = 'openslide'
+    reader._tiff = None
+    reader._osr = SimpleNamespace(level_dimensions=[(512, 256)], properties={})
+    reader.source_provenance = {'provider': 'NCI-GDC', 'checksum_verified': True}
+    assert reader.metadata().extra == reader.source_provenance

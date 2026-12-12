@@ -43,7 +43,7 @@ from app.services.classifier_provenance import dataset_snapshot
 from app.services.runtime_registry import bind_result_version
 from app.services.training_contract import require_training_target
 from app.core.errors import AppError
-from app.services.analysis.base import AnalysisContext
+from app.services.analysis.base import AnalysisContext, write_json
 from app.services.inference import load_bundle, resolve_classifier
 from app.services.model_zoo import model_status
 from app.services.training import TrainConfig, train_classifier
@@ -326,6 +326,11 @@ class WorkerLoop:
             else:
                 raise RuntimeError(f"UNSUPPORTED_KIND:{kind}")
 
+            source = getattr(reader, "source_provenance", None)
+            if source:
+                result.summary["source"] = source
+                write_json(work_dir / "summary.json", result.summary)
+
             published = artifact_root / "published"
             if published.exists():
                 shutil.rmtree(published)
@@ -369,6 +374,9 @@ class WorkerLoop:
                     attempt_row.finished_at = utcnow()
                     attempt_row.exit_reason = "succeeded"
                 db.commit()
+        except AppError as exc:
+            traceback.print_exc()
+            self._fail(job_id, attempt, token, f"{exc.code}:{exc.message}")
         except RuntimeError as exc:
             code = str(exc)
             self._fail(job_id, attempt, token, code)

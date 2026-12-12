@@ -161,6 +161,7 @@ class SlideReader:
             mpp_y=mpp_y,
             objective_power=power,
             backend=self.backend,
+            extra=dict(getattr(self, "source_provenance", {})),
         )
 
     # ---------------------------------------------------------------- 读取
@@ -223,7 +224,10 @@ class SlideReader:
 def get_reader(path: str) -> SlideReader:
     if path.endswith(".gdc.json"):
         from app.services.gdc_slide_io import GdcSlideReader
-        return GdcSlideReader(path)
+        from app.services.native_sources import verified_analysis_reader
+        reader, provenance = verified_analysis_reader(GdcSlideReader(path))
+        reader.source_provenance = provenance
+        return reader
     return SlideReader(path)
 
 
