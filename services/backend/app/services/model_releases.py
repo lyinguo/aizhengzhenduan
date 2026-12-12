@@ -119,9 +119,11 @@ def installed_options(db,kind):
         from app.services.inference import active_deployment
         deployment=active_deployment(db,device='cpu')
         version=db.get(ModelVersion,deployment.model_version_id) if deployment else None
-        if version and not (version.params_json or {}).get('dataset_revision_id') and version.weights_path and version.weights_sha256 and sha(version.weights_path)==version.weights_sha256:
+        if version and not (version.params_json or {}).get('dataset_revision_id') and version.weights_path and Path(version.weights_path).is_file():
+            actual_sha=sha(version.weights_path)
+            if version.weights_sha256 and actual_sha!=version.weights_sha256:return choices
             model=db.get(MLModel,version.model_id)
-            choices.append({'release_id':None,'model_version_id':version.id,'model_name':model.name,'version':version.version,'weights_sha256':version.weights_sha256,'state':'installed','origin':'installed','verification':'weights-sha256','license':model.license})
+            choices.append({'release_id':None,'model_version_id':version.id,'model_name':model.name,'version':version.version,'weights_sha256':actual_sha,'state':'installed','origin':'installed','verification':'weights-sha256' if version.weights_sha256 else 'configured-deployment-file-sha256','license':model.license})
     return choices
 
 

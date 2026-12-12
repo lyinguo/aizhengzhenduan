@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
+from app.core.security import sha256_file
 from app.models.entities import Deployment, MLModel, ModelVersion
 from app.services.classifier_provenance import training_data
 from app.services.execution_devices import device_status, runtime_supports
@@ -31,6 +32,9 @@ def load_bundle(version: ModelVersion, device: str = "cpu") -> tuple[ClassifierB
     weights = version.weights_path
     if weights and not Path(weights).exists():
         raise AppError("MODEL_WEIGHTS_MISSING", "模型权重文件不存在", 503)
+    actual_sha=sha256_file(weights) if weights else None
+    if version.weights_sha256 and actual_sha!=version.weights_sha256:
+        raise AppError('MODEL_WEIGHTS_CHANGED','分类器权重与登记摘要不一致，未执行推理',409)
     bundle = load_classifier(
         weights_path=weights,
         labels=labels,
@@ -47,7 +51,7 @@ def load_bundle(version: ModelVersion, device: str = "cpu") -> tuple[ClassifierB
         "input_size": int(params.get("input_size", 224)),
         "patch_size_level0": params.get("patch_size_level0"),
         "labels": labels,
-        "weights_sha256": version.weights_sha256,
+        "weights_sha256": actual_sha,
     }
     return bundle, labels, info
 
