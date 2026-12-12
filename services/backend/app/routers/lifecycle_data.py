@@ -2,7 +2,7 @@
 from typing import Annotated
 from pathlib import Path
 import hashlib, random
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, UploadFile, Form
 from pydantic import BaseModel,Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -107,6 +107,18 @@ def import_slide(id:str,body:SlideImport,db:DB,user:Admin):
                 meta_json={'group_id':body.group_id,'data_type':'patch','source_slide_sha256':slide.source_sha256,'label_source':'administrator supplied; not inferred ground truth'}));count+=1
     db.flush();row.source='slide';row.item_count=db.query(DatasetItem).filter_by(dataset_id=id).count();row.state='pending'
     audit(db,user,'dataset.lifecycle.extract',id,{'slide_id':slide.id,'patches':count});db.commit();return {'created':count}
+
+@router.post('/datasets/{id}/images',status_code=201)
+def upload_images(id:str,db:DB,user:Admin,
+                  files:Annotated[list[UploadFile],File()],
+                  label:Annotated[str,Form(min_length=1,max_length=64)],
+                  group_id:Annotated[str,Form(min_length=1,max_length=128)],
+                  split:Annotated[str,Form(pattern='^(train|val|test)$')]='train'):
+    from app.services.dataset_images import import_images
+    row=editable(db,id);count=import_images(db,row,files,label.strip(),group_id.strip(),split)
+    report=validate_dataset(db,row)
+    audit(db,user,'dataset.lifecycle.images',id,{'samples':count,'label':label,'group_id':group_id,'split':split});db.commit()
+    return {'created':count,'item_count':row.item_count,'validation':{k:v for k,v in report.items() if k!='records'}}
 @router.post('/datasets/{id}/validate')
 def validate(id:str,db:DB,user:Admin):
     report=validate_dataset(db,editable(db,id));db.commit();return {k:v for k,v in report.items() if k!='records'}

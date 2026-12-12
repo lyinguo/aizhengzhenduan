@@ -29,7 +29,7 @@ export default function ModelCatalogPage({versionsOnly=false}:{versionsOnly?:boo
       {!versionsOnly?<><p className="break-all text-xs">ID: {model.id} · {model.license}</p><a className="text-sm text-pine-700" href={model.source_url||model.contract.source} target="_blank" rel="noreferrer">{t('查看模型来源')}</a>
       <p className="text-xs">{t('输入')}：{model.contract.input} · {model.contract.normalization} · {model.contract.input_size} / {t('输出')}：{model.contract.output}</p>
       <p className="text-xs">{t('支持的训练方式')}：{model.contract.training_modes.join(', ')||t('当前不可训练')} · {t(model.contract.training_blocker||'')}</p>
-      {model.contract.training_modes.length ? <Link className="text-sm text-pine-700 underline" to={'/console/training?kind='+encodeURIComponent(model.kind)}>{t('训练本类模型')}</Link> : null}
+      {model.contract.training_modes.length ? <Link className="text-sm text-pine-700 underline" to={'/console/training?kind='+encodeURIComponent(model.kind)+'&model_id='+encodeURIComponent(model.id)}>{t('训练本类模型')}</Link> : null}
       <p className="text-xs text-coral-600">{model.contract.commercial_allowed?t('数据及权重授权仍需核实'):t('不允许未经授权的商业发布')}</p></>:null}
       {!model.versions.length?<p className="text-sm text-ink-500">{t('只有真实架构源码，尚无已登记权重；不宣称已预训练。')}</p>:model.versions.map((v:any)=><div className="space-y-2 rounded-lg border border-sand-300 p-3" key={v.id}>
         <p><strong>{v.version}</strong> · {v.source} · {v.weights_state} · {v.status}</p><p className="break-all font-mono text-xs">{v.id}<br/>{v.weights_sha256||'—'}</p>

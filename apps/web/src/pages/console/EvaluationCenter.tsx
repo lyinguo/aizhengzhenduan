@@ -8,7 +8,7 @@ const input='w-full rounded-lg border border-sand-300 bg-white p-2 text-sm'
 export default function EvaluationCenter(){
  useI18n();const {evaluationId}=useParams();const [search]=useSearchParams()
  const [models,setModels]=useState<any[]>([]),[datasets,setDatasets]=useState<any[]>([]),[rows,setRows]=useState<any[]>([]),[error,setError]=useState<unknown>(null),[busy,setBusy]=useState(false)
- const [version,setVersion]=useState(search.get('version')||''),[revision,setRevision]=useState(''),[selected,setSelected]=useState('')
+ const [version,setVersion]=useState(search.get('version')||''),[revision,setRevision]=useState(search.get('dataset_revision_id')||''),[selected,setSelected]=useState('')
  const [policy,setPolicy]=useState<any>({accuracy:.7,macro_f1:.6,mean_iou:.5,mean_dice:.6,min_samples:30,min_class_support:1,max_regression:.05})
  const load=async()=>setRows((await api.get<any>('/lifecycle/evaluations')).items)
  useEffect(()=>{void Promise.all([api.get<any>('/lifecycle/catalog'),api.get<any>('/lifecycle/datasets')]).then(([a,b])=>{setModels(a.items);setDatasets(b.items)}).catch(setError);void load().catch(setError);const timer=setInterval(()=>void load().catch(setError),2000);return()=>clearInterval(timer)},[])

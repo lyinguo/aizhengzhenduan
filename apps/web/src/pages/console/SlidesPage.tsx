@@ -1,6 +1,6 @@
 /** 切片库：项目切换、搜索/状态筛选、缩略图列表、分片续传上传与归档。 */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate,useSearchParams } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, RefreshCw, Search, Upload } from 'lucide-react'
 import { api } from '../../lib/api'
 import {
@@ -43,6 +43,7 @@ const ROLE_LABEL: Record<string, string> = {
 export default function SlidesPage() {
   useI18n()
   const navigate = useNavigate()
+  const [search]=useSearchParams()
   const [projects, setProjects] = useState<ProjectItem[]>([])
   const [projectId, setProjectId] = useState('')
   const [projectsError, setProjectsError] = useState<unknown>(null)
@@ -122,7 +123,9 @@ export default function SlidesPage() {
   }
 
   const openViewer = (slide: SlideItem) => {
-    navigate(`/viewer?project=${projectId}&slide=${slide.id}`)
+    const query=new URLSearchParams({project:projectId,slide:slide.id})
+    for(const key of ['model','model_version_id','model_environment']){const value=search.get(key);if(value)query.set(key,value)}
+    navigate('/viewer?'+query.toString())
     pushToast('已跳转阅片器；若未自动载入该切片，请在阅片器中手动选择', 'info')
   }
 
@@ -148,6 +151,7 @@ export default function SlidesPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
+        {search.get('model_version_id')?<p className="w-full text-sm text-pine-700">{t('已携带上架模型版本。选择或上传自己的图片，再打开阅片器开始识别。')}</p>:null}
         <SectionTitle
           eyebrow="Slides"
           title={t("切片库")}

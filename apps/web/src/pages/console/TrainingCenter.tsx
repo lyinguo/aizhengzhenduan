@@ -8,8 +8,9 @@ const input='w-full rounded-lg border border-sand-300 bg-white p-2 text-sm'
 export default function TrainingCenter(){
  useI18n();const {runId}=useParams();const [search]=useSearchParams();const requestedKind=search.get('kind')||'fine_tissue'
  const [models,setModels]=useState<any[]>([]),[datasets,setDatasets]=useState<any[]>([]),[runs,setRuns]=useState<any[]>([]),[devices,setDevices]=useState<any>({}),[error,setError]=useState<unknown>(null),[busy,setBusy]=useState(false)
- const [kind,setKind]=useState(requestedKind),[modelId,setModelId]=useState(''),[revisionId,setRevisionId]=useState(''),[baseId,setBaseId]=useState(''),[mode,setMode]=useState('full'),[name,setName]=useState(''),[selected,setSelected]=useState('')
- useEffect(()=>{setKind(requestedKind);setModelId('');setRevisionId('');setBaseId('')},[requestedKind])
+ const requestedModel=search.get('model_id')||'',requestedRevision=search.get('dataset_revision_id')||''
+ const [kind,setKind]=useState(requestedKind),[modelId,setModelId]=useState(requestedModel),[revisionId,setRevisionId]=useState(requestedRevision),[baseId,setBaseId]=useState(''),[mode,setMode]=useState('full'),[name,setName]=useState(''),[selected,setSelected]=useState('')
+ useEffect(()=>{setKind(requestedKind);setModelId(requestedModel);setRevisionId(requestedRevision);setBaseId('')},[requestedKind,requestedModel,requestedRevision])
  const [config,setConfig]=useState<any>({epochs:3,batch_size:8,learning_rate:.0001,weight_decay:.0001,optimizer:'adamw',validation_frequency:1,early_stopping:3,augment:'flips',device:'cpu',seed:42})
  const load=async()=>setRuns((await api.get<any>('/lifecycle/training')).items)
  useEffect(()=>{void Promise.all([api.get<any>('/lifecycle/catalog'),api.get<any>('/lifecycle/datasets'),api.get<any>('/lifecycle/training-options')]).then(([a,b,c])=>{setModels(a.items);setDatasets(b.items);setDevices(c.devices)}).catch(setError);void load().catch(setError);const timer=setInterval(()=>void load().catch(setError),2000);return()=>clearInterval(timer)},[])
@@ -40,7 +41,7 @@ export default function TrainingCenter(){
  <Card><h3>{t('训练任务监控')}</h3><div className="max-h-64 overflow-auto">{runs.map(r=><button className="block w-full border-b border-sand-300 p-3 text-left text-sm" key={r.id} onClick={()=>setSelected(r.id)}><Link to={'/console/training/'+r.id}>{r.name}</Link> · {t(lifecycleState(r.state))} · Epoch {r.epoch}/{r.total_epochs}<progress className="ml-3" value={r.progress||0} max={1}/></button>)}</div></Card>
  {detail?<Card className="space-y-3"><h3>{detail.name} · {t(lifecycleState(detail.state))}</h3><p className="font-mono text-xs">{detail.id} · {detail.phase} · {detail.artifact_dir}</p>
  <div className="flex gap-3">{['pause','resume','cancel'].map(actionName=><Button key={actionName} variant="secondary" disabled={busy||!(actionName==='pause'?['queued','running']:actionName==='resume'?['paused','failed']:['queued','running','paused']).includes(detail.state)} onClick={()=>void action(()=>api.post('/lifecycle/training/'+detail.id+'/'+actionName,{}))}>{t(actionName==='pause'?'暂停训练':actionName==='resume'?'恢复训练':'取消训练')}</Button>)}</div>
- {detail.model_version_id?<Link to={'/console/evaluations?version='+detail.model_version_id}>{t('开始独立评估')}</Link>:null}
+ {detail.model_version_id?<Link to={'/console/evaluations?version='+detail.model_version_id+'&dataset_revision_id='+detail.config.dataset_revision_id}>{t('开始独立评估')}</Link>:null}
  {detail.error?<p role="alert" className="text-coral-600">{detail.error}</p>:null}<pre className="max-h-64 overflow-auto text-xs">{JSON.stringify({config:detail.config,metrics:detail.metrics,model_version_id:detail.model_version_id},null,2)}</pre>
  <table className="w-full text-sm"><thead><tr><th>Epoch</th><th>Steps</th><th>Loss</th><th>{t('验证指标')}</th></tr></thead><tbody>{detail.history.map((h:any)=><tr key={h.epoch}><td>{h.epoch}</td><td>{h.steps}</td><td>{h.train_loss?.toFixed(6)}</td><td><pre>{JSON.stringify(h.validation)}</pre></td></tr>)}</tbody></table><pre className="max-h-48 overflow-auto text-xs">{detail.logs}</pre>
  </Card>:null}</div>

@@ -34,6 +34,10 @@ export function analysisBody(kind: string, scope: 'whole_slide' | 'rect', region
 
 export const isAnalysisBusy = (job: JobBrief | null) => Boolean(job && ['waiting_resources', 'queued', 'running', 'cancel_requested'].includes(job.state))
 
+export function requestedAnalysisVersion(kind: JobKindItem | undefined, requested?: string): string {
+  return requested && kind?.model_versions?.some(version => version.model_version_id === requested) ? requested : ''
+}
+
 export function analysisStatus(job: JobBrief | null, kind: string, result: JobResult | null, creating: boolean): string {
   if (creating) return '正在提交识别任务'
   if (job?.kind === kind) return ({ waiting_resources: '等待磁盘空间', queued: '排队中', running: '识别中', succeeded: '识别完成', failed: '识别失败', canceled: '识别已取消', cancel_requested: '取消中' } as Record<string, string>)[job.state] || job.state

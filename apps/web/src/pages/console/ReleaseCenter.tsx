@@ -33,6 +33,7 @@ export default function ReleaseCenter(){
  <Button disabled={busy} onClick={()=>perform(detail,'check')}>{t('发布前真实烟测')}</Button>
  <Button disabled={busy||detail.state!=='pending_review'} onClick={()=>perform(detail,'approve')}>{t('审核通过')}</Button>
  <Button disabled={busy||detail.state!=='approved'} onClick={()=>perform(detail,'publish')}>{t('发布并替换当前模型')}</Button>
+ {detail.state==='published'?<Link className="self-center text-pine-700 underline" to={'/console/slides?'+new URLSearchParams({model:detail.kind,model_version_id:detail.model_version_id,model_environment:detail.environment}).toString()}>{t('使用此模型识别自己的图片')}</Link>:null}
  <Button variant="secondary" disabled={busy||binding(detail)?.current?.release_id!==detail.id} onClick={()=>perform(detail,'rollback')}>{t('恢复上一版本')}</Button>
  </div><pre className="max-h-96 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(detail,null,2)}</pre></Card>:null}</div>
 }

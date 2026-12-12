@@ -59,6 +59,7 @@ export default function ViewerPage() {
   const projectId = searchParams.get('project')
   const slideParam = searchParams.get('slide')
   const isProject = Boolean(projectId && slideParam)
+  const modelEnvironment = searchParams.get('model_environment') === 'portal_demo' ? 'portal_demo' : 'production'
 
   const [fallbackSlideId, setFallbackSlideId] = useState<string | null>(null)
   const demoSlideId = params.slideId || fallbackSlideId || ''
@@ -81,12 +82,12 @@ export default function ViewerPage() {
   }, [isProject, params.slideId, fallbackSlideId])
 
   const source = useMemo(() => {
-    if (isProject) return createProjectSource(projectId as string, slideParam as string, searchParams.get('analysis_job'))
+    if (isProject) return createProjectSource(projectId as string, slideParam as string, searchParams.get('analysis_job'), modelEnvironment)
     if (!demoSlideId) return null
     // The selected run is read initially, then changed in place without resetting
     // the source/camera every time the URL or model tab changes.
     return createDemoSource(demoSlideId, searchParams.get('analysis_job'))
-  }, [isProject, projectId, slideParam, demoSlideId])
+  }, [isProject, projectId, slideParam, demoSlideId, modelEnvironment])
 
   const { models, slideOptions, slide, results, history, annotations, loading, error, reload } = useViewerData(source)
 
@@ -719,6 +720,7 @@ export default function ViewerPage() {
         onRefreshModels={()=>void handleRefreshModels()} refreshingModels={refreshingModels}
         onCancelJob={()=>void handleCancelJob()} cancellingJob={cancellingJob}
         checkingJob={checkingJob}
+        requestedVersion={searchParams.get('model_version_id') || undefined}
         onCreateJob={handleCreateJob} onKindChange={kind => {
           const model = models.find(item => item.kind === kind)
           if (model) { stopPlayback(); handleModelSelect(model.key) }

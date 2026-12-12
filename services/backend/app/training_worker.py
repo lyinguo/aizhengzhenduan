@@ -1,0 +1,52 @@
+"""Dedicated real training/evaluation process, independent of WSI inference jobs."""
+import argparse
+import threading
+import time
+import traceback
+from sqlalchemy import select
+from app.core.db import SessionLocal
+from app.models.entities import Worker
+from app.services.lifecycle_evaluation import process_next_evaluation
+from app.worker import WorkerLoop
+
+
+def run_one(loop):
+    if process_next_evaluation(loop.device):return True
+    with SessionLocal() as db:
+        run=loop.claim_training(db);key=run.id if run else None
+    if key:
+        loop.run_training(key)
+        return True
+    return False
+
+
+def serve(loop):
+    with SessionLocal() as db:
+        loop.register(db)
+        worker=db.scalar(select(Worker).where(Worker.name==loop.name))
+        worker.kind='training'
+        worker.capabilities_json={**worker.capabilities_json,'kinds':[],'training':True,'evaluation':True}
+        db.commit()
+    stopped=threading.Event()
+    def pulse():
+        while not stopped.wait(10):
+            try:
+                with SessionLocal() as db:loop.heartbeat(db)
+            except Exception:traceback.print_exc()
+    heartbeat=threading.Thread(target=pulse,daemon=True);heartbeat.start()
+    try:
+        while not loop.stop:
+            try:
+                if not run_one(loop):time.sleep(loop.poll)
+            except KeyboardInterrupt:loop.stop=True
+            except Exception:traceback.print_exc();time.sleep(loop.poll)
+    finally:
+        stopped.set();heartbeat.join(timeout=2)
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description='Dedicated model training and evaluation worker')
+    parser.add_argument('--device',choices=['cpu','cuda'],default='cpu')
+    parser.add_argument('--name',default='worker-training-cpu')
+    args=parser.parse_args()
+    serve(WorkerLoop(args.name,args.device))

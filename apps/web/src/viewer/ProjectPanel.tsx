@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Play, Package, Scan, RefreshCw } from 'lucide-react'
 import { Button, Field, Select, Spinner } from '../components/ui'
-import { analysisBody, analysisIssue, analysisRegion, analysisStatus, isAnalysisBusy, savedAnalysisRegion } from './analysisRequest'
+import { analysisBody, analysisIssue, analysisRegion, analysisStatus, isAnalysisBusy, savedAnalysisRegion, requestedAnalysisVersion } from './analysisRequest'
 import { savedResultLabel } from './overlayGeometry'
 import type { JobBrief, JobCreate, JobKindItem, JobResult, RoiRect, ViewerSlide } from './types'
 import { t, useI18n } from '../lib/i18n'
@@ -32,20 +32,22 @@ interface ProjectPanelProps {
   onCancelJob?: () => void
   cancellingJob?: boolean
   checkingJob?: boolean
+  requestedVersion?: string
 }
 
 export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating, pendingJob, onCreateJob,
-  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onKindChange, onDrawRoi, onUseSavedRegion, onShowSavedResult, onRefreshModels, refreshingModels = false, onCancelJob, cancellingJob = false, checkingJob = false }: ProjectPanelProps) {
+  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onKindChange, onDrawRoi, onUseSavedRegion, onShowSavedResult, onRefreshModels, refreshingModels = false, onCancelJob, cancellingJob = false, checkingJob = false, requestedVersion }: ProjectPanelProps) {
   useI18n()
   const [kind, setKind] = useState(defaultKind)
   const [scope, setScope] = useState<'whole_slide' | 'rect'>('whole_slide')
   const [device, setDevice] = useState<'cpu' | 'cuda'>('cpu')
-  const [version,setVersion]=useState('')
+  const [version,setVersion]=useState(()=>requestedAnalysisVersion(kinds.find(item=>item.kind===defaultKind),requestedVersion))
   useEffect(()=>setVersion(''),[kind])
   useEffect(() => { setKind(defaultKind) }, [defaultKind])
   useEffect(() => { setScope(roi ? 'rect' : 'whole_slide') }, [roi])
   const current = kinds.find(item => item.kind === kind)
   useEffect(()=>{if(version&&!current?.model_versions?.some(v=>v.model_version_id===version))setVersion('')},[version,current?.model_versions])
+  useEffect(()=>{if(requestedVersion&&current?.model_versions?.some(v=>v.model_version_id===requestedVersion))setVersion(requestedVersion)},[requestedVersion,kind,current?.model_versions])
   const region = analysisRegion(scope, roi, slide)
   const issue = analysisIssue(current, region, slide, scope)
   const wholeSlideBlocked = scope === 'whole_slide' && Boolean(current && issue)

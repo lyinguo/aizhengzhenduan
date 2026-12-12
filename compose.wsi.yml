@@ -47,3 +47,7 @@ services:
     command: ["python", "-m", "app.worker", "--device", "cpu", "--name", "worker-interactive-cpu", "--max-region-pixels", "4000000"]
     mem_limit: 4g
     cpus: 2
+  worker-training:
+    extends:
+      service: worker-interactive
+    command: ["python", "-m", "app.training_worker", "--device", "cpu", "--name", "worker-training-cpu"]

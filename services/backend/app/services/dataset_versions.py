@@ -110,6 +110,7 @@ def import_archive(db,dataset,stream):
                 if not m.is_dir():
                     target.parent.mkdir(parents=True,exist_ok=True)
                     with z.open(m) as src,target.open('wb') as dst:shutil.copyfileobj(src,dst)
+        if not (root/'manifest.json').is_file():raise ValueError('ZIP根目录缺少manifest.json；普通分类图片可使用直接上传图片入口。')
         manifest=json.loads((root/'manifest.json').read_text(encoding='utf-8'))
         provenance=manifest.get('provenance') or {}
         if not isinstance(provenance,dict) or len(canonical(provenance))>65536:raise ValueError('INVALID_PROVENANCE')

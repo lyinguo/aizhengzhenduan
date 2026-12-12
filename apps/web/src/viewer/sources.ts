@@ -197,7 +197,7 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null)
 }
 
 /** 项目模式数据源：需要登录，瓦片等 <img> 资源附带 access_token。 */
-export function createProjectSource(projectId: string, slideId: string, selectedJobId?: string | null): ViewerSource {
+export function createProjectSource(projectId: string, slideId: string, selectedJobId?: string | null, environment: 'portal_demo' | 'production' = 'production'): ViewerSource {
   const slideBase = `/projects/${projectId}/slides/${slideId}`
   let slide: Promise<ViewerSlide> | null = null
   let annotations: Promise<AnnotationItem[]> | null = null
@@ -306,10 +306,10 @@ export function createProjectSource(projectId: string, slideId: string, selected
     },
     async getKinds() {
       const data = await api.get<{ items: JobKindItem[] }>(`/projects/${projectId}/kinds`)
-      return withPublishedModels(data.items || [],'production')
+      return withPublishedModels(data.items || [],environment)
     },
     async createJob(body: JobCreate) {
-      return api.post<JobBrief>(`${slideBase}/jobs`, body)
+      return api.post<JobBrief>(`${slideBase}/jobs`, {...body,params:{model_environment:environment,...body.params}})
     },
     async getJob(jobId) {
       const job = await api.get<JobBrief>(`/projects/${projectId}/jobs/${jobId}`)
