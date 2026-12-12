@@ -178,6 +178,14 @@ class Job(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
+class JobNotificationRead(Base):
+    """Per-user read receipts; completion and progress remain authoritative in jobs."""
+    __tablename__ = "job_notification_reads"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True)
+    read_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class JobAttempt(Base):
     __tablename__ = "job_attempts"
     __table_args__ = (UniqueConstraint("job_id", "attempt", name="uq_job_attempt"),)

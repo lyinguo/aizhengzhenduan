@@ -114,6 +114,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
     {error ? <p role="alert" className="rounded-lg border border-coral-600/30 bg-white p-2 text-xs text-coral-600">{t(error)}</p> : null}
     {!result && !pendingJob && !checkingJob ? <p className="text-xs text-pine-700">{t('本片尚无保存结果。选择可用模型后点击开始识别，完成后会自动加载实际结果图层。')}</p> : null}
     {pendingJob ? <div aria-label={t('当前任务进度')} className="rounded-lg border border-sand-300 bg-white p-2 text-xs">
+      <p className="mb-2 text-pine-700">{t('任务在服务器后台执行，离开页面仍会继续；可在顶部任务与通知或后台任务中心查看。')}</p>
       <div className="flex flex-wrap justify-between gap-2"><span>{t(pendingJob.kind_label || pendingJob.kind)} · {pendingJob.id.slice(0, 8)}</span><span>{t(analysisStatus(pendingJob, pendingJob.kind, null, false))}{progress !== null ? ` · ${progress}% (${pendingJob.done_units || 0}/${pendingJob.total_units})` : ''}</span></div>
       {progress !== null ? <div role="progressbar" aria-label={t('识别进度')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-2 h-1.5 overflow-hidden rounded-full bg-sand-200"><div className="h-full bg-pine-600 transition-all" style={{width: `${progress}%`}} /></div> : null}
       {disk ? <div aria-label={t('磁盘空间账目')} className="mt-2 space-y-1 text-ink-600">

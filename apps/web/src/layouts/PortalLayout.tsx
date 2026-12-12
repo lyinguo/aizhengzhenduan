@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { Menu, X } from 'lucide-react'
 import { api } from '../lib/api'
+import TaskNotifications from '../components/TaskNotifications'
 import { PortalLink } from '../components/portal/PortalLink'
 import { LanguageToggle, registerContentTranslations } from '../lib/i18n'
 // localized-interface-v1
@@ -78,6 +79,7 @@ export default function PortalLayout() {
           </Link>
 
           <LanguageToggle />
+          <TaskNotifications />
           <nav className="hidden items-center gap-6 md:flex">
             {t(nav.map((item) => (
               <PortalLink key={item.href} href={item.href} className="text-sm text-ink-500 transition-colors hover:text-pine-700">

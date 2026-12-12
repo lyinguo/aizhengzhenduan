@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { api, logout, tokenStore, userStore, type AuthUser } from '../lib/api'
 import { Button } from '../components/ui'
+import TaskNotifications from '../components/TaskNotifications'
 import { LanguageToggle } from '../lib/i18n'
 // localized-interface-v1
 import { t, useI18n } from "../lib/i18n"
@@ -136,16 +137,17 @@ export default function ConsoleLayout() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-sand-300/60 bg-sand-100/90 px-4 backdrop-blur lg:hidden">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-sand-300/60 bg-sand-100/90 px-4 backdrop-blur">
           <button
             type="button"
             aria-label={t("展开侧栏")}
-            className="rounded-lg p-2 text-ink-500 hover:bg-sand-200"
+            className="rounded-lg p-2 text-ink-500 hover:bg-sand-200 lg:hidden"
             onClick={() => setSidebarOpen(true)}
           >
             <Menu className="h-5 w-5" />
           </button>
-          <span className="text-sm font-medium text-ink">{t("管理后台")}</span>
+          <span className="flex-1 text-sm font-medium text-ink">{t("管理后台")}</span>
+          <TaskNotifications />
         </header>
 
         <main className="lamina-scroll flex-1 overflow-x-hidden p-4 sm:p-6 lg:p-8">

@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { ToastHost } from './components/ui'
+import { TaskNotificationProvider } from './components/TaskNotifications'
 import PortalLayout from './layouts/PortalLayout'
 import ConsoleLayout from './layouts/ConsoleLayout'
 import HomePage from './pages/portal/HomePage'
@@ -27,6 +28,7 @@ export default function App() {
   useI18n()
   return (
     <I18nProvider>
+      <TaskNotificationProvider>
       <Routes>
         <Route path="/report-print/:reportId" element={<ReportPrintPage />} />
         <Route element={<PortalLayout />}>
@@ -59,6 +61,7 @@ export default function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <ToastHost />
+      </TaskNotificationProvider>
     </I18nProvider>
   )
 }

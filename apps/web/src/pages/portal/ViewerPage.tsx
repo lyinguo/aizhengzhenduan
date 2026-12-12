@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { PanelRightOpen } from 'lucide-react'
 import { api, ApiError } from '../../lib/api'
+import { refreshTaskNotifications } from '../../lib/taskNotifications'
 import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
 import InfoBar from '../../viewer/InfoBar'
 import ModelTabs from '../../viewer/ModelTabs'
@@ -281,6 +282,8 @@ export default function ViewerPage() {
   const submittingSource = useRef<typeof source>(null)
   const currentSource = useRef(source)
   currentSource.current = source
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const [savingAnnotation, setSavingAnnotation] = useState(false)
   const [exporting, setExporting] = useState(false)
 
@@ -354,20 +357,21 @@ export default function ViewerPage() {
       stopPlayback()
       try {
         const job = await source.createJob(body)
-        if (currentSource.current !== source) return
+        refreshTaskNotifications()
+        pushToast('任务已提交，可离开页面；进度和结果可在任务与通知中查看。', 'info')
+        if (!mounted.current || currentSource.current !== source) return
         submittedJobId.current = job.id
         setPendingJob(job)
         setPendingJobId(job.id)
         const next = new URLSearchParams(searchParams)
         next.set('analysis_job', job.id)
         navigate({ search: '?' + next.toString(), hash: location.hash }, { replace: true })
-        pushToast('分析任务已提交', 'info')
       } catch (err) {
-        if (currentSource.current !== source) return
-        setJobError(`发起分析失败：${errorMessage(err)}`)
         pushToast(`发起分析失败：${errorMessage(err)}`, 'error')
+        if (!mounted.current || currentSource.current !== source) return
+        setJobError(`发起分析失败：${errorMessage(err)}`)
       } finally {
-        if (currentSource.current === source) { setCreatingJob(false); submittingSource.current = null }
+        if (mounted.current && currentSource.current === source) { setCreatingJob(false); submittingSource.current = null }
       }
     },
     [source, searchParams, navigate, location.hash, pendingJob, stopPlayback],
@@ -384,10 +388,10 @@ export default function ViewerPage() {
         setPendingJob(job)
         setJobQueryError(null)
         if (job.state === 'succeeded' || job.state === 'failed' || job.state === 'canceled') {
+          refreshTaskNotifications()
           setPendingJobId(null)
           if (job.state === 'succeeded') {
             source.selectResult?.(job.id)
-            pushToast('分析完成，已加载最新结果', 'success')
             const target = models.find((model) => model.kind === job.kind)
             // A persisted history ID must not override a different model tab
             // selected by the user before refreshing the page.
@@ -398,8 +402,6 @@ export default function ViewerPage() {
             }
             submittedJobId.current = null
             reload()
-          } else {
-            pushToast(job.error_message || (job.state === 'failed' ? '分析任务失败' : '分析任务已取消'), 'error')
           }
           return
         }

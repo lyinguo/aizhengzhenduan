@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, Download, Eye, RefreshCw, RotateCcw, XCircle } from 'lucide-react'
 import { api } from '../../lib/api'
+import { useSearchParams } from 'react-router-dom'
+import { refreshTaskNotifications } from '../../lib/taskNotifications'
 import { Badge, Button, Card, EmptyState, ErrorNotice, Field, Select, Spinner, pushToast } from '../../components/ui'
 import { DataTable } from '../../components/console/DataTable'
 import { JobResultModal } from '../../components/console/JobResultModal'
@@ -12,7 +14,6 @@ import { t, useI18n } from "../../lib/i18n"
 
 const PAGE_SIZE = 25
 const POLL_MS = 5000
-const ACTIVE_STATES = ['waiting_resources', 'queued', 'running', 'cancel_requested']
 
 const STATE_OPTIONS = [
   { value: 'waiting_resources', label: '等待磁盘空间' },
@@ -77,8 +78,9 @@ function ProgressBar({ job }: { job: JobBrief }) {
 
 export default function JobsPage() {
   useI18n()
+  const [searchParams] = useSearchParams()
   const [projects, setProjects] = useState<ProjectItem[]>([])
-  const [projectId, setProjectId] = useState('')
+  const [projectId, setProjectId] = useState(searchParams.get('project') || '')
   const [kinds, setKinds] = useState<JobKindItem[]>([])
   const [kind, setKind] = useState('')
   const [state, setState] = useState('')
@@ -89,6 +91,12 @@ export default function JobsPage() {
   const [error, setError] = useState<unknown>(null)
   const [resultJob, setResultJob] = useState<JobBrief | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const requestedProject = searchParams.get('project')
+  useEffect(() => {
+    if (requestedProject && projects.some(item => item.id === requestedProject)) {
+      setProjectId(requestedProject); setOffset(0)
+    }
+  }, [requestedProject, projects])
 
   useEffect(() => {
     let active = true
@@ -98,7 +106,7 @@ export default function JobsPage() {
         if (!active) return
         const items = data.items ?? []
         setProjects(items)
-        setProjectId((prev) => prev || items[0]?.id || '')
+        setProjectId((prev) => items.some(item => item.id === prev) ? prev : items[0]?.id || '')
         if (!items.length) setLoading(false)
       })
       .catch((err) => {
@@ -154,10 +162,8 @@ export default function JobsPage() {
     void fetchJobs()
   }, [fetchJobs])
 
-  const hasActive = useMemo(() => jobs.some((job) => ACTIVE_STATES.includes(job.state)), [jobs])
-
   useEffect(() => {
-    if (!hasActive) return
+    if (!projectId) return
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void fetchJobs(true)
     }, POLL_MS)
@@ -169,12 +175,13 @@ export default function JobsPage() {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', handleVisibility)
     }
-  }, [fetchJobs, hasActive])
+  }, [fetchJobs, projectId])
 
   const runAction = async (job: JobBrief, action: 'cancel' | 'retry') => {
     setBusyId(job.id)
     try {
       await api.post(`/projects/${projectId}/jobs/${job.id}/${action}`)
+      refreshTaskNotifications()
       pushToast(action === 'cancel' ? '已请求取消任务' : '已重新提交任务', 'success')
       await fetchJobs(true)
     } catch (err) {
@@ -214,7 +221,7 @@ export default function JobsPage() {
           <p className="mt-1 text-sm text-ink-400">{t("查看项目内分析任务的进度、结果与导出包。")}</p>
         </div>
         <div className="flex items-center gap-2">
-          {t(hasActive ? <span className="text-xs text-ink-400">{t("每 5 秒自动刷新")}</span> : null)}
+          {t(projectId ? <span className="text-xs text-ink-400">{t("每 5 秒自动刷新")}</span> : null)}
           <Button
             variant="secondary"
             size="sm"

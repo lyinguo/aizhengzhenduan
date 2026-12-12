@@ -1,0 +1,56 @@
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict')
+const root=path.resolve(__dirname,'..'),modules=path.join(root,'apps/web/node_modules'),ts=require(path.join(modules,'typescript'))
+const scope={exports:{},window:{dispatchEvent(){}},Event}
+const source=ts.transpileModule(fs.readFileSync(path.join(root,'apps/web/src/lib/taskNotifications.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
+vm.runInNewContext(source,scope)
+const {notificationDelta,startTaskPolling,taskDestination}=scope.exports
+const row=(id,state='succeeded',read_at=null)=>({id,state,read_at,kind:'tissue_semantic',project_id:'p',viewer_url:'/viewer?project=p&slide=s&analysis_job='+id,tasks_url:'/console/jobs?project=p'})
+const feed=items=>({user_id:'owner',items,unread_count:items.filter(x=>!x.read_at).length,active_count:0,active:[],server_time:new Date().toISOString()})
+assert.equal(notificationDelta(feed([row('old')]),null).initial,true)
+assert.equal(notificationDelta(feed([row('old'),row('new','failed'),row('read','succeeded','timestamp')]),['old']).fresh.length,1)
+assert.equal(notificationDelta(feed(Array.from({length:1000},(_,i)=>row('job-'+i))),[]).seen.length,500)
+assert.match(taskDestination(row('specific')),/analysis_job=specific/)
+
+async function test(){
+ let result=feed([]),saved=null,events=[],authorized=true,reject=false,resolvePending=null
+ const options={fetchFeed:async()=>{if(reject)throw new Error('network');if(resolvePending==='wait')return new Promise(resolve=>{resolvePending=resolve});return result},authorized:()=>authorized,
+  seen:()=>saved,remember:(user,ids)=>{assert.equal(user,'owner');saved=ids},onFeed:()=>events.push('feed'),onError:()=>events.push('error'),onNotice:item=>events.push(item.state+':'+item.id),onSummary:(count,initial)=>events.push('summary:'+count+':'+initial)}
+ const controller=startTaskPolling(options)
+ await controller.refresh()
+ result=feed([row('real-result')]);await controller.refresh();await controller.refresh()
+ assert.equal(events.filter(x=>x==='succeeded:real-result').length,1,'completion while away is announced once')
+ result=feed([row('failure','failed'),row('real-result')]);reject=true;await controller.refresh();assert.ok(events.includes('error'))
+ reject=false;await controller.refresh();assert.ok(events.includes('failed:failure'),'network hiccups do not lose completion notices')
+ controller.stop()
+ // A fresh page/session restores notification delivery state but still receives results produced while closed.
+ events=[];result=feed([row('after-close'),row('failure','failed'),row('real-result')])
+ const reopened=startTaskPolling(options);await reopened.refresh();assert.deepEqual(events,['succeeded:after-close','feed'])
+ authorized=false;events=[];result=feed([row('private-to-old-user')]);await reopened.refresh();assert.deepEqual(events,[],'stale account responses never enter the next session')
+ authorized=true;resolvePending='wait';const pending=reopened.refresh();reopened.stop();resolvePending(feed([row('late')]));await pending;assert.deepEqual(events,[],'unmounted provider does not publish late results')
+ // The first visit summarizes historical notices once.
+ saved=null;events=[];result=feed([row('history1'),row('history2','failed')]);resolvePending=null
+ const initial=startTaskPolling(options);await initial.refresh();assert.deepEqual(events,['summary:2:true','feed']);initial.stop()
+ const app=fs.readFileSync(path.join(root,'apps/web/src/App.tsx'),'utf8')
+ assert.ok(app.indexOf('<TaskNotificationProvider>')<app.indexOf('<Routes>')&&app.indexOf('</TaskNotificationProvider>')>app.indexOf('</Routes>'))
+ const viewer=fs.readFileSync(path.join(root,'apps/web/src/pages/portal/ViewerPage.tsx'),'utf8')
+ assert.match(viewer,/if \(!mounted.current \|\| currentSource.current !== source\) return/)
+ assert.doesNotMatch(viewer,/beforeunload|pagehide/,'navigation must never cancel server jobs')
+ const React=require(path.join(modules,'react'))
+ const {renderToStaticMarkup}=require(path.join(modules,'react-dom/server'))
+ const {StaticRouter}=require(path.join(modules,'react-router-dom/server'))
+ const {taskStateLabel}=scope.exports
+ let hook=0
+ const uiFeed=feed([row('completed'),{...row('failed','failed'),error_message:'GDC_UNAVAILABLE: real upstream error'}])
+ uiFeed.active_count=1;uiFeed.active=[{...row('running','running'),done_units:12,total_units:100}]
+ const imports={react:{...React,useContext:()=>({feed:uiFeed,error:false,authenticated:true}),useState:initial=>[hook++===0?true:initial,()=>{}],useEffect:()=>{}},
+  '../lib/api':{api:{},tokenStore:{get:()=>null}},'../lib/i18n':{t:value=>value,useI18n:()=>({locale:'zh'})},'./ui':{pushToast:()=>{}},'../lib/taskNotifications':scope.exports}
+ const componentScope={exports:{},window:{isSecureContext:false},require:name=>Object.hasOwn(imports,name)?imports[name]:require(path.join(modules,name))}
+ vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,'apps/web/src/components/TaskNotifications.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,componentScope)
+ const html=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(componentScope.exports.default)))
+ assert.match(html,/12\/100/);assert.match(html,/GDC_UNAVAILABLE: real upstream error/)
+ assert.match(html,/analysis_job=completed/);assert.match(html,/analysis_job=failed/)
+ assert.match(html,/全部标为已读/);assert.match(html,/完全关闭浏览器后/)
+ assert.equal(taskStateLabel('failed'),'分析失败')
+ console.log('PASS: global notification polling, real-state delivery, errors, persistence, account isolation and late unmount responses')
+}
+test().catch(error=>{console.error(error);process.exitCode=1})

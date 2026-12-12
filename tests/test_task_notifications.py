@@ -1,0 +1,117 @@
+"""Notifications survive browser sessions and follow queue state and project access."""
+from datetime import timedelta
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from app.core.db import Base, get_db
+from app.core.deps import get_current_user
+from app.core.errors import install_error_handlers
+from app.models.entities import Job, JobNotificationRead, Membership, Project, ShowcaseModel, Slide, User, utcnow
+from app.routers import notifications
+
+
+@pytest.fixture
+def context():
+    engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    with Session(engine, expire_on_commit=False) as db:
+        owner = User(username='owner', password_hash='unused')
+        other = User(username='other', password_hash='unused', is_superuser=True)
+        project = Project(name='notification engineering')
+        db.add_all([owner, other, project]); db.flush()
+        membership = Membership(user_id=owner.id, project_id=project.id, role='researcher')
+        slide = Slide(project_id=project.id, name='engineering source', state='ready')
+        model = ShowcaseModel(key='semantic', kind='tissue_semantic', title='组织语义分割')
+        db.add_all([membership, slide, model]); db.flush()
+        now = utcnow()
+        def job(state, user=owner, finished=now):
+            row = Job(project_id=project.id, slide_id=slide.id, created_by=user.id, kind='tissue_semantic',
+                state=state, finished_at=finished if state in notifications.TERMINAL else None,
+                error_code='GDC_UNAVAILABLE' if state == 'failed' else None,
+                error_message='真实读图错误' if state == 'failed' else None,
+                input_json={'params': {'model_environment': 'portal_demo'}})
+            db.add(row); db.flush(); return row
+        running, success, failed, canceled, foreign = job('running'), job('succeeded'), job('failed'), job('canceled'), job('succeeded', other)
+        db.commit()
+        app = FastAPI(); app.include_router(notifications.router); install_error_handlers(app)
+        actor = {'user': owner}
+        app.dependency_overrides[get_db] = lambda: db
+        app.dependency_overrides[get_current_user] = lambda: actor['user']
+        with TestClient(app) as client:
+            yield SimpleNamespace(**locals())
+    engine.dispose()
+
+
+def test_real_queue_state_changes_are_visible_after_page_disconnect(context):
+    c = context
+    initial = c.client.get('/notifications/jobs').json()
+    assert initial['active_count'] == 1 and initial['unread_count'] == 3
+    assert initial['active'][0]['id'] == c.running.id
+    assert c.foreign.id not in [item['id'] for item in initial['items']]
+    # The worker commits without any browser connection or notification callback.
+    c.running.state = 'succeeded'; c.running.finished_at = utcnow(); c.running.done_units = c.running.total_units = 20
+    c.db.commit()
+    reopened = c.client.get('/notifications/jobs').json()
+    assert reopened['active_count'] == 0 and reopened['unread_count'] == 4
+    row = next(item for item in reopened['items'] if item['id'] == c.running.id)
+    query = parse_qs(urlsplit(row['viewer_url']).query)
+    assert query['analysis_job'] == [c.running.id] and query['model'] == ['semantic']
+    assert query['model_environment'] == ['portal_demo']
+    assert row['finished_at'].endswith('+00:00')
+    failure = next(item for item in reopened['items'] if item['id'] == c.failed.id)
+    assert failure['error_code'] == 'GDC_UNAVAILABLE' and failure['error_message'] == '真实读图错误'
+
+
+def test_read_receipt_persists_and_is_idempotent(context):
+    c = context
+    for _ in range(2): assert c.client.post(f'/notifications/jobs/{c.success.id}/read').status_code == 200
+    c.db.expire_all()
+    assert len(list(c.db.scalars(select(JobNotificationRead)))) == 1
+    page = c.client.get('/notifications/jobs').json()
+    assert page['unread_count'] == 2
+    assert next(row for row in page['items'] if row['id'] == c.success.id)['read_at']
+    assert c.client.post(f'/notifications/jobs/{c.running.id}/read').status_code == 409
+    assert c.client.post(f'/notifications/jobs/{c.foreign.id}/read').status_code == 404
+
+
+def test_read_all_preserves_completions_after_displayed_snapshot(context):
+    c = context
+    snapshot = c.client.get('/notifications/jobs').json()['server_time']
+    later = c.job('succeeded', finished=utcnow()+timedelta(seconds=1)); c.db.commit()
+    for _ in range(2): assert c.client.post('/notifications/jobs/read-all', json={'through': snapshot}).status_code == 200
+    page = c.client.get('/notifications/jobs').json()
+    assert page['unread_count'] == 1
+    assert next(row for row in page['items'] if row['id'] == later.id)['read_at'] is None
+    assert c.client.post('/notifications/jobs/read-all', json={'through': 'invalid'}).status_code == 422
+
+
+def test_account_and_revoked_project_access_do_not_leak_notifications(context):
+    c = context
+    c.actor['user'] = c.other
+    page = c.client.get('/notifications/jobs').json()
+    assert page['active_count'] == 0 and [row['id'] for row in page['items']] == [c.foreign.id]
+    c.actor['user'] = c.owner
+    c.db.delete(c.membership); c.db.commit()
+    page = c.client.get('/notifications/jobs').json()
+    assert page['total'] == 0 and page['unread_count'] == 0 and page['active_count'] == 0
+    assert c.client.post(f'/notifications/jobs/{c.success.id}/read').status_code == 404
+    c.app.dependency_overrides.pop(get_current_user)
+    assert c.client.get('/notifications/jobs').status_code == 401
+
+
+def test_unread_results_are_paginated_without_losing_total_or_active_count(context):
+    c = context
+    assert c.client.post(f'/notifications/jobs/{c.success.id}/read').status_code == 200
+    first = c.client.get('/notifications/jobs', params={'limit': 1}).json()
+    second = c.client.get('/notifications/jobs', params={'limit': 1, 'offset': 1}).json()
+    assert first['items'][0]['id'] != second['items'][0]['id']
+    assert first['total'] == 3 and first['unread_count'] == 2 and first['active_count'] == 1
+    assert first['items'][0]['read_at'] is None
+    assert c.client.get('/notifications/jobs', params={'limit': 101}).status_code == 422

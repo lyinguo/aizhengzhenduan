@@ -1,0 +1,77 @@
+export interface TaskNotice {
+  id: string
+  project_id: string
+  slide_id: string | null
+  slide_name?: string | null
+  kind: string
+  state: string
+  done_units: number
+  total_units: number
+  error_code?: string | null
+  error_message?: string | null
+  finished_at: string | null
+  read_at: string | null
+  viewer_url: string | null
+  tasks_url: string
+}
+
+export interface TaskFeed {
+  user_id: string
+  server_time: string
+  active_count: number
+  unread_count: number
+  total: number
+  active: TaskNotice[]
+  items: TaskNotice[]
+}
+
+export const TASKS_CHANGED = 'lamina-tasks-changed'
+export function refreshTaskNotifications() { window.dispatchEvent(new Event(TASKS_CHANGED)) }
+
+// Only toast delivery is cached locally. Unread state lives in the database.
+export function notificationDelta(feed: TaskFeed, previouslySeen: string[] | null) {
+  const seen = new Set(previouslySeen || [])
+  const fresh = feed.items.filter(item => !item.read_at && !seen.has(item.id))
+  return {
+    fresh,
+    initial: previouslySeen === null,
+    seen: [...new Set([...feed.items.map(item => item.id), ...(previouslySeen || [])])].slice(0, 500),
+  }
+}
+
+export function taskDestination(item: TaskNotice) { return item.viewer_url || item.tasks_url }
+export function taskStateLabel(state: string) {
+  return ({ succeeded: '分析完成', failed: '分析失败', canceled: '分析已取消',
+    running: '识别中', queued: '排队中', waiting_resources: '等待磁盘空间', cancel_requested: '取消中' } as Record<string, string>)[state] || state
+}
+
+export function startTaskPolling(options: {
+  fetchFeed: () => Promise<TaskFeed>
+  authorized: () => boolean
+  seen: (user: string) => string[] | null
+  remember: (user: string, ids: string[]) => void
+  onFeed: (feed: TaskFeed) => void
+  onError: () => void
+  onNotice: (item: TaskNotice) => void
+  onSummary: (count: number, initial: boolean) => void
+}) {
+  let alive = true, busy = false
+  let memorySeen: string[] | null = null
+  const refresh = async () => {
+    if (!alive || busy) return
+    busy = true
+    try {
+      const feed = await options.fetchFeed()
+      if (!alive || !options.authorized()) return
+      const delta = notificationDelta(feed, options.seen(feed.user_id) || memorySeen)
+      if (delta.initial && feed.unread_count) options.onSummary(feed.unread_count, true)
+      else if (delta.fresh.length > 3) options.onSummary(delta.fresh.length, false)
+      else delta.fresh.forEach(options.onNotice)
+      memorySeen = delta.seen
+      options.remember(feed.user_id, delta.seen)
+      options.onFeed(feed)
+    } catch { if (alive && options.authorized()) options.onError() }
+    finally { busy = false }
+  }
+  return {refresh, stop: () => { alive = false }}
+}

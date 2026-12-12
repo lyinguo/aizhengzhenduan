@@ -1,0 +1,141 @@
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { Bell, CheckCheck, ExternalLink, RefreshCw, X } from 'lucide-react'
+import { api, tokenStore } from '../lib/api'
+import { t, useI18n } from '../lib/i18n'
+import { pushToast } from './ui'
+import { startTaskPolling, refreshTaskNotifications, TASKS_CHANGED, taskDestination, taskStateLabel, type TaskFeed, type TaskNotice } from '../lib/taskNotifications'
+
+const Context = createContext<{feed: TaskFeed | null; error: boolean; authenticated: boolean}>({feed: null, error: false, authenticated: false})
+
+function storedSeen(user: string): string[] | null {
+  try {
+    const data = JSON.parse(localStorage.getItem('lamina_task_notified:' + user) || 'null')
+    return Array.isArray(data) ? data.filter(item => typeof item === 'string').slice(0, 500) : null
+  } catch { return null }
+}
+
+function announce(item: TaskNotice) {
+  const message = `${t(taskStateLabel(item.state))} · ${t(item.kind)} · ${item.id.slice(0, 8)}`
+  pushToast(message, item.state === 'succeeded' ? 'success' : item.state === 'failed' ? 'error' : 'info')
+  if (document.hidden && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    try {
+      const notice = new Notification(t(taskStateLabel(item.state)), {body: `${t(item.kind)} · ${item.id.slice(0,8)}`, tag: 'lamina-job-' + item.id})
+      notice.onclick = () => { window.focus(); window.location.assign(taskDestination(item)); notice.close() }
+    } catch { /* The persistent inbox remains available if desktop delivery fails. */ }
+  }
+}
+
+/** Mounted above Routes: navigating away never stops the queue or its notification poll. */
+export function TaskNotificationProvider({children}: {children: ReactNode}) {
+  const [token, setToken] = useState(tokenStore.get())
+  const [feed, setFeed] = useState<TaskFeed | null>(null)
+  const [error, setError] = useState(false)
+  useEffect(() => {
+    const changed = () => { setFeed(null); setError(false); setToken(tokenStore.get()) }
+    window.addEventListener('lamina-auth-changed', changed)
+    const storage = (event: StorageEvent) => { if (event.key === 'lamina_token') changed() }
+    window.addEventListener('storage', storage)
+    return () => { window.removeEventListener('lamina-auth-changed', changed); window.removeEventListener('storage', storage) }
+  }, [])
+  useEffect(() => {
+    if (!token) return
+    const controller = startTaskPolling({
+      fetchFeed: () => api.get<TaskFeed>('/notifications/jobs'),
+      authorized: () => tokenStore.get() === token,
+      seen: storedSeen,
+      remember: (user, ids) => { try { localStorage.setItem('lamina_task_notified:' + user, JSON.stringify(ids)) } catch { /* Private storage is optional. */ } },
+      onFeed: next => { setFeed(next); setError(false) }, onError: () => setError(true), onNotice: announce,
+      onSummary: (count, initial) => pushToast(`${t(initial ? '未读任务通知' : '新的任务结果通知')}：${count}`, 'info'),
+    })
+    void controller.refresh()
+    const timer = window.setInterval(() => { void controller.refresh() }, 5000)
+    const resume = () => { void controller.refresh() }
+    window.addEventListener(TASKS_CHANGED, resume)
+    window.addEventListener('focus', resume)
+    document.addEventListener('visibilitychange', resume)
+    return () => {
+      controller.stop(); window.clearInterval(timer)
+      window.removeEventListener(TASKS_CHANGED, resume); window.removeEventListener('focus', resume)
+      document.removeEventListener('visibilitychange', resume)
+    }
+  }, [token])
+  return <Context.Provider value={{feed, error, authenticated: Boolean(token)}}>{children}</Context.Provider>
+}
+
+export default function TaskNotifications() {
+  useI18n()
+  const {feed, error, authenticated} = useContext(Context)
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [permission, setPermission] = useState(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
+  const desktopAvailable = typeof window !== 'undefined' && window.isSecureContext && typeof Notification !== 'undefined'
+  useEffect(() => {
+    if (!open) return
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false) }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [open])
+  if (!authenticated) return null
+  const unread = feed?.unread_count || 0, active = feed?.active_count || 0
+  async function read(item: TaskNotice) {
+    setOpen(false)
+    if (item.read_at || !['succeeded','failed','canceled'].includes(item.state)) return
+    try { await api.post(`/notifications/jobs/${item.id}/read`); refreshTaskNotifications() }
+    catch { pushToast(t('通知已读状态保存失败'), 'error') }
+  }
+  async function readAll() {
+    if (!feed || busy) return
+    setBusy(true)
+    try { await api.post('/notifications/jobs/read-all', {through: feed.server_time}); refreshTaskNotifications() }
+    catch { pushToast(t('通知已读状态保存失败'), 'error') }
+    finally { setBusy(false) }
+  }
+  async function desktop() {
+    if (!desktopAvailable) return
+    const result = await Notification.requestPermission()
+    setPermission(result)
+    if (result !== 'granted') pushToast(t('未开启桌面提醒，站内通知仍可使用'), 'info')
+  }
+  return <div className="relative shrink-0">
+    <button type="button" onClick={() => { setOpen(!open); refreshTaskNotifications() }} aria-label={t('任务与通知')}
+      aria-expanded={open} className="flex items-center gap-1.5 rounded-xl border border-sand-300 bg-white px-3 py-2 text-xs text-ink-500 hover:bg-sand-100">
+      <Bell className="h-4 w-4" /><span className="hidden sm:inline">{t('任务与通知')}</span>
+      {active > 0 ? <span className="flex items-center gap-1 text-pine-700"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-pine-600" />{active}</span> : null}
+      {unread > 0 ? <span aria-label={t('未读任务通知')} className="rounded-full bg-coral-600 px-1.5 py-0.5 text-white">{unread > 99 ? '99+' : unread}</span> : null}
+    </button>
+    {open ? <>
+      <button className="fixed inset-0 z-[69] cursor-default" aria-label={t('关闭任务通知')} onClick={() => setOpen(false)} />
+      <section aria-label={t('任务通知列表')} className="fixed right-3 top-[4.5rem] z-[70] max-h-[calc(100dvh-6rem)] w-[min(25rem,calc(100vw-1.5rem))] overflow-y-auto rounded-2xl border border-sand-300 bg-white p-4 shadow-panel sm:absolute sm:right-0 sm:top-full sm:mt-2">
+        <div className="flex items-center justify-between gap-3"><h2 className="font-semibold">{t('任务与通知')}</h2><button aria-label={t('关闭任务通知')} onClick={() => setOpen(false)}><X className="h-4 w-4" /></button></div>
+        <p className="mt-2 text-xs leading-relaxed text-ink-500">{t('离开页面或关闭浏览器不会中断已提交的任务。重新打开后可查看进度和未读结果。')}</p>
+        <div className="my-3 flex flex-wrap items-center gap-3 text-xs text-pine-700">
+          <Link to="/console/jobs" onClick={() => setOpen(false)}>{t('打开后台任务中心')} <ExternalLink className="inline h-3 w-3" /></Link>
+          <button onClick={refreshTaskNotifications} aria-label={t('刷新任务通知')}><RefreshCw className="h-3.5 w-3.5" /></button>
+          {unread > 0 ? <button onClick={() => void readAll()} disabled={busy} className="ml-auto flex items-center gap-1"><CheckCheck className="h-3.5 w-3.5" />{t('全部标为已读')}</button> : null}
+        </div>
+        {error ? <p role="status" className="mb-3 text-xs text-coral-600">{t('任务通知暂时无法刷新，任务仍在后台运行，将自动重试。')}</p> : null}
+        {!feed && !error ? <p className="text-xs text-ink-400">{t('正在加载任务通知')}</p> : null}
+        {active > 0 ? <h3 className="mb-2 text-xs font-semibold text-pine-700">{t('后台处理中')} · {active}</h3> : null}
+        {(feed?.active || []).map(item => <Link key={item.id} to={taskDestination(item)} onClick={() => setOpen(false)} className="mb-2 block rounded-xl bg-pine-50 p-3 text-xs">
+          <span className="font-medium">{t(item.kind)} · {item.id.slice(0,8)}</span><span className="float-right">{t(taskStateLabel(item.state))}</span>
+          <p className="mt-1 truncate text-ink-500">{item.slide_name}</p>
+          {item.total_units > 0 ? <p className="mt-1 tabular-nums">{item.done_units}/{item.total_units} · {Math.min(100, Math.floor(item.done_units/item.total_units*100))}%</p> : null}
+        </Link>)}
+        <h3 className="my-2 text-xs font-semibold">{t('最近任务结果')}</h3>
+        {(feed?.items || []).map(item => <Link key={item.id} to={taskDestination(item)} onClick={() => void read(item)} className={`mb-2 block rounded-xl border p-3 text-xs ${item.read_at ? 'border-sand-200' : 'border-pine-600/30 bg-sand-50'}`}>
+          <div className="flex items-center justify-between gap-2"><span className="font-medium">{t(item.kind)} · {item.id.slice(0,8)}</span><span className={item.state==='failed' ? 'text-coral-600' : 'text-pine-700'}>{t(taskStateLabel(item.state))}</span></div>
+          <p className="mt-1 truncate text-ink-500">{item.slide_name}</p>
+          {item.error_message ? <p className="mt-1 break-words text-coral-600">{t(item.error_message)}</p> : null}
+          <p className="mt-1 text-ink-400">{item.finished_at ? new Date(item.finished_at).toLocaleString() : ''}{!item.read_at ? ' · '+t('未读') : ''}</p>
+        </Link>)}
+        {feed && !feed.items.length && !active ? <p className="py-3 text-xs text-ink-400">{t('暂无任务通知')}</p> : null}
+        {feed && feed.total > feed.items.length ? <Link to="/console/jobs" onClick={() => setOpen(false)} className="text-xs text-pine-700 underline">{t('查看全部历史任务')}</Link> : null}
+        <div className="mt-3 border-t border-sand-200 pt-3 text-[11px] text-ink-400">
+          <button onClick={() => void desktop()} disabled={!desktopAvailable || permission==='granted' || permission==='denied'} className="text-pine-700 disabled:text-ink-400">{t(permission==='granted' ? '桌面提醒已开启' : '开启桌面提醒')}</button>
+          <p className="mt-1">{t('桌面提醒需要 HTTPS 和浏览器授权，且本站仍有页面打开；完全关闭浏览器后，重新打开查看未读通知。')}</p>
+        </div>
+      </section>
+    </> : null}
+  </div>
+}
