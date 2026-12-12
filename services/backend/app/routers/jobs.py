@@ -201,9 +201,11 @@ def create_job(
                    "lung_segmentation": settings.lung_max_pixels, "virtual_shg": settings.shg_max_pixels,
                    "fine_tissue": settings.fine_tissue_max_pixels}[payload.kind]
         requested = _roi_pixel_area(scope) or slide.width0 * slide.height0
-        if settings.wsi_streaming_enabled and scope.get('type')=='whole_slide' and payload.kind in {'virtual_shg','virtual_her2'} and (requested > maximum or payload.params.get('whole_slide_streaming') is True):
+        if settings.wsi_streaming_enabled and scope.get('type')=='whole_slide' and payload.kind in {'virtual_shg','virtual_her2','fine_tissue'} and (payload.kind=='fine_tissue' or requested > maximum or payload.params.get('whole_slide_streaming') is True):
             from app.services.wsi_streaming import preflight
-            streaming_plan=preflight(db,settings,payload.kind,slide.width0,slide.height0,device)
+            try:patch=fine_tissue.patch_size(slide.mpp_x,slide.mpp_y)[0] if payload.kind=='fine_tissue' else None
+            except RuntimeError as exc:raise AppError('INVALID_CALIBRATION',str(exc),422) from exc
+            streaming_plan=preflight(db,settings,payload.kind,slide.width0,slide.height0,device,patch_size=patch)
         elif requested > maximum:
             raise AppError("SCOPE_TOO_LARGE", f"模型分析区域 {requested:,} 像素，超过单次上限 {maximum:,} 像素；请缩小 ROI。没有启动新任务，也没有截取部分区域代替分析。", 422,
                            {"requested_pixels": requested, "max_region_pixels": maximum})
@@ -399,7 +401,7 @@ def retry_job(
     if (job.input_json or {}).get('streaming_plan'):
         from app.services.wsi_streaming import preflight
         size=job.input_json['streaming_plan']
-        preflight(db,settings,job.kind,size['width'],size['height'],job.requested_device)
+        preflight(db,settings,job.kind,size['width'],size['height'],job.requested_device,patch_size=size.get('patch_size'))
     retry = Job(
         project_id=project_id,
         slide_id=job.slide_id,
@@ -674,7 +676,7 @@ def list_kinds(
                 "supports_roi": kind in ROI_KINDS,
                 "available_devices": available_devices,
                 "scope_note": scope_notes.get(kind),
-                "supports_whole_slide_streaming": (settings.wsi_streaming_enabled and kind in {'virtual_shg','virtual_her2'} and worker_available(db,kind)),
+                "supports_whole_slide_streaming": (settings.wsi_streaming_enabled and kind in {'virtual_shg','virtual_her2','fine_tissue'} and worker_available(db,kind)),
                 "max_region_pixels": {
                     "virtual_shg": settings.shg_max_pixels,
                     "virtual_her2": settings.virtual_stain_max_pixels,

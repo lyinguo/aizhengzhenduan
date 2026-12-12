@@ -79,6 +79,8 @@ class Settings(BaseSettings):
     wsi_streaming_disk_reserve_bytes: int = 10 * 1024**3
     fine_tissue_weights_path: str = ""
     fine_tissue_max_pixels: int = 16_000_000
+    fine_tissue_max_grid_cells: int = 2_000_000
+    gdc_native_sources_dir: str = ""
     hovernext_base_url: str = ""
     hovernext_max_pixels: int = 32_000_000
     hovernext_profile: Literal["pannuke", "lizard-mitosis"] = "pannuke"

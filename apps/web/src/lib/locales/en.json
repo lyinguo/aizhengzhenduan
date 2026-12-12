@@ -1051,5 +1051,6 @@
   "结果已保存（范围未确认）": "Result saved (coverage unconfirmed)",
   "结果覆盖范围": "Saved result coverage",
   "查看已保存结果（定位并叠加）": "View saved result (locate and overlay)",
-  "仅已分析区域有预测结果；整片视野下小区域可能看不清，请点击查看已保存结果。": "Predictions exist only within the analyzed region. Small regions may be invisible at whole-slide zoom; use View saved result to locate them."
+  "仅已分析区域有预测结果；整片视野下小区域可能看不清，请点击查看已保存结果。": "Predictions exist only within the analyzed region. Small regions may be invisible at whole-slide zoom; use View saved result to locate them.",
+  "自动识别整张切片的所有图块并拼接分类图层，无需手动框选。完成后自动加载新结果，视野保持不变；关闭页面不会中断任务。": "Automatically classifies every patch across the whole slide and stitches the classification layer. No manual ROI is needed. The completed result loads automatically without moving the view; closing the page does not stop the task."
 }

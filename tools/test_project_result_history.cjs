@@ -7,7 +7,7 @@ const jobs = Array.from({length:106}, (_,i)=>({id:'job-'+i,slide_id:'slide',kind
 jobs.splice(1,0,{id:'cells',slide_id:'slide',kind:'nuclei_segmentation',state:'succeeded'})
 const api={async get(url, query){
   if(url==='/projects/p/jobs'){listCalls++;assert.equal(query.slide_id,'slide'); assert.equal(query.state,'succeeded');return {items:jobs.slice(query.offset,query.offset+query.limit),total:jobs.length}}
-  if(url.endsWith('/result')) {const id=url.split('/').at(-2);detailCalls.push(id);if(unavailable&&id==='job-105')throw Error('not ready');return {job_id:id,kind:id==='cells'?'nuclei_segmentation':'virtual_shg',summary:{run:id},overlay:null}}
+  if(url.endsWith('/result')) {const id=url.split('/').at(-2);detailCalls.push(id);if(unavailable&&id==='job-105')throw Error('not ready');return {job_id:id,kind:jobs.find(j=>j.id===id)?.kind||'virtual_shg',summary:{run:id},overlay:null}}
   if(url.endsWith('/foreign'))return {id:'foreign',slide_id:'another-slide'}
   throw Error(url)
 }}
@@ -26,5 +26,9 @@ vm.runInNewContext(compile('sources'),source)
   await assert.rejects(s.getJob('foreign'),/不属于/)
   s.selectResult('job-105');unavailable=true;await assert.rejects(s.getResults(),/not ready/)
   s.invalidate();await s.getResultHistory();assert.equal(listCalls,4)
+  jobs.unshift({id:'fine-whole-new',slide_id:'slide',kind:'fine_tissue',state:'succeeded',input:{scope:{type:'whole_slide'}}},{id:'fine-roi-old',slide_id:'slide',kind:'fine_tissue',state:'succeeded',input:{scope:{type:'rect'}}})
+  s.invalidate();s.selectResult(null)
+  assert.equal((await s.getResults()).find(x=>x.kind==='fine_tissue').job_id,'fine-whole-new','completed whole-slide result replaces the previous default ROI without manual tile management')
+  s.selectResult('fine-roi-old');assert.equal((await s.getResults()).find(x=>x.kind==='fine_tissue').job_id,'fine-roi-old','explicit history remains accessible')
   console.log('PASS: paginated history, shared requests, old-run restoration, scope metadata, reset, authorization boundary and failed selection')
 })().catch(e=>{console.error(e);process.exitCode=1})

@@ -31,3 +31,13 @@ services:
         condition: service_healthy
     networks:
       - internal
+  worker-fine-wsi:
+    extends:
+      service: worker-wsi
+    command: ["python", "-m", "app.worker", "--device", "cpu", "--name", "worker-fine-wsi-cpu", "--kinds", "fine_tissue", "--streaming-only"]
+    environment:
+      FINE_TISSUE_WEIGHTS_PATH: ${FINE_TISSUE_WEIGHTS_PATH:-/research-assets/medmnist/resnet18_28_1.pth}
+      GDC_NATIVE_SOURCES_DIR: /research-assets-round3/gdc
+    volumes:
+      - ${GDC_NATIVE_SOURCES_DIR:-./runtime/gdc}:/research-assets-round3/gdc:ro
+    mem_limit: 4g
