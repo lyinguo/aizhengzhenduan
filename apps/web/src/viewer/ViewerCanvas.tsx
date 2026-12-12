@@ -19,7 +19,7 @@ import { createBaseTileSource, createOverlayTileSource } from './tileSources'
 import { isNucleiVector, isSimilarVector } from './types'
 import { viewportStore } from './viewportStore'
 import { formatMagnification } from './format'
-import { isRasterOverlay, partialStainBounds } from './overlayGeometry'
+import { isRasterOverlay, partialStainBounds, resultClipBounds } from './overlayGeometry'
 import type {
   AnnotationItem,
   JobResult,
@@ -245,11 +245,6 @@ export default function ViewerCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewer, baseItem, source, slide.width, jobId, overlayKey, overlayVisible, classesKey, rangeKey])
 
-  useEffect(() => {
-    if (!overlayItem) return
-    overlayItem.setOpacity(overlayOpacity)
-  }, [overlayItem, overlayOpacity])
-
   useLayoutEffect(() => {
     nucleiOptions.current = {classes: visibleClasses, roi, compare, split}
     viewer?.forceRedraw()
@@ -268,10 +263,13 @@ export default function ViewerCanvas({
   useEffect(() => {
     if (!overlayItem) return
     const base = baseItemRef.current
-    if (!roi || !base) { overlayItem.setClip(null as unknown as OpenSeadragon.Rect); return }
-    const rect = base.imageToViewportRectangle(roi.x, roi.y, roi.width, roi.height)
+    const clip=resultClipBounds(result,slide,roi)
+    const empty=Boolean(clip && (clip.width<=0 || clip.height<=0))
+    overlayItem.setOpacity(empty ? 0 : overlayOpacity)
+    if (!clip || empty || !base) { overlayItem.setClip(null as unknown as OpenSeadragon.Rect); return }
+    const rect = base.imageToViewportRectangle(clip.x, clip.y, clip.width, clip.height)
     overlayItem.setClip(overlayItem.viewportToImageRectangle(rect))
-  }, [overlayItem, roi])
+  }, [overlayItem, overlayOpacity, roi, result, slide])
 
   // ---------------------------------------------------------------- 滑动对比（左侧原图）
   // 分割线按舞台（屏幕）宽度百分比定位，而 TiledImage.setClip 接收的是图像像素坐标，

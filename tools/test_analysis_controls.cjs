@@ -11,7 +11,8 @@ function compile(file,imports){
 const i18n={t:v=>v,useI18n:()=>({locale:'zh'})}
 const ui=compile('apps/web/src/components/ui.tsx',{'../lib/i18n':i18n})
 const logic=compile('apps/web/src/viewer/analysisRequest.ts',{})
-const Panel=compile('apps/web/src/viewer/ProjectPanel.tsx',{'../components/ui':ui,'../lib/i18n':i18n,'./analysisRequest':logic}).default
+const geometry=compile('apps/web/src/viewer/overlayGeometry.ts',{})
+const Panel=compile('apps/web/src/viewer/ProjectPanel.tsx',{'../components/ui':ui,'../lib/i18n':i18n,'./analysisRequest':logic,'./overlayGeometry':geometry}).default
 function page(kind,slide,extra={}){
  return renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(Panel,{
  kinds:[kind],defaultKind:kind.kind,slide,roi:null,creating:false,pendingJob:null,result:null,

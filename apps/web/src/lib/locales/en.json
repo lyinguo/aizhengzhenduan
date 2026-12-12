@@ -1045,5 +1045,11 @@
   "整片分块识别（后台）": "Whole-slide tiled inference (background)",
   "按原始分辨率处理全部像素，后台逐块计算并输出完整 TIFF。大切片在 CPU 上可能耗时数小时；关闭页面不会中断任务，可在历史任务查看进度或取消。": "Processes every pixel at native resolution in background tiles and writes a complete TIFF. Large CPU jobs may take hours. Closing this page does not stop processing; monitor or cancel in task history.",
   "完整 TIFF 包含所有原分辨率预测像素，由浏览器直接下载；预览图仅供快速查看。": "The complete TIFF contains all native-resolution predictions and downloads directly in your browser. The preview is only an overview.",
-  "暂无结果不代表权重未安装。请在图像上方选择模型、版本和识别范围，再点击开始识别；结果会保存到历史记录。": "No result does not mean weights are missing. Choose a model, version and scope above, then start analysis. Results are saved in history."
+  "暂无结果不代表权重未安装。请在图像上方选择模型、版本和识别范围，再点击开始识别；结果会保存到历史记录。": "No result does not mean weights are missing. Choose a model, version and scope above, then start analysis. Results are saved in history.",
+  "局部结果已保存": "Partial-region result saved",
+  "整片结果已保存": "Whole-slide result saved",
+  "结果已保存（范围未确认）": "Result saved (coverage unconfirmed)",
+  "结果覆盖范围": "Saved result coverage",
+  "查看已保存结果（定位并叠加）": "View saved result (locate and overlay)",
+  "仅已分析区域有预测结果；整片视野下小区域可能看不清，请点击查看已保存结果。": "Predictions exist only within the analyzed region. Small regions may be invisible at whole-slide zoom; use View saved result to locate them."
 }

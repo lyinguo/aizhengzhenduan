@@ -1,6 +1,7 @@
 /** Capability cards use saved overlay tiles or measured vector counts. */
 import { Layers, Microscope, Clock3 } from 'lucide-react'
-import type { ShowcaseModel, JobResult, ViewerSource } from './types'
+import type { ShowcaseModel, JobResult, ViewerSource, ViewerSlide } from './types'
+import { savedResultLabel } from './overlayGeometry'
 import { t, useI18n } from '../lib/i18n'
 import { primaryModels, primaryKind, groupModel } from './modelSelection'
 
@@ -9,10 +10,11 @@ interface ModelTabsProps {
   activeKey: string
   results: JobResult[]
   source: ViewerSource | null
+  slide?: Pick<ViewerSlide,'width'|'height'> | null
   onSelect: (key: string) => void
 }
 
-export default function ModelTabs({ models, activeKey, results, source, onSelect }: ModelTabsProps) {
+export default function ModelTabs({ models, activeKey, results, source, slide=null, onSelect }: ModelTabsProps) {
   useI18n()
   const selected = models.find(model => model.key === activeKey)
   const selectedGroup = primaryKind(selected?.kind || '')
@@ -31,8 +33,8 @@ export default function ModelTabs({ models, activeKey, results, source, onSelect
           {preview ? <img src={preview} alt={t('已保存结果缩略图')} className="h-full w-full object-contain" loading="lazy" /> : result ? <><Microscope className="mr-2 h-5 w-5" /><span className="text-xs">{result.summary?.total_nuclei ?? t('矢量结果')}</span></> : <Clock3 className="h-4 w-4 opacity-60" />}
         </div>
         <div className="p-2">
-          <span className="block text-xs font-semibold leading-snug text-pine-700">{t(primary.title)}</span>
-          <span className="mt-1 flex items-center gap-1 text-[10px] text-ink-400"><Layers className="h-3 w-3 shrink-0" />{t(result ? '结果已保存' : model.model_available ? '模型已接入，本片暂无结果' : model.model_available === false ? '未配置模型' : '暂无已保存结果')}</span>
+          <span className="block text-xs font-semibold leading-snug text-pine-700">{t(model.title)}</span>
+          <span className="mt-1 flex items-center gap-1 text-[10px] text-ink-400"><Layers className="h-3 w-3 shrink-0" />{t(result ? savedResultLabel(result,slide) : model.model_available ? '模型已接入，本片暂无结果' : model.model_available === false ? '未配置模型' : '暂无已保存结果')}</span>
         </div>
       </button>
     })}

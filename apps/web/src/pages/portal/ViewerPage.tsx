@@ -12,7 +12,7 @@ import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../compo
 import InfoBar from '../../viewer/InfoBar'
 import ModelTabs from '../../viewer/ModelTabs'
 import { resolveModel, primaryModels, groupModel } from '../../viewer/modelSelection'
-import { stainCoverage } from '../../viewer/overlayGeometry'
+import { savedResultCoverage, showSavedResult } from '../../viewer/overlayGeometry'
 import { resultClassKeys, toggleIntensityRange, toggleSingleClass } from '../../viewer/layerSelection'
 import RightPanel from '../../viewer/RightPanel'
 import ProjectPanel from '../../viewer/ProjectPanel'
@@ -139,16 +139,19 @@ export default function ViewerPage() {
 
   const apiRef = useRef<ViewerApi | null>(null)
   const fullscreen = useViewerFullscreen()
-  const coverage = stainCoverage(result, slide)
+  const coverage = savedResultCoverage(result, slide)
   const handleViewModeChange = (mode: ViewMode) => {
     stopPlayback()
     setViewMode(mode)
   }
   const handleLocateStainRegion = () => {
-    if (!coverage?.partial) return
-    stopPlayback()
-    setViewMode('overlay')
-    apiRef.current?.fitRect(coverage.bounds)
+    showSavedResult(result,slide,{
+      stopPlayback,
+      clearSelection:()=>{setRoi(null);setRoiTool(false)},
+      resetFilters:nextOpacity=>{setVisibleClasses(resultClassKeys(result));setIntensityRange(null);setOpacity(nextOpacity)},
+      showOverlay:()=>setViewMode('overlay'),
+      fitRect:bounds=>apiRef.current?.fitRect(bounds),
+    })
   }
   const interpretationRequest = useRef(0)
   const statistics = useScopedStatistics(source, results, roi)
@@ -669,6 +672,7 @@ export default function ViewerPage() {
         <a href={slide.levels.source.source_url} target="_blank" rel="noreferrer" className="underline">{t('查看GDC原始资料')}</a>
       </div> : null}
       <ModelTabs
+        slide={slide}
         models={models}
         activeKey={activeModel?.key || ''}
         results={results}
@@ -687,6 +691,7 @@ export default function ViewerPage() {
           if (model) { stopPlayback(); handleModelSelect(model.key) }
           setJobError(null)
         }} onDrawRoi={() => { stopPlayback(); setRoiTool(true) }} onUseSavedRegion={region => { stopPlayback(); setRoi(region); setRoiTool(false) }}
+        onShowSavedResult={handleLocateStainRegion}
         onExportJob={handleExportJob} exporting={exporting} canExport={Boolean(result)}
       /> : <div className="p-3 text-sm"><button className="text-pine-700 underline" onClick={() => { setPanelTab('analysis'); setPanelOpen(true); setDrawerOpen(true) }}>{t('登录并分析当前切片')}</button></div> : null}
       </div>
@@ -707,12 +712,12 @@ export default function ViewerPage() {
           disabled={!slide}
         />
 
-        {coverage ? <div role="status" aria-label={t('虚拟染色结果范围')} className="viewer-result-coverage flex flex-wrap items-center justify-between gap-2 border-b border-sand-300 bg-pine-50 px-3 py-2 text-xs text-pine-700">
+        {coverage ? <div role="status" aria-label={t('结果覆盖范围')} className="viewer-result-coverage flex flex-wrap items-center justify-between gap-2 border-b border-sand-300 bg-pine-50 px-3 py-2 text-xs text-pine-700">
           <div className="space-y-1">
-            <p><strong>{t(coverage.partial ? '局部虚拟染色结果' : '全片虚拟染色结果')}</strong> · {coverage.bounds.width} × {coverage.bounds.height} px · {t('覆盖全片')} {(coverage.fraction * 100).toFixed(2)}%</p>
-            <p>{coverage.partial ? <>{t('未分析区域保留原图，虚线框标出已分析范围。')} · X {coverage.bounds.x} · Y {coverage.bounds.y}</> : t('已保存结果覆盖整张切片。')}{' '}{t('切换模型和显示模式保持当前视野。')}</p>
+            <p><strong>{t(coverage.partial ? '局部结果已保存' : '整片结果已保存')}</strong> · {coverage.bounds.width} × {coverage.bounds.height} px · {t('覆盖全片')} {(coverage.fraction * 100).toFixed(4)}%</p>
+            <p>{coverage.partial ? <>{t('仅已分析区域有预测结果；整片视野下小区域可能看不清，请点击查看已保存结果。')} · X {coverage.bounds.x} · Y {coverage.bounds.y}</> : t('已保存结果覆盖整张切片。')}{' '}{t('切换模型和显示模式保持当前视野。')}</p>
           </div>
-          {coverage.partial ? <button type="button" onClick={handleLocateStainRegion} className="shrink-0 rounded-lg border border-pine-600 px-2 py-1">{t('定位已分析区域（缩放）')}</button> : null}
+          <button type="button" onClick={handleLocateStainRegion} className="shrink-0 rounded-lg border border-pine-600 px-2 py-1">{t('查看已保存结果（定位并叠加）')}</button>
         </div> : null}
         <div className="viewer-stage relative h-[520px] min-h-[360px] min-w-0 bg-canvas lg:h-[560px]" onPointerDown={stopPlayback} onWheel={stopPlayback}>
           {t(canvas())}

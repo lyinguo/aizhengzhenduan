@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { Play, Package, Scan, RefreshCw } from 'lucide-react'
 import { Button, Field, Select, Spinner } from '../components/ui'
 import { analysisBody, analysisIssue, analysisRegion, analysisStatus, isAnalysisBusy, savedAnalysisRegion } from './analysisRequest'
+import { savedResultLabel } from './overlayGeometry'
 import type { JobBrief, JobCreate, JobKindItem, JobResult, RoiRect, ViewerSlide } from './types'
 import { t, useI18n } from '../lib/i18n'
 
@@ -25,12 +26,13 @@ interface ProjectPanelProps {
   onKindChange?: (kind: string) => void
   onDrawRoi?: () => void
   onUseSavedRegion?: (region: RoiRect) => void
+  onShowSavedResult?: () => void
   onRefreshModels?: () => void
   refreshingModels?: boolean
 }
 
 export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating, pendingJob, onCreateJob,
-  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onKindChange, onDrawRoi, onUseSavedRegion, onRefreshModels, refreshingModels = false }: ProjectPanelProps) {
+  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onKindChange, onDrawRoi, onUseSavedRegion, onShowSavedResult, onRefreshModels, refreshingModels = false }: ProjectPanelProps) {
   useI18n()
   const [kind, setKind] = useState(defaultKind)
   const [scope, setScope] = useState<'whole_slide' | 'rect'>('whole_slide')
@@ -45,7 +47,8 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   const issue = analysisIssue(current, region, slide, scope)
   const wholeSlideBlocked = scope === 'whole_slide' && Boolean(current && issue)
   const busy = creating || refreshingModels || isAnalysisBusy(pendingJob)
-  const status = error ? '识别请求异常' : analysisStatus(pendingJob, kind, result, creating)
+  const rawStatus = analysisStatus(pendingJob, kind, result, creating)
+  const status = error ? '识别请求异常' : result?.kind === kind && ['已有保存结果','识别完成'].includes(rawStatus) ? savedResultLabel(result,slide) : rawStatus
   const saved = savedAnalysisRegion(result?.kind === kind ? result : null, slide)
   const sameRegion = Boolean(region && saved && ['x', 'y', 'width', 'height'].every(key => region[key as keyof RoiRect] === saved[key as keyof RoiRect]))
   const progress = pendingJob?.total_units ? Math.min(100, Math.round((pendingJob.done_units || 0) / pendingJob.total_units * 100)) : null
@@ -83,6 +86,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       <span>{t('当前演示模型')}：{current?.current_model ? current.current_model.model_name+' · '+current.current_model.version : t('原始配置')}</span>
       <Button size="sm" variant="secondary" onClick={() => { setScope('rect'); onDrawRoi?.() }} disabled={busy || current?.supports_roi === false} icon={<Scan className="h-3.5 w-3.5" />}>{t(roi ? '重新框选区域' : '框选识别区域')}</Button>
       {saved && onUseSavedRegion ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => { setScope('rect'); onUseSavedRegion(saved) }}>{t('沿用上次范围')}</Button> : null}
+      {saved && onShowSavedResult ? <Button size="sm" variant="primary" onClick={onShowSavedResult}>{t('查看已保存结果（定位并叠加）')}</Button> : null}
       <span>{t('本次范围')}：{region ? `${region.width} × ${region.height} px · ${number(region.width * region.height)} px` : t('尚未框选')}</span>
       {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <span>{t('整片分块识别（后台）')}</span> : current?.max_region_pixels ? <span>{t('单次上限')}：{number(current.max_region_pixels)} px</span> : null}
     </div>
