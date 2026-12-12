@@ -1015,5 +1015,10 @@
   "已回滚": "Rolled back",
   "模型训练": "Model training",
   "独立评估": "Evaluation",
-  "模型发布": "Publication"
+  "模型发布": "Publication",
+  "默认识别整张切片，点击开始识别后运行。需要局部分析时再框选 ROI；完成后显示结果，不改变缩放。": "Whole-slide analysis is selected by default. Click Start analysis to run; draw an ROI only for local analysis. Results preserve the current view.",
+  "整张切片（默认）": "Whole slide (default)",
+  "当前 ROI（局部）": "Current ROI (local)",
+  "整片暂不可运行": "Whole slide unavailable",
+  "整张切片超过当前模型单次处理上限。请选择较小切片，或切换为 ROI 局部识别；当前未启动任务。": "The slide exceeds this model's single-run limit. Choose a smaller slide or local ROI analysis. No task has started."
 }

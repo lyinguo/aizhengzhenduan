@@ -10,12 +10,14 @@ export function analysisRegion(scope: 'whole_slide' | 'rect', roi: RoiRect | nul
   return { x, y, width: right - x, height: bottom - y }
 }
 
-export function analysisIssue(kind: JobKindItem | undefined, region: RoiRect | null, slide: ViewerSlide): string | null {
+export function analysisIssue(kind: JobKindItem | undefined, region: RoiRect | null, slide: ViewerSlide, scope?: 'whole_slide' | 'rect'): string | null {
   if (!kind) return '当前模型不可运行，请检查模型与分析权限。'
   if (!region) return '请先在组织上框选 ROI，再开始识别。'
   const area = region.width * region.height
   if (![region.x, region.y, region.width, region.height].every(Number.isFinite) || Math.min(region.width, region.height) <= 0) return '选区无效，请重新框选。'
-  if (kind.max_region_pixels && area > kind.max_region_pixels) return '选区超过单次分析上限，请缩小 ROI；不会自动裁掉或跳过部分选区。'
+  if (kind.max_region_pixels && area > kind.max_region_pixels) return scope === 'whole_slide'
+    ? '整张切片超过当前模型单次处理上限。请选择较小切片，或切换为 ROI 局部识别；当前未启动任务。'
+    : '选区超过单次分析上限，请缩小 ROI；不会自动裁掉或跳过部分选区。'
   if (kind.target_mpp && kind.max_inference_pixels) {
     const w = slide.mpp_x && slide.mpp_y ? Math.max(1, Math.round(region.width * slide.mpp_x / kind.target_mpp)) : region.width
     const h = slide.mpp_x && slide.mpp_y ? Math.max(1, Math.round(region.height * slide.mpp_y / kind.target_mpp)) : region.height

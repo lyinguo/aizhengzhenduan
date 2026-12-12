@@ -30,14 +30,16 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   onExportJob, exporting, canExport, exportOnly = false, result = null, error, onKindChange, onDrawRoi, onUseSavedRegion }: ProjectPanelProps) {
   useI18n()
   const [kind, setKind] = useState(defaultKind)
-  const [scope, setScope] = useState<'whole_slide' | 'rect'>(() => slide.width * slide.height > 4_000_000 ? 'rect' : 'whole_slide')
+  const [scope, setScope] = useState<'whole_slide' | 'rect'>('whole_slide')
   const [device, setDevice] = useState<'cpu' | 'cuda'>('cpu')
   const [version,setVersion]=useState('')
   useEffect(()=>setVersion(''),[kind])
   useEffect(() => { setKind(defaultKind) }, [defaultKind])
+  useEffect(() => { setScope(roi ? 'rect' : 'whole_slide') }, [roi])
   const current = kinds.find(item => item.kind === kind)
   const region = analysisRegion(scope, roi, slide)
-  const issue = analysisIssue(current, region, slide)
+  const issue = analysisIssue(current, region, slide, scope)
+  const wholeSlideBlocked = scope === 'whole_slide' && Boolean(current && issue)
   const busy = creating || isAnalysisBusy(pendingJob)
   const status = error ? '识别请求异常' : analysisStatus(pendingJob, kind, result, creating)
   const saved = savedAnalysisRegion(result?.kind === kind ? result : null, slide)
@@ -57,18 +59,18 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       <h2 className="text-sm font-semibold text-pine-700">{t('模型识别')}</h2>
       <span role="status" aria-label={t('识别状态')} className="rounded-full border border-pine-600/30 bg-white px-3 py-1 text-xs text-pine-700">{t(status)}</span>
     </div>
-    <p className="text-xs text-ink-500">{t('选择模型不会自动运行。框选区域后点击开始识别；完成后自动显示结果，不改变缩放。')}</p>
+    <p className="text-xs text-ink-500">{t('默认识别整张切片，点击开始识别后运行。需要局部分析时再框选 ROI；完成后显示结果，不改变缩放。')}</p>
     <div className="grid items-end gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_90px_auto]">
       <Field label={t('选择模型')}><Select aria-label={t('选择模型')} value={kind} disabled={creating} onChange={event => { setKind(event.target.value); onKindChange?.(event.target.value) }}>
         {kinds.map(item => <option key={item.kind} value={item.kind}>{t(item.label)}</option>)}
       </Select></Field>
       <Field label={t('识别范围')}><Select aria-label={t('识别范围')} value={scope} disabled={busy} onChange={event => setScope(event.target.value as typeof scope)}>
-        <option value="rect" disabled={current?.supports_roi === false}>{t('当前 ROI')}</option><option value="whole_slide">{t('整张切片')}</option>
+        <option value="whole_slide">{t('整张切片（默认）')}</option><option value="rect" disabled={current?.supports_roi === false}>{t('当前 ROI（局部）')}</option>
       </Select></Field>
       <Field label={t('设备')}><Select aria-label={t('设备')} value={device} disabled={busy} onChange={event => setDevice(event.target.value as typeof device)}><option value="cpu">CPU</option><option value="cuda" disabled={!current?.available_devices?.includes('cuda')}>{t(current?.available_devices?.includes('cuda') ? 'CUDA' : 'CUDA（当前不可用）')}</option></Select></Field>
       <Button size="sm" variant="primary" onClick={submit} loading={creating} disabled={busy || Boolean(issue) || (scope === 'rect' && current?.supports_roi === false)}
         icon={result?.kind === kind ? <RefreshCw className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}>
-        {t(creating ? '正在提交' : isAnalysisBusy(pendingJob) ? '任务处理中' : result?.kind === kind ? '重新识别' : '开始识别')}
+        {t(creating ? '正在提交' : isAnalysisBusy(pendingJob) ? '任务处理中' : wholeSlideBlocked ? '整片暂不可运行' : result?.kind === kind ? '重新识别' : '开始识别')}
       </Button>
     </div>
     <div className="flex flex-wrap items-center gap-2 text-xs">

@@ -12,6 +12,15 @@ const r=analysisRegion('rect',roi,slide)
 assert.equal(JSON.stringify(r),JSON.stringify({x:100,y:200,width:2500,height:2500}))
 assert.equal(analysisIssue(shg,r,slide),null) // > old 4MP threshold, no cropping
 assert.match(analysisIssue(shg,analysisRegion('whole_slide',null,slide),slide),/上限/)
+// A normal image and an image over the old 4MP UI cutoff need no ROI.
+for(const image of [{width:768,height:768},{width:3000,height:2000},{width:4000,height:4000}]){
+  const whole=analysisRegion('whole_slide',null,image)
+  assert.equal(whole.width*whole.height,image.width*image.height)
+  assert.equal(analysisIssue(shg,whole,image,'whole_slide'),null)
+  assert.equal(analysisBody('virtual_shg','whole_slide',whole,'cpu').scope.type,'whole_slide')
+}
+assert.match(analysisIssue(shg,analysisRegion('whole_slide',null,slide),slide,'whole_slide'),/整张切片.*未启动任务/)
+assert.match(analysisIssue(shg,{x:0,y:0,width:4001,height:4000},slide,'rect'),/选区超过/)
 const body=analysisBody('virtual_shg','rect',r,'cpu')
 assert.equal(body.scope.geometry.max_x,2600); assert.equal(body.scope.geometry.max_y,2700)
 assert.equal(body.scope.geometry.min_x,100); assert.equal(body.scope.geometry.min_y,200)
