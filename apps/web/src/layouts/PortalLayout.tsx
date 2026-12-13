@@ -5,7 +5,7 @@ import { api } from '../lib/api'
 import { PLATFORM_NAME } from '../lib/branding'
 import TaskNotifications from '../components/TaskNotifications'
 import { PortalLink } from '../components/portal/PortalLink'
-import { LanguageToggle, registerContentTranslations } from '../lib/i18n'
+import { registerContentTranslations } from '../lib/i18n'
 // localized-interface-v1
 import { t, useI18n } from "../lib/i18n"
 
@@ -54,13 +54,13 @@ export default function PortalLayout() {
   }, [location.pathname, location.hash])
 
   const brand = settings.brand || {}
-  const nav = settings.nav?.length
-    ? settings.nav
-    : [
-        { label: '介绍', href: '#introduction' },
-        { label: '数据覆盖', href: '#coverage' },
-        { label: '功能演示', href: '#workspace' },
-      ]
+  const previousSections = new Set(['#introduction', '#coverage', '#annotations', '#workspace', '#models', '/console'])
+  const nav = [
+    { label: '切片分析', href: '#models' },
+    { label: '数据概况', href: '#coverage' },
+    { label: '后台工作台', href: '/console' },
+    ...(settings.nav || []).filter(item => !previousSections.has(item.href)),
+  ]
   const footer = settings.footer || {}
 
   return (
@@ -72,11 +72,10 @@ export default function PortalLayout() {
               AI
             </span>
             <span className="text-base font-semibold tracking-tight text-ink">
-              {locale === 'en' ? (brand.name_en || PLATFORM_NAME) : (brand.name_zh || PLATFORM_NAME)}
+              {brand.name_zh || PLATFORM_NAME}
             </span>
           </Link>
 
-          <LanguageToggle />
           <TaskNotifications />
           <nav className="hidden items-center gap-6 md:flex">
             {t(nav.map((item) => (
@@ -84,12 +83,6 @@ export default function PortalLayout() {
                 {t(item.label)}
               </PortalLink>
             )))}
-            {t(brand.status_text ? (
-              <span className="hidden items-center gap-1.5 rounded-full bg-pine-100 px-3 py-1 text-xs text-pine-700 lg:inline-flex">
-                <span className="h-1.5 w-1.5 rounded-full bg-pine-600" />
-                {t(brand.status_text)}
-              </span>
-            ) : null)}
           </nav>
 
           <button
@@ -121,8 +114,6 @@ export default function PortalLayout() {
 
       <footer className="border-t border-sand-300/60 bg-sand-50">
         <div className="lamina-container flex flex-col gap-3 py-8 text-xs text-ink-400">
-          <p className="text-sm font-medium text-ink-500">{t(footer.text || PLATFORM_NAME)}</p>
-          {t(footer.data_note ? <p className="max-w-3xl leading-relaxed">{t(footer.data_note)}</p> : null)}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>{t(footer.copyright)}</span>
             <span className="text-coral-600">{t(footer.disclaimer || '仅供科研使用')}</span>

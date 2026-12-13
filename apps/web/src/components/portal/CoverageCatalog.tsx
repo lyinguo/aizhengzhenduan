@@ -32,8 +32,8 @@ export function CoverageCatalog({ section, organs, slides }: { section?: PortalS
             <button type="button" className="flex w-full items-center justify-between gap-3 p-4 text-left"
               aria-expanded={open} aria-controls={'coverage-cancers-' + organ.id}
               onClick={() => setExpanded(previous => open ? previous.filter(id => id !== organ.id) : [...previous, organ.id])}>
-              <span><span className="font-semibold">{t(organ.name_zh)}</span>{locale === 'zh' && organ.name_en ? <span className="ml-2 text-xs text-ink-400">{organ.name_en}</span> : null}
-                <span className="mt-1 block font-mono text-xs text-ink-400">{organ.code} · {cancers.length} {t('个癌种')}</span></span>
+              <span><span className="font-semibold">{t(organ.name_zh)}</span>
+                <span className="mt-1 block text-xs text-ink-400">{cancers.length} {t('个癌种')}</span></span>
               <ChevronDown className={'h-4 w-4 ' + (open ? 'rotate-180' : '')} />
             </button>
             {open ? <ul id={'coverage-cancers-' + organ.id} className="space-y-2 border-t border-sand-300 p-4 text-xs">{cancers.map(cancer => <li key={cancer.id}>

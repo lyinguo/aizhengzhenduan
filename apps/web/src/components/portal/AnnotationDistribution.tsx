@@ -42,7 +42,6 @@ export function AnnotationDistribution({
       organs.map((organ, i) => ({
         key: organ.id,
         label: organ.name_zh,
-        hint: organ.name_en,
         value: organ.instances || 0,
         color: pickColor(i),
       })),
@@ -86,7 +85,7 @@ export function AnnotationDistribution({
             <div className="lamina-panel p-6 lg:col-span-5">
               <div className="flex items-center justify-between gap-3">
                 <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-ink-400">
-                  SHARE
+                  {t('标注分布')}
                 </p>
                 <Button
                   variant="secondary"
@@ -158,9 +157,6 @@ export function AnnotationDistribution({
                         {t(formatCount(category.instances))}
                       </span>
                     </div>
-                    {t(locale === 'zh' && category.name_en ? (
-                      <p className="mt-0.5 truncate text-[11px] text-ink-300">{category.name_en}</p>
-                    ) : null)}
                     <span className="mt-2 block h-1 w-full overflow-hidden rounded-full bg-sand-200">
                       <span
                         className="block h-full rounded-full"

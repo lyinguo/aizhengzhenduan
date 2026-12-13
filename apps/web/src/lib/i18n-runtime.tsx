@@ -15,7 +15,7 @@ const kindNames: Record<string, string> = { tissue_mask: '组织前景估计', t
   nuclei_segmentation: '细胞核分割与分型', fine_tissue: '九类结直肠组织分类', lung_segmentation: '肺腺癌区域分割（研究基线）',
   virtual_her2: 'H&E→HER2 虚拟染色（研究预测）', virtual_shg: 'H&E→SHG 虚拟染色（研究预测）', tumor_heatmap: '肿瘤分布热图' }
 function initialLocale(): Locale {
-  try { return localStorage.getItem('lamina_locale') === 'en' ? 'en' : 'zh' } catch { return 'zh' }
+  return 'zh'
 }
 let activeLocale: Locale = initialLocale()
 let generation = 0

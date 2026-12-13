@@ -16,7 +16,6 @@ import { api, logout, tokenStore, userStore, type AuthUser } from '../lib/api'
 import { PLATFORM_NAME } from '../lib/branding'
 import { Button } from '../components/ui'
 import TaskNotifications from '../components/TaskNotifications'
-import { LanguageToggle } from '../lib/i18n'
 // localized-interface-v1
 import { t, useI18n } from "../lib/i18n"
 
@@ -26,8 +25,8 @@ const NAV = [
   { to: '/console/cms', label: '门户内容', icon: Settings2 },
   { to: '/console/slides', label: '切片库', icon: FileStack },
   { to: '/console/datasets', label: '数据集', icon: Database },
-  { to: '/console/data-center', label: '数据集管理中心', icon: Database },
-  { to: '/console/catalog', label: '预置模型库', icon: Cpu },
+  { to: '/console/data-center', label: '数据集管理', icon: Database },
+  { to: '/console/catalog', label: '模型管理', icon: Cpu },
   { to: '/console/training', label: '训练中心', icon: Cpu },
   { to: '/console/evaluations', label: '独立模型评估', icon: ListChecks },
   { to: '/console/releases', label: '模型上架管理', icon: Cpu },
@@ -74,6 +73,16 @@ export default function ConsoleLayout() {
     navigate('/console/login', { replace: true })
   }
 
+  const mainPaths = new Set(['/console', '/console/slides', '/console/jobs', '/console/catalog', '/console/data-center'])
+  const trainingPaths = new Set(['/console/training', '/console/evaluations', '/console/releases'])
+  const renderLinks = (items: typeof NAV) => items.map(item => {
+    const Icon = item.icon
+    return <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setSidebarOpen(false)}
+      className={({isActive}) => `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${isActive ? 'bg-pine-600 text-white' : 'text-ink-500 hover:bg-sand-200 hover:text-ink'}`}>
+      <Icon className="h-4 w-4" />{t(item.label)}
+    </NavLink>
+  })
+
   return (
     <div className="flex min-h-screen bg-sand-100">
       <aside
@@ -98,30 +107,15 @@ export default function ConsoleLayout() {
           </button>
         </div>
 
-        <nav className="flex flex-col gap-1 p-3">
-          {t(NAV.map((item) => {
-            const Icon = item.icon
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                onClick={() => setSidebarOpen(false)}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
-                    isActive ? 'bg-pine-600 text-white' : 'text-ink-500 hover:bg-sand-200 hover:text-ink'
-                  }`
-                }
-              >
-                <Icon className="h-4 w-4" />
-                {t(item.label)}
-              </NavLink>
-            )
-          }))}
+        <nav className="lamina-scroll flex max-h-[calc(100dvh-220px)] flex-col gap-1 overflow-y-auto p-3">
+          {renderLinks(NAV.filter(item => mainPaths.has(item.to)))}
+          <details className="mt-2"><summary className="cursor-pointer px-3 py-2 text-xs font-medium text-ink-400">{t('训练与发布')}</summary>
+            {renderLinks(NAV.filter(item => trainingPaths.has(item.to)))}</details>
+          <details className="mt-1"><summary className="cursor-pointer px-3 py-2 text-xs font-medium text-ink-400">{t('其他管理')}</summary>
+            {renderLinks(NAV.filter(item => !mainPaths.has(item.to) && !trainingPaths.has(item.to)))}</details>
         </nav>
 
         <div className="absolute inset-x-0 bottom-0 border-t border-sand-300/60 p-4">
-          <LanguageToggle />
           <p className="truncate text-xs font-medium text-ink">{t(user?.username)}</p>
           <p className="truncate text-[11px] text-ink-400">
             {t(user?.is_superuser ? '超级管理员' : '成员')}

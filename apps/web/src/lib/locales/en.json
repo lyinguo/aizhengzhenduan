@@ -1122,5 +1122,19 @@
   "桌面提醒需要 HTTPS 和浏览器授权，且本站仍有页面打开；完全关闭浏览器后，重新打开查看未读通知。": "Desktop alerts require HTTPS, browser permission, and an open page. If you close the browser completely, reopen the site to see unread notifications.",
   "任务在服务器后台执行，离开页面仍会继续；可在顶部任务与通知或后台任务中心查看。": "Tasks run on the server and continue after you leave. Check Tasks and notifications at the top, or open the task center.",
   "任务已提交，可离开页面；进度和结果可在任务与通知中查看。": "Task submitted. You can leave this page and follow progress and results in Tasks and notifications.",
-  "分析已取消": "Analysis canceled"
+  "分析已取消": "Analysis canceled",
+  "标注分布": "Annotation distribution",
+  "类已有结果": " result types saved",
+  "待分析": "Not analyzed",
+  "选择分析模型": "Select analysis model",
+  "暂无可用模型": "No models available",
+  "选择切片": "Select slide",
+  "张": " slides",
+  "训练与发布": "Training and publishing",
+  "其他管理": "Other management",
+  "切片分析": "Slide analysis",
+  "选择模型和切片，开始分析或查看已有结果。": "Select a model and slide to analyze or view saved results.",
+  "我的切片": "My slides",
+  "正在加载切片": "Loading slides",
+  "数据概况与标注统计": "Data and annotation overview"
 }
