@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { PanelRightOpen } from 'lucide-react'
 import { api, ApiError } from '../../lib/api'
-import { analysisIssue, analysisStatus, isAnalysisBusy } from '../../viewer/analysisRequest'
+import { analysisIssue, analysisRegion, analysisStatus, isAnalysisBusy } from '../../viewer/analysisRequest'
 import { useModelJobs } from '../../viewer/useModelJobs'
 import { useTaskFeed } from '../../components/TaskNotifications'
 import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
@@ -153,7 +153,21 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
 
   const [viewMode, setViewMode] = useState<ViewMode>('overlay')
   const [roiTool, setRoiTool] = useState(false)
-  const [roi, setRoi] = useState<RoiRect | null>(null)
+  const [selections, setSelections] = useState<(RoiRect | null)[]>([null])
+  const roi = selections[selections.length - 1]
+  const setRoi = useCallback((next: RoiRect | null) => {
+    setRoiTool(false)
+    setSelections(previous => {
+      const last = previous[previous.length - 1]
+      if (last === next || (last && next && last.x === next.x && last.y === next.y &&
+          last.width === next.width && last.height === next.height)) return previous
+      return [...previous.slice(-30), next]
+    })
+  }, [])
+  const undoRoi = useCallback(() => {
+    setRoiTool(false)
+    setSelections(previous => previous.length > 1 ? previous.slice(0, -1) : previous)
+  }, [])
   const [split, setSplit] = useState(50)
   const [panelTab, setPanelTab] = useState<PanelTab>('layers')
   const [panelOpen, setPanelOpen] = useState(true)
@@ -205,7 +219,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
 
   // 切换切片时重置视图状态
   useEffect(() => {
-    setRoi(null)
+    setSelections([null])
     setRoiTool(false)
     setViewMode('overlay')
     setInterpretation(null)
@@ -383,16 +397,17 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
 
   const handleSaveAnnotation = useCallback(
     async (label: string) => {
-      if (!source?.createAnnotation || !roi) return
+      if (!source?.createAnnotation || !roi || !slide) return
+      const bounds = analysisRegion('rect', roi, slide)!
       setSavingAnnotation(true)
       try {
         await source.createAnnotation({
           type: 'rectangle',
           geometry: {
-            min_x: Math.round(roi.x),
-            min_y: Math.round(roi.y),
-            max_x: Math.round(roi.x + roi.width),
-            max_y: Math.round(roi.y + roi.height),
+            min_x: bounds.x,
+            min_y: bounds.y,
+            max_x: bounds.x + bounds.width,
+            max_y: bounds.y + bounds.height,
           },
           label: label || undefined,
           color: '#F2A03D',
@@ -410,8 +425,30 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
         setSavingAnnotation(false)
       }
     },
-    [source, roi, reload],
+    [source, roi, slide, reload],
   )
+
+  const deleteAnnotation = async (id: string) => {
+    if (!source?.deleteAnnotation || savingAnnotation ||
+        !window.confirm(t('删除这条已保存的标注？识别结果将保留。'))) return
+    setSavingAnnotation(true)
+    try {
+      await source.deleteAnnotation(id)
+      const g = annotations.find(item => item.id === id)?.geometry
+      const region = slide && roi && analysisRegion('rect', roi, slide)
+      if (g && region && g.min_x === region.x && g.min_y === region.y &&
+          g.max_x === region.x + region.width && g.max_y === region.y + region.height) {
+        // Clear the overlapping temporary box only if the user hasn't drawn another one.
+        setSelections(previous => previous[previous.length - 1] === roi ? [...previous.slice(-30), null] : previous)
+      }
+      pushToast('标注已删除', 'success')
+      reload()
+    } catch (err) {
+      pushToast(errorMessage(err), 'error')
+    } finally {
+      setSavingAnnotation(false)
+    }
+  }
 
   const handleExportJob = useCallback(async () => {
     if (!source?.exportJob || !result) return
@@ -436,6 +473,14 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
         dialog: Boolean(document.querySelector('[role="dialog"][aria-modal="true"]')),
       })
       if (!action) return
+      if (action === 'clearRoi' || action === 'undoRoi') {
+        if (action === 'clearRoi' ? !roi : selections.length < 2) return
+        event.preventDefault()
+        stopPlayback()
+        if (action === 'clearRoi') setRoi(null)
+        else undoRoi()
+        return
+      }
       if (action === 'escape') {
         stopPlayback()
         setRoiTool(false)
@@ -466,7 +511,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [togglePlayback, stopPlayback])
+  }, [togglePlayback, stopPlayback, roi, selections.length, setRoi, undoRoi])
 
   const handleSlideChange = useCallback(
     (nextSlideId: string) => {
@@ -607,6 +652,8 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
       pendingJob={pendingJob}
       annotations={annotations}
       onSaveAnnotation={handleSaveAnnotation}
+      onDeleteAnnotation={deleteAnnotation}
+      onSelectAnnotation={bounds => { stopPlayback(); setRoi(bounds); apiRef.current?.fitRect(bounds) }}
       savingAnnotation={savingAnnotation}
       onExportJob={handleExportJob}
       exporting={exporting}
@@ -701,6 +748,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
           roiTool={roiTool}
           onRoiToolToggle={() => { stopPlayback(); setRoiTool((value) => !value) }}
           onClearRoi={() => { stopPlayback(); setRoi(null) }}
+          onUndoRoi={selections.length > 1 ? () => { stopPlayback(); undoRoi() } : undefined}
           hasRoi={Boolean(roi)}
           onZoomIn={() => { stopPlayback(); apiRef.current?.zoomIn() }}
           onZoomOut={() => { stopPlayback(); apiRef.current?.zoomOut() }}

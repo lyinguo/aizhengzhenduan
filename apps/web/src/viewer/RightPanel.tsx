@@ -82,6 +82,8 @@ interface RightPanelProps {
   pendingJob: JobBrief | null
   annotations: AnnotationItem[]
   onSaveAnnotation: (label: string) => void
+  onDeleteAnnotation: (id: string) => void
+  onSelectAnnotation: (bounds: RoiRect) => void
   savingAnnotation: boolean
   onExportJob: () => void
   exporting: boolean
@@ -542,6 +544,8 @@ function RoiTab({
   mode,
   annotations,
   onSaveAnnotation,
+  onDeleteAnnotation,
+  onSelectAnnotation,
   savingAnnotation,
 }: {
   roi: RoiRect | null
@@ -552,6 +556,8 @@ function RoiTab({
   mode: ViewerMode
   annotations: AnnotationItem[]
   onSaveAnnotation: (label: string) => void
+  onDeleteAnnotation: (id: string) => void
+  onSelectAnnotation: (bounds: RoiRect) => void
   savingAnnotation: boolean
 }) {
   useI18n()
@@ -634,6 +640,15 @@ function RoiTab({
                   />
                   <span className="flex-1 truncate">{t(annotation.label || annotation.type)}</span>
                   <span className="font-mono text-[10px] text-ink-400">{t(annotation.type)}</span>
+                  {annotation.type === 'rectangle' && <>
+                    <button type="button" className="text-pine-700" onClick={() => {
+                      const {min_x, min_y, max_x, max_y} = annotation.geometry
+                      if (min_x != null && min_y != null && max_x != null && max_y != null)
+                        onSelectAnnotation({x:min_x, y:min_y, width:max_x-min_x, height:max_y-min_y})
+                    }}>{t('选用')}</button>
+                    <button type="button" className="text-coral-600" disabled={savingAnnotation}
+                      onClick={() => onDeleteAnnotation(annotation.id)}>{t('删除标注')}</button>
+                  </>}
                 </li>
               )))}
             </ul>
@@ -705,6 +720,8 @@ export default function RightPanel({
   pendingJob,
   annotations,
   onSaveAnnotation,
+  onDeleteAnnotation,
+  onSelectAnnotation,
   savingAnnotation,
   onExportJob,
   exporting,
@@ -799,6 +816,8 @@ export default function RightPanel({
             mode={mode}
             annotations={annotations}
             onSaveAnnotation={onSaveAnnotation}
+            onDeleteAnnotation={onDeleteAnnotation}
+            onSelectAnnotation={onSelectAnnotation}
             savingAnnotation={savingAnnotation}
           />
         ) : null)}

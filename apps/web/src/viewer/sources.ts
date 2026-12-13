@@ -326,6 +326,10 @@ export function createProjectSource(projectId: string, slideId: string, selected
       annotations = null
       return created
     },
+    async deleteAnnotation(id) {
+      await api.del(`${slideBase}/annotations/${encodeURIComponent(id)}`)
+      annotations = null
+    },
     async exportJob(jobId) {
       const result = await api.get<{summary?: {streaming?: unknown}}>(`/projects/${projectId}/jobs/${jobId}/result`)
       if (result.summary?.streaming) {

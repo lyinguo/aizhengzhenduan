@@ -148,6 +148,9 @@ export default function RoiLayer({ svgRef, info, roi, roiTool, slide, apiRef, on
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={() => setDraft(null)}
+        onLostPointerCapture={() => setDraft(null)}
+        style={{ touchAction: roiTool ? 'none' : undefined }}
         className={`absolute inset-0 z-10 ${roiTool ? 'cursor-crosshair' : 'pointer-events-none'}`}
       >
         {t(draftRect ? (
@@ -164,11 +167,14 @@ export default function RoiLayer({ svgRef, info, roi, roiTool, slide, apiRef, on
       </div>
 
       {t(roi && info ? (
-        <div className="pointer-events-none absolute left-3 top-3 z-10 rounded-lg bg-canvas/85 px-2.5 py-1 font-mono text-[11px] text-sand-100">
+        <div className="pointer-events-none absolute left-3 top-3 z-20 flex items-center gap-2 rounded-lg bg-canvas/85 px-2.5 py-1 font-mono text-[11px] text-sand-100">
           {t(`ROI ${Math.round(roi.width)}×${Math.round(roi.height)} px · ${formatAreaMm2(
             roi.width * roi.height,
             slide.mpp_x,
           )}`)}
+          <button type="button" aria-label={t('删除选区')} title={t('删除选区')}
+            className="pointer-events-auto rounded px-1.5 text-lg leading-6 hover:bg-white/20"
+            onClick={() => onRoiChange(null)}>×</button>
         </div>
       ) : null)}
     </>

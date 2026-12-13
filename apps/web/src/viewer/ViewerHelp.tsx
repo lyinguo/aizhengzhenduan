@@ -3,6 +3,7 @@ import { t, useI18n } from '../lib/i18n'
 
 const shortcuts = [
   ['Space', '播放或暂停当前演示'], ['B', '开启或退出矩形ROI框选'],
+  ['Delete / Backspace', '删除选区'], ['Ctrl / ⌘ + Z', '撤销选区操作'],
   ['R / 0', '复位到全片视野'], ['+ / −', '放大或缩小切片'],
   ['Esc', '暂停播放、退出框选、关闭弹窗或退出全屏'],
 ]

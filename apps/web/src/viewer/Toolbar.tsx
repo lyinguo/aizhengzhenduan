@@ -2,6 +2,7 @@
 import {
   Columns2,
   Eraser,
+  Undo2,
   Home,
   Layers,
   Maximize2,
@@ -25,6 +26,7 @@ interface ToolbarProps {
   roiTool: boolean
   onRoiToolToggle: () => void
   onClearRoi: () => void
+  onUndoRoi?: () => void
   hasRoi: boolean
   onZoomIn: () => void
   onZoomOut: () => void
@@ -72,6 +74,7 @@ export default function Toolbar({
   roiTool,
   onRoiToolToggle,
   onClearRoi,
+  onUndoRoi,
   hasRoi,
   onZoomIn,
   onZoomOut,
@@ -128,12 +131,14 @@ export default function Toolbar({
         onClick={onRoiToolToggle}
       />
       {hasRoi ? <ToolButton
-        label={t("清除 ROI")}
+        label={t("删除选区")}
         hint="清除 ROI"
         icon={<Eraser className="h-4 w-4" />}
         disabled={disabled || !hasRoi}
         onClick={onClearRoi}
       /> : null}
+      {onUndoRoi && <ToolButton label={t('撤销')} hint="撤销选区操作" icon={<Undo2 className="h-4 w-4" />}
+        disabled={disabled} onClick={onUndoRoi} />}
 
       <span className="mx-1 h-5 w-px shrink-0 bg-sand-300" />
 
