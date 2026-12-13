@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Bell, CheckCheck, ExternalLink, RefreshCw, X } from 'lucide-react'
-import { api, tokenStore } from '../lib/api'
+import { api, apiFetch, tokenStore } from '../lib/api'
 import { t, useI18n } from '../lib/i18n'
 import { pushToast } from './ui'
 import { formatRemaining, startTaskPolling, refreshTaskNotifications, TASKS_CHANGED, taskDestination, taskStateLabel, type TaskFeed, type TaskNotice } from '../lib/taskNotifications'
@@ -43,7 +43,7 @@ export function TaskNotificationProvider({children}: {children: ReactNode}) {
   useEffect(() => {
     if (!token) return
     const controller = startTaskPolling({
-      fetchFeed: () => api.get<TaskFeed>('/notifications/jobs'),
+      fetchFeed: signal => apiFetch<TaskFeed>('/notifications/jobs', {signal, cache: 'no-store'}),
       authorized: () => tokenStore.get() === token,
       seen: storedSeen,
       remember: (user, ids) => { try { localStorage.setItem('lamina_task_notified:' + user, JSON.stringify(ids)) } catch { /* Private storage is optional. */ } },
@@ -55,10 +55,12 @@ export function TaskNotificationProvider({children}: {children: ReactNode}) {
     const resume = () => { void controller.refresh() }
     window.addEventListener(TASKS_CHANGED, resume)
     window.addEventListener('focus', resume)
+    window.addEventListener('online', resume)
     document.addEventListener('visibilitychange', resume)
     return () => {
       controller.stop(); window.clearInterval(timer)
       window.removeEventListener(TASKS_CHANGED, resume); window.removeEventListener('focus', resume)
+      window.removeEventListener('online', resume)
       document.removeEventListener('visibilitychange', resume)
     }
   }, [token])

@@ -1,6 +1,6 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict')
 const root=path.resolve(__dirname,'..'),modules=path.join(root,'apps/web/node_modules'),ts=require(path.join(modules,'typescript'))
-const scope={exports:{},window:{dispatchEvent(){}},Event}
+const scope={exports:{},window:{dispatchEvent(){},setTimeout,clearTimeout},Event,AbortController}
 const source=ts.transpileModule(fs.readFileSync(path.join(root,'apps/web/src/lib/taskNotifications.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
 vm.runInNewContext(source,scope)
 const {notificationDelta,startTaskPolling,taskDestination}=scope.exports
@@ -45,6 +45,24 @@ async function test(){
  await first
  assert.equal(requests,2,'coalesce refresh requests without losing the latest status')
  inFlight.stop()
+ // A half-open connection must not suppress every subsequent polling cycle.
+ let expire, delay, stalled=0, recovered=0
+ scope.window.setTimeout=(fn,ms)=>{expire=fn;delay=ms;return 1}
+ scope.window.clearTimeout=()=>{}
+ const flaky=startTaskPolling({...options,
+  fetchFeed:signal=>stalled ? Promise.resolve(feed([])) : new Promise((_,reject)=>{
+   signal.addEventListener('abort',()=>reject(signal.reason))
+  }),
+  onError:()=>stalled++,onFeed:()=>recovered++})
+ const hanging=flaky.refresh()
+ assert.equal(delay,8000)
+ expire()
+ await hanging
+ assert.equal(stalled,1)
+ await flaky.refresh()
+ assert.equal(recovered,1)
+ flaky.stop()
+ Object.assign(scope.window,{setTimeout,clearTimeout})
  const app=fs.readFileSync(path.join(root,'apps/web/src/App.tsx'),'utf8')
  assert.ok(app.indexOf('<TaskNotificationProvider>')<app.indexOf('<Routes>')&&app.indexOf('</TaskNotificationProvider>')>app.indexOf('</Routes>'))
  const viewer=fs.readFileSync(path.join(root,'apps/web/src/pages/portal/ViewerPage.tsx'),'utf8')

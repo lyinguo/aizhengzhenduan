@@ -66,7 +66,7 @@ export function taskStateLabel(state: string, device?: string) {
 }
 
 export function startTaskPolling(options: {
-  fetchFeed: () => Promise<TaskFeed>
+  fetchFeed: (signal: AbortSignal) => Promise<TaskFeed>
   authorized: () => boolean
   seen: (user: string) => string[] | null
   remember: (user: string, ids: string[]) => void
@@ -76,13 +76,17 @@ export function startTaskPolling(options: {
   onSummary: (count: number, initial: boolean) => void
 }) {
   let alive = true, busy = false, pending = false
+  let request: AbortController | null = null
   let memorySeen: string[] | null = null
   const refresh = async () => {
     if (!alive) return
     if (busy) { pending = true; return }
     busy = true
+    // Bound only the inbox read. Never abort an analysis or a submission.
+    request = new AbortController()
+    const timeout = window.setTimeout(() => request?.abort(), 8000)
     try {
-      const feed = await options.fetchFeed()
+      const feed = await options.fetchFeed(request.signal)
       if (!alive || !options.authorized()) return
       const delta = notificationDelta(feed, options.seen(feed.user_id) || memorySeen)
       if (delta.initial && feed.unread_count) options.onSummary(feed.unread_count, true)
@@ -93,6 +97,8 @@ export function startTaskPolling(options: {
       options.onFeed(feed)
     } catch { if (alive && options.authorized()) options.onError() }
     finally {
+      window.clearTimeout(timeout)
+      request = null
       busy = false
       if (pending && alive && options.authorized()) {
         pending = false
@@ -100,5 +106,5 @@ export function startTaskPolling(options: {
       }
     }
   }
-  return {refresh, stop: () => { alive = false }}
+  return {refresh, stop: () => { alive = false; request?.abort() }}
 }
