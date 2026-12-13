@@ -78,6 +78,21 @@ for(const location of ['/console','/console/viewer']){
   const shell=renderToStaticMarkup(React.createElement(StaticRouter,{location},React.createElement(ConsoleShell)))
   assert.match(shell,/<header[^>]*>[\s\S]*退出登录[\s\S]*<\/header>/,'keep sign-out clear of lower-left translation notices')
 }
+for (const location of ['/console/releases','/console/training/new','/console/portal-models']) {
+  const shell=renderToStaticMarkup(React.createElement(StaticRouter,{location},React.createElement(ConsoleShell)))
+  const links=shell.split('<details')[0]
+  for(const path of ['data-center','catalog','training','evaluations','model-versions','releases']){
+    assert.ok(links.includes('href="/console/'+path+'"'),path+' should be visible without expanding a menu')
+  }
+  assert.equal((links.match(/bg-pine-600 text-white/g)||[]).length,1)
+  assert.doesNotMatch(links,/旧版训练台|旧版数据集/)
+}
+const Dashboard=compile('pages/console/DashboardPage.tsx',{
+  '../../lib/api':{},'../../components/ui':ui,'../../lib/i18n':i18n,'../../components/console/utils':{}
+}).default
+const dashboard=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/console'},React.createElement(Dashboard)))
+assert.deepEqual(Array.from(dashboard.matchAll(/href="\/console\/([^"]+)"/g),m=>m[1]),['slides','jobs','data-center','training/new','evaluations','releases'])
+assert.doesNotMatch(dashboard,/\/admin\/overview|正在加载平台统计/)
 const home=fs.readFileSync(path.join(root,'apps/web/src/pages/portal/HomePage.tsx'),'utf8')
 assert.doesNotMatch(home,/StatsBand|ClosingCta|WorkflowSteps|HeroSection/)
 assert.match(home,/<details id="data"/);assert.match(home,/if \(location.hash === '#workspace'\) return <ViewerPage/)
