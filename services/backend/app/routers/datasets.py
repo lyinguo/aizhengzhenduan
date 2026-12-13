@@ -16,6 +16,7 @@ from app.core.db import get_db
 from app.core.deps import get_current_user, record_audit, require_project_access
 from app.core.errors import AppError
 from app.models.entities import Dataset, DatasetItem, Membership, Slide, User
+from app.models.lifecycle import DatasetProfile
 from app.services.synthetic import generate_slide, sample_patches
 
 settings = get_settings()
@@ -112,12 +113,17 @@ def _get_dataset(db: Session, dataset_id: str) -> Dataset:
 
 
 def _require_read(db: Session, user: User, dataset: Dataset) -> None:
-    # 无 project_id 的数据集对登录用户开放
+    profile=db.get(DatasetProfile,dataset.id)
+    if profile and (profile.source_info or {}).get("format_version")==2 and not user.is_superuser:
+        raise AppError("FORBIDDEN","请使用管理员账号访问受管数据集",403)
     if dataset.project_id:
         require_project_access(dataset.project_id, db, user)
 
 
 def _require_write(db: Session, user: User, dataset: Dataset) -> None:
+    profile=db.get(DatasetProfile,dataset.id)
+    if profile and (profile.source_info or {}).get("format_version")==2:
+        raise AppError("MANAGED_DATASET","请通过数据集管理中心按对应任务规范操作",409)
     if dataset.project_id:
         require_project_access(dataset.project_id, db, user, min_role="researcher")
 
@@ -181,6 +187,9 @@ def list_datasets(
         stmt = stmt.where(
             or_(Dataset.project_id.in_(member_project_ids), Dataset.project_id.is_(None))
         )
+    if not user.is_superuser:
+        stmt=stmt.where(~Dataset.id.in_(select(DatasetProfile.dataset_id).where(
+            DatasetProfile.source_info["format_version"].as_integer()==2)))
     if task_type:
         stmt = stmt.where(Dataset.task_type == task_type)
     if q:

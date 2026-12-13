@@ -9,6 +9,8 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models.entities import Dataset, DatasetItem, TrainingRun, ModelVersion
 from app.models.lifecycle import DatasetProfile, DatasetRevision
+from app.services.dataset_format import (labels as class_keys, check_image, parse_manifest, annotate_errors,
+                                          preset_labels)
 
 KINDS = {'tissue_mask':'segmentation','tissue_semantic':'classification','tumor_heatmap':'classification',
  'nuclei_segmentation':'instance','patch_index':'embedding','similar_patches':'embedding',
@@ -39,62 +41,141 @@ def image_info(path,wsi=False):
         im.load(); arr=np.asarray(im.convert('RGB'))
         return im.width,im.height,hashlib.sha256(arr.tobytes()+str(arr.shape).encode()).hexdigest()
 def validate_items(items,profile):
-    errors=[];warnings=[]; hashes={}; groups={};splits={'train':0,'val':0,'test':0};labels={};records=[]
-    schema=profile.label_schema or []
-    allowed={str(v['key'] if isinstance(v,dict) else v) for v in schema}
+    errors=[]; warnings=[]; hashes={}; groups={}; splits={'train':0,'val':0,'test':0}; labels={}; records=[]
+    split_labels={key:set() for key in splits}
+    allowed=set(class_keys(profile.label_schema or []))
     mode=KINDS[profile.kind]
+    source=profile.source_info or {}
+    strict=source.get("format_version")==2
+    contains_wsi=False
+    group_samples={}
     for item in items:
-        meta=dict(item.meta_json or {}); record={'id':item.id,'image_path':item.image_path,'label':item.label,'split':item.split,'meta':meta}
+        meta=dict(item.meta_json or {})
+        record={'id':item.id,'image_path':item.image_path,'label':item.label,'split':item.split,'meta':meta}
+        asset="image"
         try:
             path=Path(item.image_path)
-            width,height,pixel_hash=image_info(path,meta.get('data_type')=='wsi')
-            digest=sha(path); meta.update(width=width,height=height,sha256=digest,pixel_sha256=pixel_hash)
+            wsi=meta.get('data_type')=='wsi'
+            contains_wsi |= wsi
+            if wsi and path.suffix.lower() not in {".tif",".tiff",".svs",".ndpi",".mrxs",".scn",".bif"}:
+                raise ValueError("WSI 请使用支持的切片格式，例如 TIFF、SVS 或 NDPI")
+            standard=strict or meta.get("format_version")==2
+            if not wsi:
+                check_image(path, target="rgb" if standard else None)
+            width,height,pixel_hash=image_info(path,wsi)
+            digest=sha(path)
+            meta.update(width=width,height=height,sha256=digest,pixel_sha256=pixel_hash)
             duplicate=hashes.get(pixel_hash or digest)
-            if duplicate: errors.append({'sample':item.id,'code':'DUPLICATE_IMAGE','other':duplicate})
+            if duplicate:
+                errors.append({'sample':item.id,'code':'DUPLICATE_IMAGE','other':duplicate})
             hashes[pixel_hash or digest]=item.id
-            group=str(meta.get('group_id') or item.slide_id or '')
+            group=str(meta.get('group_id') or item.slide_id or '').strip()
             if not group:errors.append({'sample':item.id,'code':'MISSING_SOURCE_GROUP'})
-            if group and group in groups and groups[group]!=item.split:errors.append({'sample':item.id,'code':'GROUP_SPLIT_LEAKAGE','group':group})
-            if group:groups[group]=item.split
-            if item.split not in splits:raise ValueError('INVALID_SPLIT')
-            splits[item.split]+=1;labels[item.label]=labels.get(item.label,0)+1
-            if mode=='classification' and (not item.label or (allowed and item.label not in allowed)):raise ValueError('LABEL_SCHEMA_MISMATCH')
+            if group and group in groups and groups[group]!=item.split:
+                errors.append({'sample':item.id,'code':'GROUP_SPLIT_LEAKAGE','group':group,'other':group_samples[group]})
+            if group:
+                groups[group]=item.split
+                group_samples[group]=item.id
+            if item.split not in splits:raise ValueError('划分应为 train、val 或 test')
+            if mode=='classification':
+                if not item.label or (allowed and item.label not in allowed):
+                    raise ValueError(f"类别 {item.label or '（空）'} 不在标签表中，请修改 label 或更新类别定义")
+                split_labels[item.split].add(item.label)
             if mode=='segmentation':
-                mask=Path(meta.get('mask_path',''))
+                asset="mask_path"
+                mask=Path(meta.get(asset,''))
+                check_image(mask)
                 with Image.open(mask) as im:
-                    arr=np.asarray(im);im.load()
-                    if arr.ndim!=2 or im.size!=(width,height):raise ValueError('MASK_SHAPE_MISMATCH')
-                    values=set(map(int,np.unique(arr)))
+                    arr=np.asarray(im)
+                    if arr.ndim!=2 or im.size!=(width,height) or arr.dtype.kind not in "biu":
+                        raise ValueError(f"请提供与原图同尺寸 {width}×{height} 的单通道整数掩码")
                     expected={int(x) for x in allowed}
-                    if not expected or not values<=expected:raise ValueError('MASK_LABEL_MISMATCH')
+                    if not expected or not set(map(int,np.unique(arr)))<=expected:
+                        raise ValueError("掩码存在未声明的像素值，请按标签表重新编码")
                 meta['mask_sha256']=sha(mask)
             if mode=='paired_image':
-                paired=Path(meta.get('paired_path',''));pw,ph,_=image_info(paired)
-                if (pw,ph)!=(width,height):raise ValueError('PAIRED_IMAGE_SHAPE_MISMATCH')
+                asset="paired_path"
+                paired=Path(meta.get(asset,''))
+                check_image(paired,target=profile.kind if standard else None)
+                pw,ph,pair_hash=image_info(paired)
+                if (pw,ph)!=(width,height):
+                    raise ValueError(f"配对图尺寸 {pw}×{ph} 不符，请配准至 {width}×{height}")
+                if standard and pixel_hash==pair_hash:
+                    raise ValueError("配对图与输入图像相同，请提供对应的目标染色图")
                 meta['paired_sha256']=sha(paired)
             if mode=='instance':
-                p=Path(meta.get('annotation_path',''));annotation=json.loads(p.read_text())
-                for row in annotation.get('instances',[]):
+                asset="annotation_path"
+                p=Path(meta.get(asset,''))
+                if p.stat().st_size>16*1024**2:
+                    raise ValueError("标注超过 16 MiB，请拆分图块及对应标注")
+                annotation=json.loads(p.read_text(encoding="utf-8-sig"))
+                if not isinstance(annotation,dict) or not isinstance(annotation.get("instances"),list):
+                    raise ValueError("请在 JSON 中提供 instances 数组")
+                if standard and annotation.get("sample_id")!=meta.get("sample_id"):
+                    raise ValueError("标注的 sample_id 与清单 id 不一致，请核对对应关系")
+                for index,row in enumerate(annotation["instances"],1):
+                    if not isinstance(row,dict):
+                        raise ValueError(f"第 {index} 个实例须为含 type 和 points 的对象")
                     points=np.asarray(row.get('points',[]),dtype=float)
-                    if points.ndim!=2 or points.shape[0]<3 or points.shape[1]!=2 or not np.isfinite(points).all():raise ValueError('INVALID_INSTANCE_POLYGON')
-                    if (points<0).any() or (points[:,0]>=width).any() or (points[:,1]>=height).any():raise ValueError('INSTANCE_OUTSIDE_IMAGE')
-                    if allowed and str(row.get('type')) not in allowed:raise ValueError('INSTANCE_LABEL_MISMATCH')
-                if 'instances' not in annotation:raise ValueError('MISSING_INSTANCE_ANNOTATIONS')
+                    if points.ndim!=2 or points.shape[0]<3 or points.shape[1]!=2 or not np.isfinite(points).all():
+                        raise ValueError(f"第 {index} 个实例请提供至少三个有效 [x,y] 坐标")
+                    x,y=points.T
+                    if (points<0).any() or (x>=width).any() or (y>=height).any():
+                        raise ValueError(f"第 {index} 个轮廓越界，请使用 {width}×{height} 原图坐标")
+                    if abs(np.dot(x,np.roll(y,1))-np.dot(y,np.roll(x,1))) < 1e-8:
+                        raise ValueError(f"第 {index} 个轮廓面积为零，请修正多边形")
+                    if not row.get('type') or (allowed and str(row['type']) not in allowed):
+                        raise ValueError(f"第 {index} 个实例类别不符，请按类别表填写 type")
                 meta['annotation_sha256']=sha(p)
-            record['meta']=meta;records.append(record)
-        except Exception as exc:errors.append({'sample':item.id,'code':'INVALID_SAMPLE','reason':str(exc)[:180]})
+                meta['instances']=len(annotation["instances"])
+            splits[item.split]+=1
+            labels[item.label]=labels.get(item.label,0)+1
+            if isinstance(item,DatasetItem):
+                item.meta_json=meta
+            records.append(record)
+        except Exception as exc:
+            reason=str(exc) if type(exc) is ValueError else "图片或标注无法完整读取，请检查格式、文件内容及对应路径后重新导出"
+            errors.append({'sample':item.id,'code':'INVALID_SAMPLE','asset':asset,'reason':reason[:240]})
     if not items:errors.append({'code':'EMPTY_DATASET'})
     if not all(splits.values()):errors.append({'code':'INDEPENDENT_SPLITS_REQUIRED'})
     if mode=='classification' and len(labels)<2:errors.append({'code':'AT_LEAST_TWO_CLASSES_REQUIRED'})
-    source=profile.source_info or {}
+    if strict and mode=='classification' and not contains_wsi:
+        for split,present in split_labels.items():
+            missing=sorted(allowed-present)
+            if missing:
+                errors.append({'code':'MISSING_SPLIT_LABELS','split':split,'missing':missing,
+                               'reason':f"{split} 缺少类别 {', '.join(missing)}，请补充独立来源样本"})
+    if strict and profile.kind=='tumor_heatmap' and 'tumor' not in labels:
+        errors.append({'code':'TUMOR_REQUIRED','reason':'肿瘤概率图需要 tumor 类别和至少一种非肿瘤类别'})
     if not source.get('source') or not source.get('license'):errors.append({'code':'SOURCE_AND_LICENSE_REQUIRED'})
-    warnings.append('分组隔离依据上传者提供的来源分组；未经患者身份核验，不构成患者独立性或临床验证。')
+    warnings.append('来源分组由上传者提供，请核实同一患者未跨划分。')
+    if mode=='paired_image':
+        warnings.append('已核对配对文件与尺寸，请人工复核组织位置是否配准。')
+    annotate_errors(errors,items)
     return {'state':'ready' if not errors else 'invalid','errors':errors,'warnings':warnings,'samples':len(records),
-      'splits':splits,'labels':labels,'group_count':len(groups),'records':records,'kind':profile.kind,'task':mode,'source':source}
+      'splits':splits,'labels':labels,'group_count':len(groups),'records':records,'kind':profile.kind,'task':mode,'source':source,
+      'contains_wsi':contains_wsi,'split_labels':{k:sorted(v) for k,v in split_labels.items()}}
 def validate_dataset(db,dataset):
     profile=profile_for(db,dataset);items=list(db.scalars(select(DatasetItem).where(DatasetItem.dataset_id==dataset.id)))
-    report=validate_items(items,profile);profile.validation={k:v for k,v in report.items() if k!='records'}
+    report=validate_items(sorted(items,key=lambda it:it.created_at),profile)
+    if (profile.source_info or {}).get("format_version")==2 and profile.kind in ("nuclei_segmentation","fine_tissue","lung_segmentation"):
+        expected=preset_labels(db)[profile.kind]
+        if set(class_keys(profile.label_schema))!=set(expected):
+            report["errors"].append({"code":"PRESET_CLASSES","reason":"请使用预置类别 " + "、".join(expected)})
+            report["state"]="invalid"
+    profile.validation={k:v for k,v in report.items() if k!='records'}
     dataset.state=report['state'];db.flush();return report
+def check_batch(db,dataset,created):
+    report=validate_dataset(db,dataset)
+    if any((item.meta_json or {}).get("format_version")==2 for item in created) or (profile_for(db,dataset).source_info or {}).get("format_version")==2:
+        ids={item.id for item in created}
+        issues=[e for e in report["errors"] if (e.get("sample") in ids or e.get("other") in ids) and
+                e["code"] in {"INVALID_SAMPLE","DUPLICATE_IMAGE","GROUP_SPLIT_LEAKAGE","MISSING_SOURCE_GROUP"}]
+        if issues:
+            raise AppError("INVALID_BATCH","本批未保存，请修正后重新上传",422,{"issues":issues})
+    return {k:v for k,v in report.items() if k!="records"}
+
+
 def import_archive(db,dataset,stream):
     """One manifest plus image/mask/pair/instance files. Never extract arbitrary paths."""
     root=root_for(dataset.id)/'imports'/uuid.uuid4().hex;root.mkdir(parents=True)
@@ -102,31 +183,60 @@ def import_archive(db,dataset,stream):
     try:
         with zipfile.ZipFile(stream) as z:
             members=z.infolist()
-            if len(members)>5000 or sum(m.file_size for m in members)>512*1024*1024:raise ValueError('ARCHIVE_LIMIT_EXCEEDED')
+            if len(members)>5000 or sum(m.file_size for m in members)>512*1024*1024:raise ValueError('ZIP 解压后最多 512 MiB、5000 项，请分批上传')
+            files=set()
             for m in members:
+                if "\\" in m.filename or ".." in Path(m.filename).parts or len(m.filename)>240 or ":" in m.filename:
+                    raise ValueError("ZIP 路径不合法，请使用不含上级目录的短相对路径")
+                if not m.is_dir():
+                    if m.filename!=Path(m.filename).as_posix() or m.filename in files:
+                        raise ValueError(f"ZIP 内路径重复或不规范 {m.filename}")
+                    files.add(m.filename)
                 target=(root/m.filename).resolve()
-                if not target.is_relative_to(root.resolve()) or m.filename.startswith('/') or (m.external_attr>>16)&0o170000==0o120000:raise ValueError('UNSAFE_ARCHIVE_PATH')
-                if m.compress_size and m.file_size/m.compress_size>500:raise ValueError('ARCHIVE_COMPRESSION_LIMIT')
+                if not target.is_relative_to(root.resolve()) or m.filename.startswith('/') or (m.external_attr>>16)&0o170000==0o120000:raise ValueError(f'{m.filename} 路径不安全，请使用相对路径并移除软链接')
+                if m.compress_size and m.file_size/m.compress_size>500:raise ValueError(f'{m.filename} 压缩比过高，请使用存储模式重新打包')
                 if not m.is_dir():
                     target.parent.mkdir(parents=True,exist_ok=True)
                     with z.open(m) as src,target.open('wb') as dst:shutil.copyfileobj(src,dst)
         if not (root/'manifest.json').is_file():raise ValueError('ZIP根目录缺少manifest.json；普通分类图片可使用直接上传图片入口。')
-        manifest=json.loads((root/'manifest.json').read_text(encoding='utf-8'))
+        if (root/"manifest.json").stat().st_size>8*1024**2:
+            raise ValueError("manifest.json 超过 8 MiB，请拆分数据包")
+        manifest=json.loads((root/'manifest.json').read_text(encoding='utf-8-sig'))
+        profile=profile_for(db,dataset)
+        known={m.get("sample_id"):m.get("filename") for m in db.scalars(select(DatasetItem.meta_json).where(DatasetItem.dataset_id==dataset.id)) if m}
+        strict,used=parse_manifest(manifest,profile,KINDS[profile.kind],known)
+        if strict:
+            missing=set(used)-(files-{"manifest.json"})
+            if missing:
+                name=sorted(missing)[0]
+                raise ValueError(f"样本 {used[name]} 缺少文件 {name}，请补齐文件或修正 manifest.json 路径和大小写")
+            orphan=files-{"manifest.json"}-set(used)
+            if orphan:
+                raise ValueError(f"{sorted(orphan)[0]} 未列入清单，请补充对应样本或移除多余文件")
         provenance=manifest.get('provenance') or {}
         if not isinstance(provenance,dict) or len(canonical(provenance))>65536:raise ValueError('INVALID_PROVENANCE')
         for entry in manifest['samples']:
             def asset(key):
                 value=entry.get(key)
                 if not value:return None
+                if not isinstance(value,str) or value not in files or value=="manifest.json":
+                    raise ValueError(f"样本 {entry.get('id',entry.get('image'))} 找不到 {key} 文件 {str(value)[:105]}，请核对清单路径和大小写")
                 target=(root/value).resolve()
                 if not target.is_relative_to(root.resolve()) or not target.is_file():raise ValueError('MISSING_OR_UNSAFE_ASSET:'+key)
                 return str(target)
             meta={'group_id':str(entry.get('group_id','')),'filename':entry.get('image'),'data_type':entry.get('data_type','patch')}
+            meta["sample_id"]=entry.get("id") or uuid.uuid4().hex
+            meta["format_version"]=2 if strict else 1
+            meta["batch_id"]=root.name
+            if strict:
+                meta["data_type"]=profile.data_type
             if 'source_index' in entry:meta['source_index']=entry['source_index']
             image_path=asset('image')
-            if entry.get('sha256') and sha(image_path)!=entry['sha256']:raise ValueError('DECLARED_IMAGE_HASH_MISMATCH')
+            if entry.get('sha256') and sha(image_path)!=entry['sha256']:raise ValueError(f"{entry['image']} 摘要不匹配，请核对文件并重新计算 SHA-256")
             for field,key in [('mask_path','mask'),('paired_path','paired_image'),('annotation_path','annotation')]:
-                if entry.get(key):meta[field]=asset(key)
+                if entry.get(key):
+                    meta[field]=asset(key)
+                    meta[field+"_name"]=entry[key]
             item=DatasetItem(dataset_id=dataset.id,image_path=image_path,label=str(entry.get('label','')),split=entry.get('split','train'),meta_json=meta)
             db.add(item);created.append(item)
         profile=profile_for(db,dataset)
@@ -134,11 +244,16 @@ def import_archive(db,dataset,stream):
         history.append({'manifest_sha256':sha(root/'manifest.json'),'provenance':provenance,'samples':len(created)})
         profile.source_info={**(profile.source_info or {}),'imports':history}
         db.flush();dataset.source='upload';dataset.item_count=db.query(DatasetItem).filter_by(dataset_id=dataset.id).count()
-        return len(created)
+        report=check_batch(db,dataset,created)
+        return len(created), report
     except Exception as exc:
+        db.rollback()
         # Only this generated import directory is removed, never caller-provided paths.
         if root.parent==root_for(dataset.id)/'imports':shutil.rmtree(root,ignore_errors=True)
-        raise AppError('DATASET_IMPORT_FAILED',str(exc)[:240],422) from exc
+        if isinstance(exc,AppError):raise
+        message=str(exc)[:320] if isinstance(exc,ValueError) else "请检查 ZIP 是否损坏以及清单中的文件名和类型"
+        if isinstance(exc,json.JSONDecodeError):message=f"manifest.json 第 {exc.lineno} 行第 {exc.colno} 列不是合法 JSON，请修正语法"
+        raise AppError('DATASET_IMPORT_FAILED',message,422) from exc
 def make_revision(db,dataset,version,preprocess,user_id):
     if db.scalar(select(DatasetRevision).where(DatasetRevision.dataset_id==dataset.id,DatasetRevision.version==version)):raise AppError('VERSION_EXISTS','数据集版本已存在',409)
     report=validate_dataset(db,dataset)
@@ -169,6 +284,7 @@ def make_revision(db,dataset,version,preprocess,user_id):
         processed_hashes[digest]=sample['id']
     report['samples']=len(samples);report['splits']={key:sum(x['split']==key for x in samples) for key in ('train','val','test')}
     report['labels']={key:sum(x['label']==key for x in samples) for key in sorted({x['label'] for x in samples})}
+    report["split_labels"]={part:sorted({s["label"] for s in samples if s["split"]==part}) for part in ("train","val","test")}
     manifest={'schema_version':1,'kind':report['kind'],'task':report['task'],'samples':samples,'validation':report,'preprocess':preprocess}
     digest=hashlib.sha256(canonical(manifest).encode()).hexdigest()
     (target/'manifest.json').write_text(canonical(manifest),encoding='utf-8')
@@ -191,14 +307,16 @@ def preprocess_samples(root,samples,config,task):
                 for key,hash_key in [('image_path','sha256'),('mask_path','mask_sha256'),('paired_path','paired_sha256')]:
                     origin=sample['image_path'] if key=='image_path' else sample['meta'].get(key)
                     if not origin:continue
-                    im=Image.open(origin);im=im.convert('RGB') if key!='mask_path' else im
+                    im=Image.open(origin)
+                    if key=='image_path':im=im.convert('RGB')
                     im=im.crop(box)
                     if size:im=im.resize((size,size),Image.Resampling.NEAREST if key=='mask_path' else Image.Resampling.BILINEAR)
                     if key=='mask_path' and mapping:
                         arr=np.asarray(im).copy();converted=arr.copy()
                         for old,new in mapping.items():converted[arr==int(old)]=int(new)
                         im=Image.fromarray(converted)
-                    path=root/f'{sample["id"]}-{x}-{y}-{key}.png';im.save(path)
+                    suffix='.tif' if im.mode in ('F','I','I;16B') else '.png'
+                    path=root/f'{sample["id"]}-{x}-{y}-{key}{suffix}';im.save(path)
                     if key=='image_path':record[key]=str(path)
                     else:record['meta'][key]=str(path)
                     record['meta'][hash_key]=sha(path)

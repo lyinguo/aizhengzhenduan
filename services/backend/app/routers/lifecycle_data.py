@@ -2,7 +2,8 @@
 from typing import Annotated
 from pathlib import Path
 import hashlib, random
-from fastapi import APIRouter, Depends, File, UploadFile, Form
+from fastapi import APIRouter, Depends, File, UploadFile, Form, Query, Response
+from app.services.dataset_format import labels, matching, preset_labels, NAMES
 from pydantic import BaseModel,Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -24,7 +25,8 @@ def get_dataset(db,id):
     if not row:raise AppError('NOT_FOUND','数据集不存在',404)
     return row
 def editable(db,id):
-    row=get_dataset(db,id)
+    row=db.scalar(select(Dataset).where(Dataset.id==id).with_for_update())
+    if not row:raise AppError('NOT_FOUND','数据集不存在',404)
     if row.state in {'archived','deleted'}:raise AppError('DATASET_ARCHIVED','请先恢复归档或回收站数据集',409)
     return row
 def audit(db,user,action,id,detail=None):record_audit(db,actor_id=user.id,action=action,resource_type='dataset',resource_id=id,detail=detail or {})
@@ -41,6 +43,27 @@ class Create(BaseModel):
     description:str=''
     source_info:dict=Field(default_factory=dict)
     label_schema:list=Field(default_factory=list)
+    version:str|None=Field(default=None,max_length=64,pattern=r'^[a-zA-Z0-9][a-zA-Z0-9._-]*$')
+
+
+def metadata_for(body,previous=None):
+    try:
+        keys=labels(body.label_schema)
+    except ValueError as exc:
+        raise AppError("INVALID_CLASSES",str(exc),422) from exc
+    info=dict(body.source_info)
+    if previous:
+        info["imports"]=previous.get("imports",[])
+    if body.version or (previous or {}).get("format_version")==2:
+        info.update(format_version=2,draft_version=body.version or previous["draft_version"])
+        if not body.name.strip() or any(not isinstance(info.get(k),str) or not info[k].strip() for k in ("source","license")):
+            raise AppError("SOURCE_REQUIRED","请填写数据集名称、数据来源和使用授权",422)
+        if KINDS[body.kind] in ("classification","instance","segmentation") and not keys:
+            raise AppError("MISSING_LABELS","请填写类别表或使用预置标签",422)
+        if body.kind=="tumor_heatmap" and "tumor" not in keys:
+            raise AppError("MISSING_TUMOR","肿瘤分析类别须包含 tumor",422)
+    return info
+
 class RevCreate(BaseModel):
     version:str=Field(min_length=1,max_length=64,pattern=r'^[a-zA-Z0-9._-]+$')
     preprocess:dict=Field(default_factory=dict)
@@ -63,26 +86,41 @@ class SlideImport(BaseModel):
 @router.get('/categories')
 def categories(db:DB,user:Admin):
     from app.routers.jobs import KIND_LABELS
-    return {'items':[{'kind':key,'name':KIND_LABELS[key],'task':task} for key,task in KINDS.items()]}
+    suggested=preset_labels(db)
+    return {"items":[{"kind":key,"name":NAMES.get(key,KIND_LABELS[key]),"task":KINDS[key],
+                      "classes":suggested.get(key,[])} for key in [*NAMES,*[k for k in KINDS if k not in NAMES]]]}
 @router.get('/datasets')
 def listing(db:DB,user:Admin):return {'items':[payload(db,x) for x in db.scalars(select(Dataset).order_by(Dataset.created_at.desc()))]}
 @router.post('/datasets',status_code=201)
 def create(body:Create,db:DB,user:Admin):
     if body.kind not in KINDS:raise AppError('INVALID_CATEGORY','只能使用现有功能类别',422)
-    row=Dataset(name=body.name,description=body.description,task_type=KINDS[body.kind],state='pending',source='upload',created_by=user.id)
-    db.add(row);db.flush();db.add(DatasetProfile(dataset_id=row.id,kind=body.kind,data_type=body.data_type,source_info=body.source_info,label_schema=body.label_schema))
+    info=metadata_for(body)
+    row=Dataset(name=body.name.strip(),description=body.description,task_type=KINDS[body.kind],state='pending',source='upload',created_by=user.id)
+    db.add(row);db.flush();db.add(DatasetProfile(dataset_id=row.id,kind=body.kind,data_type=body.data_type,source_info=info,label_schema=body.label_schema))
     audit(db,user,'dataset.lifecycle.create',row.id);db.commit();return payload(db,row)
 @router.get('/datasets/{id}')
-def detail(id:str,db:DB,user:Admin):return payload(db,get_dataset(db,id))
+def detail(id:str,db:DB,user:Admin):
+    row=get_dataset(db,id)
+    result=payload(db,row)
+    profile=profile_for(db,row)
+    result["matching"]=matching(db,profile,profile.validation or {})
+    for revision in result["revisions"]:
+        match=matching(db,profile,revision["validation"])
+        params=revision["preprocess"]
+        revision["training_models"]=[m["id"] for m in match["models"] if m["trainable"]
+            and m["size"]==params.get("input_size") and m["normalization"]==params.get("normalization")]
+    return result
 @router.patch('/datasets/{id}')
 def update(id:str,body:Create,db:DB,user:Admin):
     row=editable(db,id);p=profile_for(db,row)
     if body.kind!=p.kind:raise AppError('CATEGORY_IMMUTABLE','数据集类别不能变更，请创建新的数据集',422)
-    row.name=body.name;row.description=body.description;p.source_info=body.source_info;p.label_schema=body.label_schema;p.data_type=body.data_type;p.validation={};row.state='pending'
+    row.name=body.name.strip();row.description=body.description;p.source_info=metadata_for(body,p.source_info);p.label_schema=body.label_schema;p.data_type=body.data_type;p.validation={};row.state='pending'
     audit(db,user,'dataset.lifecycle.update',id);db.commit();return payload(db,row)
 @router.post('/datasets/{id}/import',status_code=201)
 def upload(id:str,db:DB,user:Admin,file:Annotated[UploadFile,File()]):
-    row=editable(db,id);count=import_archive(db,row,file.file);report=validate_dataset(db,row)
+    if not (file.filename or "").lower().endswith(".zip"):
+        raise AppError("NOT_ZIP","请上传 ZIP 格式的数据包",415)
+    row=editable(db,id);count,report=import_archive(db,row,file.file)
     audit(db,user,'dataset.lifecycle.import',id,{'samples':count});db.commit()
     return {'created':count,'validation':{k:v for k,v in report.items() if k!='records'}}
 @router.post('/datasets/{id}/import-slide',status_code=201)
@@ -106,6 +144,7 @@ def import_slide(id:str,body:SlideImport,db:DB,user:Admin):
             db.add(DatasetItem(dataset_id=id,slide_id=slide.id,label=body.label,split=body.split,image_path=str(path),patch_x=x,patch_y=y,patch_size=body.patch_size,
                 meta_json={'group_id':body.group_id,'data_type':'patch','source_slide_sha256':slide.source_sha256,'label_source':'administrator supplied; not inferred ground truth'}));count+=1
     db.flush();row.source='slide';row.item_count=db.query(DatasetItem).filter_by(dataset_id=id).count();row.state='pending'
+    validate_dataset(db,row)
     audit(db,user,'dataset.lifecycle.extract',id,{'slide_id':slide.id,'patches':count});db.commit();return {'created':count}
 
 @router.post('/datasets/{id}/images',status_code=201)
@@ -115,8 +154,7 @@ def upload_images(id:str,db:DB,user:Admin,
                   group_id:Annotated[str,Form(min_length=1,max_length=128)],
                   split:Annotated[str,Form(pattern='^(train|val|test)$')]='train'):
     from app.services.dataset_images import import_images
-    row=editable(db,id);count=import_images(db,row,files,label.strip(),group_id.strip(),split)
-    report=validate_dataset(db,row)
+    row=editable(db,id);count,report=import_images(db,row,files,label.strip(),group_id.strip(),split)
     audit(db,user,'dataset.lifecycle.images',id,{'samples':count,'label':label,'group_id':group_id,'split':split});db.commit()
     return {'created':count,'item_count':row.item_count,'validation':{k:v for k,v in report.items() if k!='records'}}
 @router.post('/datasets/{id}/validate')
@@ -134,7 +172,7 @@ def split(id:str,body:Split,db:DB,user:Admin):
     keys=sorted(groups);random.Random(body.seed).shuffle(keys);a=max(1,min(len(keys)-2,round(len(keys)*body.train)));b=max(a+1,min(len(keys)-1,a+round(len(keys)*body.val)))
     for index,key in enumerate(keys):
         for item in groups[key]:item.split='train' if index<a else 'val' if index<b else 'test'
-    row.state='pending';profile_for(db,row).validation={};audit(db,user,'dataset.lifecycle.split',id,body.model_dump());db.commit();return {'groups':len(groups),'seed':body.seed}
+    validate_dataset(db,row);audit(db,user,'dataset.lifecycle.split',id,body.model_dump());db.commit();return {'groups':len(groups),'seed':body.seed}
 @router.post('/datasets/{id}/revisions',status_code=201)
 def freeze(id:str,body:RevCreate,db:DB,user:Admin):
     revision=make_revision(db,editable(db,id),body.version,body.preprocess,user.id);audit(db,user,'dataset.revision.freeze',id,{'revision_id':revision.id});db.commit();return revision_payload(revision)
@@ -151,5 +189,33 @@ def source_slides(db:DB,user:Admin):
 @router.get('/datasets/{id}/usage')
 def usage(id:str,db:DB,user:Admin):
     get_dataset(db,id)
-    return {'training_runs':[{'id':r.id,'name':r.name,'state':r.state,'revision_id':(r.config_json or {}).get('dataset_revision_id')} for r in db.scalars(select(TrainingRun).where(TrainingRun.dataset_id==id))],
+    return {'training_runs':[{'id':r.id,'created_at':str(r.created_at),'model_id':r.model_id,'name':r.name,'state':r.state,'revision_id':(r.config_json or {}).get('dataset_revision_id')} for r in db.scalars(select(TrainingRun).where(TrainingRun.dataset_id==id))],
      'model_versions':[{'id':v.id,'version':v.version,'status':v.status} for v in db.scalars(select(ModelVersion).where(ModelVersion.dataset_id==id))]}
+
+@router.get("/datasets/{id}/samples")
+def samples(id:str, db:DB, user:Admin, offset:int=Query(0,ge=0), limit:int=Query(12,ge=1,le=60)):
+    row=get_dataset(db,id)
+    query=select(DatasetItem).where(DatasetItem.dataset_id==row.id).order_by(DatasetItem.created_at,DatasetItem.id)
+    results=[]
+    for item in db.scalars(query.offset(offset).limit(limit)):
+        m=item.meta_json or {}
+        asset=next((key for key in ("mask","paired","annotation") if m.get(key+"_path")),None)
+        results.append({"id":item.id,"sample_id":m.get("sample_id") or item.id,
+                        "filename":m.get("filename") or Path(item.image_path).name,
+                        "label":item.label,"split":item.split,"group":m.get("group_id") or item.slide_id,
+                        "width":m.get("width"),"height":m.get("height"),"instances":m.get("instances"),
+                        "annotation":asset,"target":m.get(str(asset)+"_path_name")})
+    return {"items":results,"total":db.query(DatasetItem).filter_by(dataset_id=id).count()}
+
+
+@router.get("/datasets/{id}/samples/{sample}/preview")
+def preview(id:str,sample:str,db:DB,user:Admin,annotated:bool=False):
+    from app.services.dataset_format import preview_png
+    item=db.get(DatasetItem,sample)
+    if not item or item.dataset_id!=id:
+        raise AppError("SAMPLE_NOT_FOUND","样本不存在",404)
+    try:
+        data=preview_png(item,annotated)
+    except Exception as exc:
+        raise AppError("PREVIEW_UNAVAILABLE","无法生成预览，请核实原图及标注文件",422) from exc
+    return Response(data,media_type="image/png",headers={"Cache-Control":"private, no-store"})
