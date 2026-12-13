@@ -337,7 +337,7 @@ export default function JobsPage() {
                   className: 'w-24',
                   render: (row) => (
                     <span className="font-mono text-xs uppercase text-ink-500">
-                      {t(row.actual_device?.type ?? `请求 ${row.requested_device}`)}
+                      {row.actual_device?.backend==='rocm' ? 'AMD GPU' : row.requested_device==='cuda' ? 'GPU' : 'CPU'}
                     </span>
                   ),
                 },

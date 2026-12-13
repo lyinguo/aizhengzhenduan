@@ -321,7 +321,7 @@ export function JobResultModal({
             <span className="font-mono text-xs text-ink-400">
               {String(summary.algorithm_version ?? data.algorithm_version ?? '—')}
             </span>
-            <span className="font-mono text-xs text-ink-400">{t("设备")}{t(data.device?.type ?? '—')}</span>
+            <span className="font-mono text-xs text-ink-400">{t("设备")}{data.device?.backend==='rocm'?'AMD ROCm · '+(data.device.worker||'GPU'):t(data.device?.type ?? '—')}</span>
             <span className="font-mono text-xs text-ink-400">{t("坐标空间")}{t(data.coordinate_space)}</span>
           </div>
 

@@ -213,6 +213,14 @@ class ClassifierBundle:
             for i in range(0, len(images), batch_size):
                 if self.arch == 'pathmnist_resnet18':
                     batch=torch.stack([torch.from_numpy(np.asarray(Image.fromarray(img).convert('RGB').resize((28,28))).copy()).permute(2,0,1).float()/127.5-1 for img in images[i:i+batch_size]]).to(self.device)
+                elif self.device == "cuda":
+                    # Keep training's PIL interpolation and avoid 64 CPU float conversions.
+                    size = (self.input_size, self.input_size)
+                    pixels = np.stack([np.asarray(Image.fromarray(img).resize(size, Image.BILINEAR))
+                                       for img in images[i:i+batch_size]])
+                    batch = torch.from_numpy(pixels).to(self.device).float().div_(255)
+                    batch = batch.sub_(batch.new_tensor(IMAGENET_MEAN)).div_(batch.new_tensor(IMAGENET_STD))
+                    batch = batch.permute(0,3,1,2).contiguous()
                 else:
                     batch = torch.stack([_to_tensor(img, self.input_size) for img in images[i : i + batch_size]]).to(self.device)
                 logits = self.model(batch)

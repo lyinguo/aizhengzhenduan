@@ -214,7 +214,7 @@ export interface JobBrief {
   done_units: number
   total_units: number
   requested_device: string
-  actual_device: { type?: string } | null
+  actual_device: { type?: string; backend?: string; worker?: string } | null
   algorithm_version: string
   model_version_id: string | null
   error_code: string | null
@@ -256,7 +256,7 @@ export interface JobResultPayload {
   kind: string
   state: string
   algorithm_version: string
-  device: { type?: string } | null
+  device: { type?: string; backend?: string; worker?: string } | null
   summary: Record<string, unknown> | null
   overlay: OverlayManifest | null
   vector: string | null

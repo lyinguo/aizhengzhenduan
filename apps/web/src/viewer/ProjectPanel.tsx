@@ -39,7 +39,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   useI18n()
   const [kind, setKind] = useState(defaultKind)
   const [scope, setScope] = useState<'whole_slide' | 'rect'>('whole_slide')
-  const [device, setDevice] = useState<'cpu' | 'cuda'>('cpu')
+  const [device, setDevice] = useState<'auto' | 'cpu' | 'cuda'>('auto')
   const [version,setVersion]=useState(()=>requestedAnalysisVersion(kinds.find(item=>item.kind===defaultKind),requestedVersion))
   useEffect(()=>setVersion(''),[kind])
   useEffect(() => { setKind(defaultKind) }, [defaultKind])
@@ -47,6 +47,9 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   const current = kinds.find(item => item.kind === kind)
   useEffect(()=>{if(version&&!current?.model_versions?.some(v=>v.model_version_id===version))setVersion('')},[version,current?.model_versions])
   useEffect(()=>{if(requestedVersion&&current?.model_versions?.some(v=>v.model_version_id===requestedVersion))setVersion(requestedVersion)},[requestedVersion,kind,current?.model_versions])
+  const streaming = scope==='whole_slide' && current?.supports_whole_slide_streaming
+  const gpu = Boolean((streaming ? current?.streaming_devices : current?.available_devices)?.includes('cuda'))
+  const selectedDevice = device==='cuda' && !gpu ? 'auto' : device
   const region = analysisRegion(scope, roi, slide)
   const issue = analysisIssue(current, region, slide, scope)
   const wholeSlideBlocked = scope === 'whole_slide' && Boolean(current && issue)
@@ -66,10 +69,11 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   </div>
   if (exportOnly) return exportControl
   const number = (n: number) => n.toLocaleString('en-US')
-  const submit = () => { if (!busy && !issue && region) onCreateJob({...analysisBody(kind, scope, region, device),model_version_id:version||undefined,params:{model_environment:current?.model_environment||'production',whole_slide_streaming:scope==='whole_slide'&&Boolean(current?.supports_whole_slide_streaming)}}) }
+  const submit = () => { if (!busy && !issue && region) onCreateJob({...analysisBody(kind, scope, region, gpu ? selectedDevice : 'cpu'),model_version_id:version||undefined,params:{model_environment:current?.model_environment||'production',whole_slide_streaming:scope==='whole_slide'&&Boolean(current?.supports_whole_slide_streaming)}}) }
   return <section id="model-analysis-controls" aria-label={t('模型识别控制栏')} className="space-y-3 border-b border-sand-300 bg-pine-50/60 p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-sm font-semibold text-pine-700">{t('模型识别')}</h2>
+      {!busy && current && <span className="text-xs text-ink-500">{t('本次设备')} · {selectedDevice==='cpu'||!gpu?'CPU':'GPU'}</span>}
       <span role="status" aria-label={t('识别状态')} className="rounded-full border border-pine-600/30 bg-white px-3 py-1 text-xs text-pine-700">{t(status)}</span>
     </div>
     <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto]">
@@ -87,7 +91,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       <Field label={t('选择模型')}><Select aria-label={t('选择模型')} value={kind} disabled={busy} onChange={event => { setKind(event.target.value); onKindChange?.(event.target.value) }}>
         {kinds.map(item => <option key={item.kind} value={item.kind}>{t(item.label)}</option>)}
       </Select></Field>
-      <Field label={t('设备')}><Select aria-label={t('设备')} value={device} disabled={busy} onChange={event => setDevice(event.target.value as typeof device)}><option value="cpu">CPU</option><option value="cuda" disabled={!current?.available_devices?.includes('cuda')}>{t(current?.available_devices?.includes('cuda') ? 'CUDA' : 'CUDA（当前不可用）')}</option></Select></Field>
+      <Field label={t('设备')}><Select aria-label={t('设备')} value={selectedDevice} disabled={busy} onChange={event => setDevice(event.target.value as typeof device)}><option value="auto">{t(gpu?'自动选择（优先 GPU）':'自动选择（CPU）')}</option><option value="cpu">CPU</option><option value="cuda" disabled={!gpu}>{t(gpu?'GPU 加速':'GPU（当前不可用）')}</option></Select></Field>
       <Button size="sm" variant="secondary" disabled={busy||!onRefreshModels} loading={refreshingModels} onClick={onRefreshModels}>{t('刷新可用版本')}</Button>
       <span>{t('当前演示模型')}：{current?.current_model ? current.current_model.model_name+' · '+current.current_model.version : t('原始配置')}</span>
       <Button size="sm" variant="secondary" onClick={() => { setScope('rect'); onDrawRoi?.() }} disabled={busy || current?.supports_roi === false} icon={<Scan className="h-3.5 w-3.5" />}>{t(roi ? '重新框选区域' : '框选识别区域')}</Button>

@@ -54,6 +54,7 @@ export function deviceLabel(device: Record<string, unknown> | null | undefined):
   if (!device) return '未知设备'
   const type = typeof device.type === 'string' ? device.type : 'cpu'
   const name = typeof device.name === 'string' ? device.name : ''
+  if (device.backend === 'rocm') return 'GPU · AMD ROCm'
   if (type === 'cuda') return name ? `CUDA · ${name}` : 'CUDA'
   return 'CPU'
 }

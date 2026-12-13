@@ -199,6 +199,7 @@ export interface JobKindItem {
   supports_roi: boolean
   scope_note?: string
   available_devices?: string[]
+  streaming_devices?: string[]
   supports_whole_slide_streaming?: boolean
   max_region_pixels?: number | null
   max_inference_pixels?: number | null
@@ -231,7 +232,7 @@ export interface JobBrief {
 export interface JobCreate {
   kind: string
   scope: { type: 'whole_slide' } | { type: 'rect'; geometry: Record<string, number> }
-  device?: 'cpu' | 'cuda'
+  device?: 'auto' | 'cpu' | 'cuda'
   model_version_id?: string
   params?: Record<string, unknown>
 }

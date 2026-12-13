@@ -1,0 +1,94 @@
+"""Offline acceptance in a disposable ROCm container with an empty SQLite database."""
+import os
+import pytest
+
+
+@pytest.mark.skipif(not os.getenv("TEST_GPU_PATCH"),reason="requires a public 512px RGB TIFF and local GPU weights")
+def test_offline_gpu_api_worker():
+    import numpy as np
+    import torch,tifffile
+    from pathlib import Path
+    from sqlalchemy import select
+    from app.worker import WorkerLoop
+    from app.core.db import SessionLocal, Base, engine
+    from app.models.entities import Job,Slide,MLModel,ModelVersion,Deployment,User,Project,Membership
+    from app.services.analysis_devices import gpu_routes
+    from app.services.analysis import shg
+    from app.core.config import get_settings
+    from app.services.inference import load_bundle
+    from app.routers import jobs
+    from app.core.deps import get_current_user
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.core.errors import install_error_handlers
+    from app.core.db import get_db
+    from app.services.model_catalog import sync_catalog
+    settings=get_settings()
+    assert engine.dialect.name=="sqlite"
+    from sqlalchemy import inspect
+    assert not inspect(engine).get_table_names()
+    raw=tifffile.imread(os.environ["TEST_GPU_PATCH"])
+    assert raw.shape==(512,512,3) and raw.dtype==np.uint8
+
+    Base.metadata.create_all(engine)
+    path="/data/models/presets/tissue_semantic/pretrained/model.pth"
+    info=torch.load(path,map_location='cpu',weights_only=True)
+    app=FastAPI()
+    install_error_handlers(app)
+    app.include_router(jobs.router)
+    tasks=os.environ["TEST_GPU_TASKS"].split(",")
+    stream=os.getenv("TEST_GPU_STREAM")=="1"
+    with SessionLocal() as db:
+     m=MLModel(name='Test CPU preset',key='tissue-classifier',task='classification',license='BSD-3-Clause')
+     u=User(username="qa",password_hash="unused")
+     project=Project(name='gpu QA')
+     db.add_all([m,project,u]);db.flush()
+     s=Slide(project_id=project.id,name="public",state="ready",width0=512,height0=512,source_path=os.environ['TEST_GPU_PATCH'])
+     v=ModelVersion(model_id=m.id,version="seed-1.0",source="trained",weights_path=path,params_json=dict(labels=info['labels'],arch='resnet18',input_size=224,patch_size_level0=64))
+     db.add_all([s,v,Membership(project_id=project.id,user_id=u.id,role='researcher')]);db.flush()
+     db.add(Deployment(name="base",device="cpu",endpoint="cpu",state="healthy",model_version_id=v.id))
+     sync_catalog(db)
+     db.commit()
+     loop=WorkerLoop('gpu-qa','cuda',tasks,streaming_only=stream)
+     loop.register(db)
+     print('routes',gpu_routes(db))
+     app.dependency_overrides[get_current_user]=lambda:u
+     app.dependency_overrides[get_db]=lambda:db
+     client=TestClient(app)
+     if "tissue_semantic" in tasks:
+      samples=[raw[y:y+64,x:x+64] for y in range(0,512,64) for x in range(0,512,64)]
+      a=load_bundle(v,'cpu')[0].predict_proba(samples,64)
+      b=load_bundle(v,'cuda')[0].predict_proba(samples,64)
+      print('semantic delta',abs(a-b).max())
+      assert np.allclose(a,b,atol=1e-4)
+     if 'virtual_shg' in tasks and stream:
+      a=shg.predict(shg.load_generator(settings.shg_weights_path,'cpu'),raw,'cpu')
+      b=shg.predict(shg.load_generator(settings.shg_weights_path,'cuda'),raw,'cuda')
+      print('SHG delta',abs(a-b).max())
+      assert np.allclose(a,b,atol=1e-4)
+     for kind in tasks:
+      loop.heartbeat(db)
+      scope={'type':'whole_slide'} if stream or kind in ['tissue_semantic','tumor_heatmap'] else dict(type='rect',geometry=dict(min_x=0,min_y=0,max_x=384,max_y=384))
+      res=client.post(f"/projects/{project.id}/slides/{s.id}/jobs",json={"kind":kind,"scope":scope,"device":"auto","params":{"whole_slide_streaming":stream}})
+      assert res.status_code==202,(kind,res.status_code,res.text[:400])
+      key=res.json()['id']
+      db.expire_all()
+      j=db.get(Job,key)
+      assert j.requested_device=='cuda',(kind,j.requested_device)
+      db.commit()
+      assert loop.claim_job(db).id==key
+      assert db.get(Job,key).actual_device_json["backend"]=="rocm"
+      db.commit()
+      loop.run_job(key)
+      db.expire_all()
+      j=db.get(Job,key)
+      print(kind,j.state,j.actual_device_json,j.error_message)
+      assert j.state=='succeeded' and j.actual_device_json['backend']=='rocm'
+      assert (Path(j.artifact_dir)/'manifest.json').is_file()
+      if stream and kind=='virtual_shg':
+       from app.services.analysis.streaming_stain import run
+       from app.services.analysis.base import AnalysisContext
+       work=Path(j.artifact_dir).parent/'second';work.mkdir()
+       result=run(AnalysisContext(key,s.id,Path(s.source_path),512,512,9,None,None,work,device='cuda'),kind)
+       assert result.summary['streaming']['reused_chunks']==1
+       print("SHG checkpoint reuse passed")

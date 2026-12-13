@@ -107,7 +107,11 @@ class WorkerLoop:
     # ------------------------------------------------------------ 基础设施
     def register(self, db: Session) -> None:
         worker = db.scalar(select(Worker).where(Worker.name == self.name))
+        if self.device=="cuda":
+            from app.services.analysis_devices import probe
+            self.accelerator = probe()
         capabilities = {
+            "accelerator":getattr(self, "accelerator", None),
             "kinds": self.kinds,
             "streaming_only": self.streaming_only,
             "max_region_pixels": self.max_region_pixels,
@@ -127,6 +131,7 @@ class WorkerLoop:
             )
             db.add(worker)
         else:
+            worker.kind = "analysis"
             worker.device = self.device
             worker.capabilities_json = capabilities
             worker.state = "ready"
@@ -164,6 +169,8 @@ class WorkerLoop:
             return None
         job.state = "running"
         job.attempt += 1
+        if getattr(self,'accelerator',None):
+            job.actual_device_json={**self.accelerator,"worker":self.name}
         job.lease_token = new_token("lease-")
         job.lease_until = utcnow() + timedelta(seconds=settings.job_lease_seconds)
         job.started_at = utcnow()
@@ -175,7 +182,7 @@ class WorkerLoop:
                 job_id=job.id,
                 attempt=job.attempt,
                 worker_id=self.name,
-                device_json={"type": self.device},
+                device_json=getattr(self,"accelerator",None) or {"type": self.device},
             )
         )
         db.commit()
@@ -329,6 +336,11 @@ class WorkerLoop:
             else:
                 raise RuntimeError(f"UNSUPPORTED_KIND:{kind}")
 
+            if self.device=="cuda":
+                info = {**(result.device_info or {}), **self.accelerator, "worker":self.name}
+                result.device_info = info
+                result.summary["device"] = info
+                write_json(work_dir / "summary.json", result.summary)
             source = getattr(reader, "source_provenance", None)
             if source:
                 result.summary["source"] = source
@@ -562,7 +574,7 @@ class WorkerLoop:
         last_heartbeat = time.monotonic()
         while not self.stop:
             try:
-                if self.streaming_only or self.max_region_pixels is not None:
+                if self.device=="cuda" or self.streaming_only or self.max_region_pixels is not None:
                     with SessionLocal() as db:
                         self.heartbeat(db)
                         job=self.claim_job(db)

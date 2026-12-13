@@ -47,25 +47,33 @@ def predict(model, rgb, device="cpu", progress=None, cancelled=None):
     ramp = np.minimum(np.arange(1, size + 1), np.arange(size, 0, -1)).astype(np.float32) / (size / 2)
     feather = ramp[:, None] * ramp[None, :]
     positions = [(x, y) for y in range(0, height, stride) for x in range(0, width, stride)]
+    batch_size = 32 if device == "cuda" else 1
     with torch.inference_mode():
-        for index, (x, y) in enumerate(positions):
+        for start in range(0, len(positions), batch_size):
             if cancelled and cancelled():
                 raise RuntimeError("CANCELLED")
-            patch = rgb[y:y + size, x:x + size]
-            h, w = patch.shape[:2]
-            patch = np.pad(patch, ((0, size - h), (0, size - w), (0, 0)),
-                           mode="reflect" if min(h, w) > 1 else "edge")
-            tensor = torch.from_numpy(patch.copy()).permute(2, 0, 1).float().unsqueeze(0).to(device) / 255
-            output = model(tensor)
-            if output.shape != (1, 1, size, size) or not torch.isfinite(output).all():
+            batch = positions[start:start+batch_size]
+            patches = []
+            for x, y in batch:
+                patch = rgb[y:y + size, x:x + size]
+                h, w = patch.shape[:2]
+                if h != size or w != size:
+                    patch = np.pad(patch, ((0, size-h), (0, size-w), (0, 0)),
+                                   mode="reflect" if min(h,w)>1 else "edge")
+                patches.append(patch)
+            tensor = torch.from_numpy(np.stack(patches)).to(device).permute(0,3,1,2).float() / 255
+            output = model(tensor).cpu().numpy()
+            if output.shape != (len(batch),1,size,size) or not np.isfinite(output).all():
                 raise RuntimeError("SHG 模型返回无效图像")
-            value = output[0, 0, :h, :w].cpu().numpy()
-            if value.min() < 0 or value.max() > 1:
-                raise RuntimeError("SHG 模型强度超出约定范围")
-            result[y:y + h, x:x + w] += value * feather[:h, :w]
-            weights[y:y + h, x:x + w] += feather[:h, :w]
+            for (x, y), tile in zip(batch,output):
+                h, w = min(size,height-y), min(size,width-x)
+                value = tile[0,:h,:w]
+                if value.min() < 0 or value.max() > 1:
+                    raise RuntimeError("SHG 模型强度超出约定范围")
+                result[y:y+h,x:x+w] += value * feather[:h,:w]
+                weights[y:y+h,x:x+w] += feather[:h,:w]
             if progress:
-                progress("compute", index + 1, len(positions))
+                progress("compute", start+len(batch), len(positions))
     if not (weights > 0).all():
         raise RuntimeError("SHG 结果存在未覆盖像素")
     return result / weights

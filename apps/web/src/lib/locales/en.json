@@ -1323,5 +1323,10 @@
   "等待 CPU 空闲": "Waiting for CPU",
   "等待可用内存": "Waiting for memory",
   "等待可用显存": "Waiting for GPU memory",
-  "等待前序任务完成": "Waiting for previous jobs"
+  "等待前序任务完成": "Waiting for previous jobs",
+  "本次设备": "Selected device",
+  "自动选择（优先 GPU）": "Auto (prefer GPU)",
+  "自动选择（CPU）": "Auto (CPU)",
+  "GPU 加速": "GPU acceleration",
+  "GPU（当前不可用）": "GPU (unavailable)"
 }

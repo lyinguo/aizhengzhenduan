@@ -33,6 +33,7 @@ from app.models.entities import (
 )
 from app.services.classifier_provenance import active_classifier_training_data, DEMO_WARNING
 from app.services.execution_devices import device_status
+from app.services.analysis_devices import choose_device, gpu_routes
 from app.services import tiles
 from app.services.interpretation import generate, slide_context
 from app.services.jobview import job_brief, job_result, read_vector
@@ -65,7 +66,7 @@ ROI_KINDS = {"tissue_mask", "tissue_semantic", "tumor_heatmap", "nuclei_segmenta
 class JobCreate(BaseModel):
     kind: str
     scope: dict = Field(default_factory=lambda: {"type": "whole_slide"})
-    device: str | None = Field(default=None, pattern="^(cpu|cuda)$")
+    device: str | None = Field(default=None, pattern="^(auto|cpu|cuda)$")
     params: dict = Field(default_factory=dict)
     model_version_id: str | None = None
 
@@ -179,7 +180,6 @@ def create_job(
     if payload.kind not in KIND_LABELS:
         raise AppError("INVALID_PARAMETER", f"不支持的任务类型：{payload.kind}", 422)
 
-    device = payload.device or settings.analysis_default_device
     from app.services.model_releases import resolve_release_version,SUPPORTED
     environment=payload.params.get('model_environment','production')
     if environment not in {'portal_demo','production'}:raise AppError('INVALID_ENVIRONMENT','模型环境无效',422)
@@ -190,8 +190,6 @@ def create_job(
         requested=db.get(ModelVersion,payload.model_version_id) if payload.model_version_id else None
         version_id,release_info=resolve_release_version(db,payload.kind,environment,payload.model_version_id)
         if not payload.model_version_id:payload.model_version_id=version_id
-    if not _device_available(db, device):
-        raise AppError("GPU_UNAVAILABLE", "所选设备暂不可用", 503)
 
     scope = _resolve_scope(db, slide, payload.scope)
     streaming_plan=None
@@ -217,6 +215,8 @@ def create_job(
         elif requested > maximum:
             raise AppError("SCOPE_TOO_LARGE", f"模型分析区域 {requested:,} 像素，超过单次上限 {maximum:,} 像素；请缩小 ROI。没有启动新任务，也没有截取部分区域代替分析。", 422,
                            {"requested_pixels": requested, "max_region_pixels": maximum})
+    device = choose_device(payload.device, payload.kind, bool(streaming_plan),
+                           gpu_routes(db) if payload.device!="cpu" else set())
     input_json = {
         "scope": scope,
         "roi": None if scope.get("type") == "whole_slide" else {
@@ -245,9 +245,13 @@ def create_job(
     if payload.kind in NEEDS_CLASSIFIER and not payload.model_version_id:
         from app.services.inference import active_deployment
 
-        if active_deployment(db,device=device) is None:
+        # The default classifier is a versioned set of weights. A remote
+        # GPU worker loads the same weights as the configured CPU deployment.
+        deployment = active_deployment(db,device="cpu") if device=="cuda" else None
+        deployment = deployment or active_deployment(db,device=device)
+        if deployment is None:
             raise AppError("MODEL_NOT_DEPLOYED", "尚无已部署的分类模型，请先在模型管理中部署", 503)
-        payload.model_version_id=active_deployment(db,device=device).model_version_id
+        payload.model_version_id=deployment.model_version_id
 
     if payload.kind == "nuclei_segmentation":
         area = _roi_pixel_area(scope) or slide.width0 * slide.height0
@@ -283,8 +287,9 @@ def create_job(
             raise AppError("INDEX_NOT_FOUND", "请先构建图块嵌入索引", 409)
         input_json["index_job_id"] = latest.id
 
+    # Retrying the same auto request must not conflict when worker health changes.
     request_hash = hashlib.sha256(
-        json.dumps({"kind": payload.kind, "input": input_json, "device": device}, sort_keys=True).encode()
+        json.dumps({"kind": payload.kind, "input": input_json, "device": payload.device or "auto"}, sort_keys=True).encode()
     ).hexdigest()
     if idempotency_key:
         existing = db.scalar(
@@ -431,6 +436,8 @@ def retry_job(
     if job.state not in {"failed", "canceled"}:
         raise AppError("INVALID_STATE", "只有失败或已取消的任务可以重试", 409)
     admission_state='queued'
+    if job.requested_device=="cuda":
+        choose_device("cuda",job.kind,bool((job.input_json or {}).get("streaming_plan")),gpu_routes(db))
     if (job.input_json or {}).get('streaming_plan'):
         from app.services.wsi_streaming import preflight
         size=job.input_json['streaming_plan']
@@ -686,7 +693,7 @@ def list_kinds(
     user: Annotated[User, Depends(get_current_user)],
 ) -> dict:
     require_project_access(project_id, db, user)
-    available_devices=[device for device in ("cpu", "cuda") if device_status(db,device)["available"]]
+    routes = gpu_routes(db)
     scope_notes = {
         "tissue_semantic": "当前为已部署图块分类器，不能等同于跨器官18类逐像素分割；需按训练标签解释。",
         "tumor_heatmap": "当前为已部署分类器的肿瘤概率网格，不等同于TCGACancerMaps专用癌种模型。",
@@ -708,9 +715,10 @@ def list_kinds(
                 "label": label,
                 "needs_classifier": kind in NEEDS_CLASSIFIER,
                 "supports_roi": kind in ROI_KINDS,
-                "available_devices": available_devices,
+                "available_devices": ["cpu","cuda"] if (kind,False) in routes else ["cpu"],
+                "streaming_devices": ["cpu","cuda"] if (kind,True) in routes else ["cpu"],
                 "scope_note": scope_notes.get(kind),
-                "supports_whole_slide_streaming": (settings.wsi_streaming_enabled and kind in {'virtual_shg','virtual_her2','fine_tissue'} and worker_available(db,kind)),
+                "supports_whole_slide_streaming": (settings.wsi_streaming_enabled and kind in {'virtual_shg','virtual_her2','fine_tissue'} and (worker_available(db,kind) or (kind, True) in routes)),
                 "max_region_pixels": {
                     "virtual_shg": settings.shg_max_pixels,
                     "virtual_her2": settings.virtual_stain_max_pixels,
