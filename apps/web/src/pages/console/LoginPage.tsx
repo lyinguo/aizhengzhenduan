@@ -109,8 +109,7 @@ export default function LoginPage() {
         </div>
 
         <div className="mt-5 rounded-2xl border border-sand-300/70 bg-sand-50/70 px-5 py-4">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs text-ink-400">{t("仅供科研使用 · 输出不构成诊断意见")}</p>
+          <div className="flex justify-end">
             <button
               type="button"
               aria-expanded={showAccounts}

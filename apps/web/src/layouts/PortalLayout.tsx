@@ -25,7 +25,6 @@ interface NavItem {
 interface FooterSetting {
   text?: string
   copyright?: string
-  disclaimer?: string
   data_note?: string
 }
 
@@ -61,7 +60,7 @@ export default function PortalLayout() {
     { label: '后台工作台', href: '/console' },
     ...(settings.nav || []).filter(item => !previousSections.has(item.href)),
   ]
-  const footer = settings.footer || {}
+  const copyright = settings.footer?.copyright
 
   return (
     <div className="flex min-h-screen flex-col bg-sand-100">
@@ -112,14 +111,11 @@ export default function PortalLayout() {
         <Outlet />
       </main>
 
-      <footer className="border-t border-sand-300/60 bg-sand-50">
-        <div className="lamina-container flex flex-col gap-3 py-8 text-xs text-ink-400">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>{t(footer.copyright)}</span>
-            <span className="text-coral-600">{t(footer.disclaimer || '仅供科研使用')}</span>
-          </div>
-        </div>
-      </footer>
+      {copyright && (
+        <footer className="border-t border-sand-300/60 bg-sand-50">
+          <div className="lamina-container py-8 text-xs text-ink-400">{t(copyright)}</div>
+        </footer>
+      )}
     </div>
   )
 }

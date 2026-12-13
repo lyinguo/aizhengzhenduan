@@ -31,10 +31,20 @@ assert.match(demoBar,/保存当前视图/)
 assert.doesNotMatch(demoBar,/快速解读|登录并分析|开始识别/)
 assert.match(projectBar,/快速解读/);assert.match(projectBar,/href="\/console\/slides"/)
 const PortalLink=compile('components/portal/PortalLink.tsx',{'../../lib/i18n':i18n,'../../lib/portalNavigation':compile('lib/portalNavigation.ts')}).PortalLink
-const Layout=compile('layouts/PortalLayout.tsx',{'../lib/api':{},'../lib/branding':compile('lib/branding.ts'),'../components/TaskNotifications':{default:()=>null},'../components/portal/PortalLink':{PortalLink},'../lib/i18n':i18n}).default
+const layoutImports={'../lib/api':{},'../lib/branding':compile('lib/branding.ts'),'../components/TaskNotifications':{default:()=>null},'../components/portal/PortalLink':{PortalLink},'../lib/i18n':i18n}
+const Layout=compile('layouts/PortalLayout.tsx',layoutImports).default
 const layout=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(Layout)))
 assert.match(layout,/模型演示/);assert.match(layout,/数据概况/);assert.match(layout,/后台工作台/)
 assert.doesNotMatch(layout,/Switch to English|在线演示已就绪|LanguageToggle/)
+assert.doesNotMatch(layout,/<footer|仅供科研使用/,'omit the empty footer while CMS settings load')
+const footer={copyright:'© 2026 癌症AI平台',disclaimer:'本站输出仅供科研与教学使用，不构成诊断意见。'}
+const LoadedLayout=compile('layouts/PortalLayout.tsx',{...layoutImports,react:{...React,
+  useState:initial=>React.useState(typeof initial==='object'?{footer}:initial)}}).default
+const loaded=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/viewer'},React.createElement(LoadedLayout)))
+assert.match(loaded,/© 2026 癌症AI平台/)
+assert.doesNotMatch(loaded,/仅供科研|不构成诊断意见/)
+const login=fs.readFileSync(path.join(root,'apps/web/src/pages/console/LoginPage.tsx'),'utf8')
+assert.doesNotMatch(login,/仅供科研使用|不构成诊断意见/)
 const home=fs.readFileSync(path.join(root,'apps/web/src/pages/portal/HomePage.tsx'),'utf8')
 assert.doesNotMatch(home,/StatsBand|ClosingCta|WorkflowSteps|HeroSection/)
 assert.match(home,/<details id="data"/);assert.match(home,/if \(location.hash === '#workspace'\) return <ViewerPage/)
