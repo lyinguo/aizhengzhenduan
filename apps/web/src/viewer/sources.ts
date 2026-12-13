@@ -108,16 +108,11 @@ async function withPublishedModels(items:JobKindItem[],environment:'portal_demo'
  return items.map(item=>{const b=bindings.items.find(b=>b.kind===item.kind);return {...item,model_environment:environment,current_model:b?.current,model_versions:b?.versions||[]}})
 }
 
-/** 浏览无需登录；发起/轮询/导出分析委托到已有项目，并保留其权限检查。 */
+/** 公开演示仅浏览预置切片、已保存的结果及其统计，不解析项目权限。 */
 export function createDemoSource(slideId: string, selectedJobId?: string | null): ViewerSource {
   const base = `/portal/demo/slides/${slideId}`
   let detail: Promise<SlideDetailPayload> | null = null
   let preferredId = selectedJobId
-  let project: ViewerSource | null = null
-  const requireProject = () => {
-    if (!project) throw new Error('请先登录并加载分析权限')
-    return project
-  }
   const history = async () => ((await loadDetail()).results || [])
     .filter(item => SHOWCASE_KINDS.includes(String(item.kind))).map(normalizeResult)
   const loadDetail = () => {
@@ -128,7 +123,6 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null)
   return {
     mode: 'demo',
     slideId,
-    get projectId() { return project?.projectId },
     invalidate() {
       detail = null
     },
@@ -137,7 +131,7 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null)
     },
     async getSlideOptions() {
       const data = await api.get<{ items: Array<{ id: string; title: string; name: string; organ_code: string; kinds: string[] }> }>('/portal/demo/slides')
-      return data.items.map<SlideOption>((item) => ({
+      return data.items.filter(item => item.kinds.some(kind => SHOWCASE_KINDS.includes(kind))).map<SlideOption>((item) => ({
         id: item.id,
         title: item.title || item.name || item.id,
         subtitle: item.name,
@@ -154,25 +148,8 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null)
     },
     getResultHistory: history,
     selectResult(jobId) { preferredId = jobId },
-    async getKinds() {
-      project = null
-      const context = await api.get<{project_id: string; items: JobKindItem[]}>(`${base}/analysis-context`)
-      project = createProjectSource(context.project_id, slideId)
-      return withPublishedModels(context.items,'portal_demo')
-    },
-    async createJob(body) { return requireProject().createJob!({...body,params:{...body.params,model_environment:'portal_demo'}}) },
-    async getActiveJob(kind) { return requireProject().getActiveJob!(kind) },
-    async getJob(id) {
-      const job = await requireProject().getJob!(id) as JobBrief & {slide_id: string}
-      if (job.slide_id !== slideId) throw new Error('任务不属于当前切片')
-      return job
-    },
-    async exportJob(id) { return requireProject().exportJob!(id) },
     async getVector(jobId) {
       return api.get<VectorPayload>(`/portal/demo/jobs/${jobId}/vector`)
-    },
-    async interpret(body: InterpretRequest) {
-      return api.post(`${base}/interpret`, body)
     },
     async statistics(body: InterpretRequest) {
       return api.post(`${base}/statistics`, body)

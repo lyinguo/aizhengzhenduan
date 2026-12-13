@@ -40,5 +40,5 @@ assert.ok(busy.some(row=>row.props.role==='progressbar'&&row.props['aria-valueno
 assert.ok(busy.some(row=>row.type===ui.Button&&row.props.children==='取消当前任务'))
 const source=fs.readFileSync(path.join(root,'apps/web/src/viewer/RightPanel.tsx'),'utf8')
 assert.match(source,/tab === 'layers' \|\| tab === 'stats'/,'legacy statistics navigation shares the result tab')
-assert.match(source,/key: 'analysis', label: '历史与导出'/)
+assert.match(source,/key: 'analysis', label: isProject \? '历史与导出' : '结果历史'/)
 console.log('PASS: compact visible controls, advanced capability retention, explicit whole-slide/version submission, busy progress and cancellation')

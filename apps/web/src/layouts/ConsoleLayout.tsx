@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   Database,
   FileStack,
@@ -23,7 +23,7 @@ import { t, useI18n } from "../lib/i18n"
 const NAV = [
   { to: '/console', label: '总览', icon: LayoutDashboard, end: true },
   { to: '/console/cms', label: '门户内容', icon: Settings2 },
-  { to: '/console/slides', label: '切片库', icon: FileStack },
+  { to: '/console/slides', label: '切片与分析', icon: FileStack },
   { to: '/console/datasets', label: '数据集', icon: Database },
   { to: '/console/data-center', label: '数据集管理', icon: Database },
   { to: '/console/catalog', label: '模型管理', icon: Cpu },
@@ -39,13 +39,16 @@ const NAV = [
 export default function ConsoleLayout() {
   useI18n()
   const navigate = useNavigate()
+  const location = useLocation()
+  const viewing = location.pathname === '/console/viewer'
   const [user, setUser] = useState<AuthUser | null>(userStore.get())
   const [checking, setChecking] = useState(true)
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
   useEffect(() => {
     if (!tokenStore.get()) {
-      navigate('/console/login', { replace: true })
+      setUser(null)
+      setChecking(false)
       return
     }
     api
@@ -56,10 +59,10 @@ export default function ConsoleLayout() {
       })
       .catch(() => {
         tokenStore.clear()
-        navigate('/console/login', { replace: true })
+        setUser(null)
       })
       .finally(() => setChecking(false))
-  }, [navigate])
+  }, [])
 
   if (checking) {
     return (
@@ -67,6 +70,21 @@ export default function ConsoleLayout() {
         {t("正在验证登录状态…")}</div>
     )
   }
+
+  if (!user) {
+    const redirect = viewing ? '?redirect=' + encodeURIComponent(location.pathname + location.search) : ''
+    return <Navigate replace to={'/console/login' + redirect} />
+  }
+
+  // Give the slide canvas the full width after the usual console authentication.
+  if (viewing) return <div className="min-h-screen bg-sand-100 text-ink">
+    <header className="flex items-center gap-4 border-b border-sand-300 bg-white px-4 py-2 text-sm">
+      <Link to="/console" className="flex-1 font-medium">{PLATFORM_NAME} · {t('后台工作台')}</Link>
+      <Link to="/console/jobs">{t('任务中心')}</Link>
+      <TaskNotifications />
+    </header>
+    <Outlet />
+  </div>
 
   const handleLogout = async () => {
     await logout()

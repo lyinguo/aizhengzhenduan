@@ -1,7 +1,5 @@
 /** 右侧面板：图层 / 分布统计 / ROI 区域 / AI 解读 / 分析（项目模式）。 */
 import { useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
-import { ApiError } from '../lib/api'
 import { ChevronRight, Eraser, Maximize2, BookmarkPlus } from 'lucide-react'
 import { Button, EmptyState, Input, Tabs, ErrorNotice, Spinner, type TabItem } from '../components/ui'
 import { MAX_NUCLEI } from './nucleiSelection'
@@ -74,8 +72,6 @@ interface RightPanelProps {
   interpretationError: unknown
   onInterpret: () => void
   kinds: JobKindItem[]
-  kindsError: unknown
-  kindsLoading: boolean
   history: JobResult[]
   onSelectResult: (id: string | null) => void
   onCreateJob: (body: JobCreate) => void
@@ -159,8 +155,6 @@ function LayersTab({
   vector,
   vectorLoading,
   mode,
-  hasAnalysisTab,
-  onGoAnalysis,
 }: {
   result: JobResult | null
   overlay: OverlayManifest | null
@@ -171,26 +165,9 @@ function LayersTab({
   vector: VectorPayload | null
   vectorLoading: boolean
   mode: ViewerMode
-  hasAnalysisTab: boolean
-  onGoAnalysis: () => void
 }) {
   useI18n()
-  if (!result) {
-    return (
-      <EmptyState
-        title={t("当前模型暂无结果")}
-        description={
-          t('暂无结果不代表权重未安装。请在图像上方选择模型、版本和识别范围，再点击开始识别；结果会保存到历史记录。')
-        }
-        action={
-          hasAnalysisTab ? (
-            <Button size="sm" variant="secondary" onClick={onGoAnalysis}>
-              {t("前往发起分析")}</Button>
-          ) : undefined
-        }
-      />
-    )
-  }
+  if (!result) return null
 
   const isHeatmap = overlay?.type === 'heatmap'
   const nuclei = isNucleiVector(vector) ? vector : null
@@ -320,7 +297,7 @@ function StatsTab({ result, visibleClasses, onSelectClass, intensityRange, onSel
   const summary = result.summary
   const kind = result.kind
   if (summary.statistics_unavailable) {
-    return <EmptyState title={t('当前范围没有完整分析证据')} description={t('请重新分析当前范围；不会使用历史整片或局部数值代替。')} />
+    return <EmptyState title={t('当前范围没有完整分析证据')} description={t('选区没有可用的已保存结果。')} />
   }
 
   if (kind === 'virtual_her2' || kind === 'virtual_shg') return <div className="space-y-3">
@@ -614,7 +591,7 @@ function RoiTab({
           </>
         ) : (
           <p className="py-1 text-xs leading-relaxed text-ink-400">
-            {t("使用工具条中的「框选 ROI」在画布上拖拽出矩形；ROI 会作为 AI 解读与新分析的范围。")}</p>
+            {t("在切片上框选区域，查看已保存结果的局部统计。")}</p>
         ))}
       </div>
 
@@ -717,8 +694,6 @@ export default function RightPanel({
   interpretationError,
   onInterpret,
   kinds,
-  kindsError,
-  kindsLoading,
   history,
   onSelectResult,
   onCreateJob,
@@ -734,15 +709,14 @@ export default function RightPanel({
 }: RightPanelProps) {
   useI18n()
   const isProject = mode === 'project'
-  const location = useLocation()
   const legend = resultLegend(result)
   const classesFiltered = legend.length > 0 && (visibleClasses.length !== legend.length || legend.some(item => !visibleClasses.includes(item.key)))
   const filterActive = classesFiltered || intensityRange !== null
   const items: TabItem[] = [
     { key: 'layers', label: '结果' },
     { key: 'roi', label: '选区' },
-    { key: 'ai', label: '报告' },
-    { key: 'analysis', label: '历史与导出' },
+    ...(isProject ? [{ key: 'ai', label: '报告' }] : []),
+    { key: 'analysis', label: isProject ? '历史与导出' : '结果历史' },
   ]
 
   const roiLabel = roi
@@ -790,8 +764,6 @@ export default function RightPanel({
             vector={vector}
             vectorLoading={vectorLoading}
             mode={mode}
-            hasAnalysisTab={true}
-            onGoAnalysis={() => { const controls = document.getElementById('model-analysis-controls'); if (controls) controls.scrollIntoView({behavior: 'smooth', block: 'center'}); else onTabChange('analysis') }}
           />
           </div>
           </details>
@@ -825,7 +797,7 @@ export default function RightPanel({
           />
         ) : null)}
 
-        {t(tab === 'ai' ? (
+        {t(isProject && tab === 'ai' ? (
           <>
           {t(source ? <ReportPanel source={source} roi={roi} results={results} onLocateEvidence={onLocateEvidence} /> : null)}
           <details open={Boolean(interpretation || interpreting || interpretationError)} className="mt-4 rounded-lg border border-sand-300 p-3 text-xs">
@@ -850,13 +822,7 @@ export default function RightPanel({
                 {history.filter(item => item.kind === model?.kind).slice().reverse().map(item => <option key={item.job_id} value={item.job_id}>{item.created_at ? new Date(item.created_at).toLocaleString() : ''} · {item.job_id.slice(0,8)} · {t(describeScope(item))}</option>)}
               </select>
             </label>
-          {kindsLoading ? <Spinner label={t('正在检查模型与分析权限…')} /> : kindsError ? <>
-            {kindsError instanceof ApiError && kindsError.status === 401 ? <>
-              <p className="text-xs text-ink-500">{t('浏览无需登录；运行模型需要已有项目的研究员权限。登录后返回当前切片。')}</p>
-              <Link className="lamina-button inline-flex border border-pine-600 rounded-lg p-2 text-sm" to={'/console/login?redirect=' + encodeURIComponent(location.pathname + location.search + location.hash)}>{t('登录并分析当前切片')}</Link>
-            </> : <ErrorNotice error={kindsError} />}
-          </> : (
-          <ProjectPanel
+          {isProject && <ProjectPanel
             exportOnly
             result={result}
             kinds={kinds}
@@ -869,9 +835,7 @@ export default function RightPanel({
             onExportJob={onExportJob}
             exporting={exporting}
             canExport={Boolean(result)}
-            publicSlide={!isProject}
-          />
-          )}
+          />}
         </div> : null}
       </div>
     </aside>

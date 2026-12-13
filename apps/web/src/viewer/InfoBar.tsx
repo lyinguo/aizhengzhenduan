@@ -45,12 +45,12 @@ export default function InfoBar({
   return (
     <div className="flex min-h-16 shrink-0 items-center gap-3 border-b border-sand-300 bg-white/75 px-4 text-ink">
       <Link
-        to="/"
-        aria-label={t("返回首页")}
+        to={mode === 'project' ? '/console/slides' : '/'}
+        aria-label={t(mode === 'project' ? '返回切片库' : '返回首页')}
         className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-pine-700 hover:bg-pine-50"
       >
         <ArrowLeft className="h-4 w-4" />
-        <span className="hidden sm:inline">{t("返回首页")}</span>
+        <span className="hidden sm:inline">{t(mode === 'project' ? '返回切片库' : '返回首页')}</span>
       </Link>
 
       <div className="min-w-0 flex-1">
@@ -90,7 +90,7 @@ export default function InfoBar({
           {extraActions}
           {slide ? <p className="text-[11px]">{slide.width} × {slide.height} px{slide.mpp_x ? ` · ${slide.mpp_x} µm/px` : ''}{slide.objective_power ? ` · ${slide.objective_power}×` : ''}</p> : null}
           {result ? <p className="break-all text-[11px]">{result.algorithm_version} · {deviceLabel(result.device)}</p> : null}
-      <Button
+      {mode === 'project' && <Button
         size="sm"
         variant="secondary"
         onClick={onInterpret}
@@ -100,7 +100,7 @@ export default function InfoBar({
         aria-label={t("快速解读")}
       >
         {t("快速解读")}
-      </Button>
+      </Button>}
 
       <Button
         size="sm"

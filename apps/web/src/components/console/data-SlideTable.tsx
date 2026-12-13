@@ -115,7 +115,7 @@ export default function SlideTable({
                       icon={<ExternalLink className="h-3.5 w-3.5" />}
                       onClick={() => onOpen(slide)}
                     >
-                      {t("阅片")}</Button>
+                      {t("阅片与分析")}</Button>
                     {t(canArchive && slide.state !== 'archived' ? (
                       <Button
                         size="sm"
@@ -172,7 +172,7 @@ export default function SlideTable({
                 icon={<ExternalLink className="h-3.5 w-3.5" />}
                 onClick={() => onOpen(slide)}
               >
-                {t("阅片")}</Button>
+                {t("阅片与分析")}</Button>
               {t(canArchive && slide.state !== 'archived' ? (
                 <Button
                   size="sm"

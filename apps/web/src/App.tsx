@@ -40,6 +40,7 @@ export default function App() {
         <Route path="/console" element={<ConsoleLayout />}>
           <Route index element={<DashboardPage />} />
           <Route path="cms" element={<CmsPage />} />
+          <Route path="viewer" element={<ViewerPage workbench />} />
           <Route path="slides" element={<SlidesPage />} />
           <Route path="datasets" element={<DatasetsPage />} />
           <Route path="data-center" element={<DatasetCenter />} />

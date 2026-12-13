@@ -19,7 +19,6 @@ interface ProjectPanelProps {
   onExportJob: () => void
   exporting: boolean
   canExport: boolean
-  publicSlide?: boolean
   exportOnly?: boolean
   result?: JobResult | null
   error?: string | null

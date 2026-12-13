@@ -284,14 +284,14 @@ export interface ViewerSource {
   getSlide(): Promise<ViewerSlide>
   getResults(): Promise<JobResult[]>
   getVector(jobId: string): Promise<VectorPayload | null>
-  interpret(body: InterpretRequest): Promise<Interpretation>
+  interpret?(body: InterpretRequest): Promise<Interpretation>
   statistics(body: InterpretRequest): Promise<{ scope: unknown; items: ResultSummary[] }>
 
   tileUrl(z: number, x: number, y: number): string
   thumbnailUrl(): string
   overlayUrl(jobId: string, z: number, x: number, y: number, classes: string[], intensityRange?: IntensityRange | null): string
 
-  // ---- 已授权的分析能力；公开切片依然通过所属项目鉴权 ----
+  // ---- 仅后台工作台提供分析能力 ----
   getKinds?(): Promise<JobKindItem[]>
   createJob?(body: JobCreate): Promise<JobBrief>
   getJob?(jobId: string): Promise<JobBrief>

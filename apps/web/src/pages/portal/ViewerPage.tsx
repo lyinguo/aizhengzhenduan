@@ -1,11 +1,11 @@
 /**
  * 切片查看器页面。
  * - 公开演示模式：/viewer 或 /viewer/:slideId（无需登录）
- * - 项目模式：/viewer?project=<pid>&slide=<sid>（需要登录，可发起分析、保存标注、导出产物）
+ * - 项目模式：/console/viewer?project=<pid>&slide=<sid>（需要登录，可发起分析、保存标注、导出产物）
  * 两种模式共用同一套 UI，仅数据源实现不同（见 src/viewer/sources.ts）。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { PanelRightOpen } from 'lucide-react'
 import { api, ApiError } from '../../lib/api'
 import { refreshTaskNotifications } from '../../lib/taskNotifications'
@@ -49,7 +49,21 @@ function errorMessage(error: unknown): string {
   return String(error ?? '未知错误')
 }
 
-export default function ViewerPage() {
+export default function ViewerPage({ workbench = false }: { workbench?: boolean }) {
+  const [query] = useSearchParams()
+  const { slideId } = useParams()
+  const location = useLocation()
+  const hasProject = Boolean(query.get('project') && query.get('slide'))
+  if (workbench && !hasProject) return <Navigate replace to="/console/slides" />
+  // Old task notifications open the authenticated workbench, never a writable portal.
+  if (!workbench && hasProject && location.pathname === '/viewer') {
+    return <Navigate replace to={'/console/viewer' + location.search} />
+  }
+  const slideKey = workbench ? [query.get('project'), query.get('slide')].join('/') : slideId
+  return <SlideViewer key={slideKey} isProject={workbench} />
+}
+
+function SlideViewer({ isProject }: { isProject: boolean }) {
   useI18n()
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }) }, [])
   const params = useParams<{ slideId?: string }>()
@@ -59,20 +73,19 @@ export default function ViewerPage() {
 
   const projectId = searchParams.get('project')
   const slideParam = searchParams.get('slide')
-  const isProject = Boolean(projectId && slideParam)
   const modelEnvironment = searchParams.get('model_environment') === 'portal_demo' ? 'portal_demo' : 'production'
 
   const [fallbackSlideId, setFallbackSlideId] = useState<string | null>(null)
   const demoSlideId = params.slideId || fallbackSlideId || ''
 
-  // 演示模式下未指定切片时，取第一张演示切片
+  // 演示模式下未指定切片时，取已有结果的预置切片
   useEffect(() => {
     if (isProject || params.slideId || fallbackSlideId) return
     let cancelled = false
     api
-      .get<{ demo_slides?: Array<{ slide_id: string }> }>('/portal')
+      .get<{ demo_slides?: Array<{ slide_id: string; result_kinds?: string[] }> }>('/portal')
       .then((data) => {
-        if (!cancelled) setFallbackSlideId(data.demo_slides?.[0]?.slide_id || '')
+        if (!cancelled) setFallbackSlideId(data.demo_slides?.find(item => item.result_kinds?.length)?.slide_id || '')
       })
       .catch(() => {
         if (!cancelled) setFallbackSlideId('')
@@ -93,7 +106,12 @@ export default function ViewerPage() {
   const { models, slideOptions, slide, results, history, annotations, loading, error, reload } = useViewerData(source)
 
   const [modelKey, setModelKey] = useState(() => searchParams.get('model') || '')
-  const activeModel = resolveModel(models, modelKey)
+  const requestedJob = searchParams.get('analysis_job')
+  const savedKind = !isProject && !modelKey
+    ? results.find(item => item.job_id === requestedJob)?.kind ||
+      models.find(model => results.some(item => item.kind === model.kind))?.kind
+    : null
+  const activeModel = resolveModel(models, savedKind || modelKey)
 
   useEffect(() => {
     // The placeholder list cannot validate keys from a not-yet-loaded CMS.
@@ -211,7 +229,7 @@ export default function ViewerPage() {
   }, [source, scopeKey])
 
   const handleInterpret = useCallback(async () => {
-    if (!source) return
+    if (!source?.interpret) return
     const requestId = ++interpretationRequest.current
     setInterpreting(true)
     setInterpretationError(null)
@@ -530,10 +548,11 @@ export default function ViewerPage() {
   const handleSlideChange = useCallback(
     (nextSlideId: string) => {
       const query = new URLSearchParams()
-      if (modelKey) query.set('model', modelKey)
+      const nextSlide = slideOptions.find(option => option.id === nextSlideId)
+      if (activeModel && nextSlide?.kinds?.includes(activeModel.kind)) query.set('model', activeModel.key)
       navigate(`/viewer/${nextSlideId}${query.toString() ? `?${query.toString()}` : ''}`)
     },
-    [navigate, modelKey],
+    [navigate, activeModel, slideOptions],
   )
 
   const handleToggleClass = useCallback((key: string) => {
@@ -657,8 +676,6 @@ export default function ViewerPage() {
       interpretationError={interpretationError}
       onInterpret={handleInterpret}
       kinds={kinds}
-      kindsError={kindsError}
-      kindsLoading={kindsLoading}
       history={history}
       onSelectResult={handleSelectResult}
       onCreateJob={handleCreateJob}
@@ -676,7 +693,7 @@ export default function ViewerPage() {
   return (
     <section ref={fullscreen.ref} id="workspace" data-fullscreen-mode={fullscreen.mode} className={`lamina-container py-4 ${fullscreen.active ? 'viewer-fullscreen' : ''}`}>
       <div className="viewer-heading mb-4">
-        <h1 className="text-xl font-semibold text-ink">{t('阅片工作台')}</h1>
+        <h1 className="text-xl font-semibold text-ink">{t(isProject ? '阅片工作台' : '模型效果演示')}</h1>
       </div>
       <div className={`viewer-grid grid items-start gap-5 ${panelOpen ? 'lg:grid-cols-[minmax(0,1fr)_330px]' : ''}`}>
       <div className="viewer-main min-w-0 overflow-hidden rounded-2xl border border-white bg-white/70 shadow-card">
@@ -709,7 +726,7 @@ export default function ViewerPage() {
         onSelect={(key) => { stopPlayback(); handleModelSelect(key) }}
       />
 
-      {slide ? kindsLoading ? <div className="p-3"><Spinner label={t('正在检查模型与分析权限…')} /></div> : kinds.length ? <ProjectPanel
+      {isProject && slide ? kindsLoading ? <div className="p-3"><Spinner label={t('正在检查模型与分析权限…')} /></div> : kinds.length ? <ProjectPanel
         key={`${source?.mode}:${source?.slideId}`}
         kinds={kinds} defaultKind={activeModel?.kind || ''} roi={roi} slide={slide}
         creating={creatingJob} pendingJob={pendingJob} result={result} error={jobError || jobQueryError}
@@ -724,7 +741,7 @@ export default function ViewerPage() {
         }} onDrawRoi={() => { stopPlayback(); setRoiTool(true) }} onUseSavedRegion={region => { stopPlayback(); setRoi(region); setRoiTool(false) }}
         onShowSavedResult={handleLocateStainRegion}
         onExportJob={handleExportJob} exporting={exporting} canExport={Boolean(result)}
-      /> : <div className="p-3 text-sm"><button className="text-pine-700 underline" onClick={() => { setPanelTab('analysis'); setPanelOpen(true); setDrawerOpen(true) }}>{t('登录并分析当前切片')}</button></div> : null}
+      /> : kindsError ? <ErrorNotice error={kindsError} /> : <EmptyState title={t('暂无可用模型')} /> : null}
       </div>
         <Toolbar
           viewMode={viewMode}

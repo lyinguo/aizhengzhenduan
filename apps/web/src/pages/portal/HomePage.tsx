@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router-dom'
 import ViewerPage from './ViewerPage'
 import { api } from '../../lib/api'
 import { schedulePortalScroll } from '../../lib/portalNavigation'
@@ -31,9 +31,8 @@ export default function HomePage() {
   if (location.hash === '#workspace') return <ViewerPage />
   return <>
     <section id="introduction" className="lamina-container flex flex-wrap items-center justify-between gap-4 pb-3 pt-8">
-      <div><h1 className="text-2xl font-semibold text-ink">{t('切片分析')}</h1>
-        <p className="mt-2 text-sm text-ink-500">{t('选择模型和切片，开始分析或查看已有结果。')}</p></div>
-      <Link to="/console/slides" className="rounded-xl bg-pine-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-pine-700">{t('我的切片')}</Link>
+      <div><h1 className="text-2xl font-semibold text-ink">{t('模型效果演示')}</h1>
+        <p className="mt-2 text-sm text-ink-500">{t('浏览预置切片和已保存的模型结果。')}</p></div>
     </section>
     {loading ? <div className="lamina-container py-10"><Spinner label={t('正在加载切片')} /></div> : error ?
       <div className="lamina-container py-10"><ErrorNotice error={error} onRetry={load} /></div> : <>

@@ -125,8 +125,7 @@ export default function SlidesPage() {
   const openViewer = (slide: SlideItem) => {
     const query=new URLSearchParams({project:projectId,slide:slide.id})
     for(const key of ['model','model_version_id','model_environment']){const value=search.get(key);if(value)query.set(key,value)}
-    navigate('/viewer?'+query.toString())
-    pushToast('已跳转阅片器；若未自动载入该切片，请在阅片器中手动选择', 'info')
+    navigate('/console/viewer?'+query.toString())
   }
 
   const confirmArchive = async () => {
@@ -154,8 +153,8 @@ export default function SlidesPage() {
         {search.get('model_version_id')?<p className="w-full text-sm text-pine-700">{t('已携带上架模型版本。选择或上传自己的图片，再打开阅片器开始识别。')}</p>:null}
         <SectionTitle
           eyebrow="Slides"
-          title={t("切片库")}
-          description={t("按项目浏览全切片图像，支持分片续传上传、状态筛选与归档。")}
+          title={t("切片与分析")}
+          description={t("上传切片或选择就绪切片，进入阅片与分析。")}
         />
         <div className="flex flex-wrap gap-2">
           <Button
