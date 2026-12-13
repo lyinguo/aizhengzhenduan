@@ -12,7 +12,7 @@ const api={async get(url, query){
   throw Error(url)
 }}
 api.artifact=api.get
-const source={exports:{},require:name=>name==='../lib/api'?{api}:name==='./types'?types.exports:{}}
+const source={exports:{},AbortSignal,require:name=>name==='../lib/api'?{api,apiFetch:(url,options)=>api.get(url,options.query)}:name==='./types'?types.exports:{}}
 vm.runInNewContext(compile('sources'),source)
 ;(async()=>{
   const s=source.exports.createProjectSource('p','slide','job-105')

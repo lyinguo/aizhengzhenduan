@@ -245,6 +245,26 @@ async function checkIndependentTasks(){
  assert.equal(records.length,6)
  assert.equal((await visit(kinds[0],'missing')).job,null)
  assert.equal((await visit(kinds[0],'1')).job,null,'a different model cannot appear as the requested run')
+ // Starting elsewhere after the visible tab's initial empty lookup must revive its polling.
+ slots=[]
+ timers.clear()
+ records.length=0
+ slide.getActiveJobs=async()=>records.filter(logic.isAnalysisBusy).map(row=>({...row}))
+ const idle=await visit(kinds[0])
+ assert.equal(idle.job,null)
+ records.push({id:'external',kind:kinds[0],state:'running',total_units:10,done_units:9})
+ const tick=[...timers][0]
+ timers.delete(tick)
+ await tick()
+ const live=await visit(kinds[0])
+ assert.equal(live.job.id,'external')
+ assert.equal(live.cardRun(kinds[0]).job.id,'external')
+ assert.equal(logic.analysisStatus({...live.job,done_units:10},kinds[0],null,false),'正在整理结果')
+ assert.equal(logic.analysisStatus({...live.job,phase:'pyramid'},kinds[0],null,false),'正在生成图层')
+ records.push({id:'previous',kind:kinds[0],state:'succeeded'})
+ const pinned=await visit(kinds[0],'previous')
+ assert.equal(pinned.job.id,'previous')
+ assert.equal(pinned.cardRun(kinds[0]).job.id,'external','pinned history must not hide an active attempt')
  console.log('PASS: one slide, five independent tabs, quick launches, late replies, scoped cancellation, resume, retry and repeat')
 }
 checkIndependentTasks().catch(err=>{console.error(err);process.exitCode=1})

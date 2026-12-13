@@ -63,6 +63,11 @@ export function requestedAnalysisVersion(kind: JobKindItem | undefined, requeste
 export function analysisStatus(job: JobBrief | null, kind: string, result: JobResult | null, creating: boolean): string {
   if (creating) return '正在提交识别任务'
   if (job?.kind === kind && job.state === 'running' && job.lease_expired) return '任务心跳已过期'
+  if (job?.kind === kind && job.state === 'running') {
+    if (job.phase === 'assemble') return '正在拼接结果'
+    if (job.phase === 'pyramid') return '正在生成图层'
+    if (job.total_units && (job.done_units || 0) >= job.total_units) return '正在整理结果'
+  }
   if (job?.kind === kind) return ({ waiting_resources: '等待磁盘空间', queued: job.requested_device === 'cuda' ? 'GPU 排队中' : '排队中', running: job.requested_device === 'cuda' ? 'GPU 识别中' : '识别中', succeeded: '识别完成', failed: '识别失败', canceled: '识别已取消', cancel_requested: '取消中' } as Record<string, string>)[job.state] || job.state
   return result?.kind === kind ? '已有保存结果' : '尚未开始识别'
 }

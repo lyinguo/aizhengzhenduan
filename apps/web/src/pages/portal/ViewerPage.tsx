@@ -10,6 +10,7 @@ import { PanelRightOpen } from 'lucide-react'
 import { api, ApiError } from '../../lib/api'
 import { analysisIssue, analysisStatus, isAnalysisBusy } from '../../viewer/analysisRequest'
 import { useModelJobs } from '../../viewer/useModelJobs'
+import { useTaskFeed } from '../../components/TaskNotifications'
 import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
 import InfoBar from '../../viewer/InfoBar'
 import ModelTabs from '../../viewer/ModelTabs'
@@ -107,6 +108,9 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
   // A notification may switch models without changing the slide or remounting this viewer.
   const modelKey = searchParams.get('model') || ''
   const requestedJob = searchParams.get('analysis_job')
+  useEffect(() => {
+    if (isProject) source?.selectResult?.(requestedJob)
+  }, [source, isProject, requestedJob])
   const requestedResult = results.find(item => item.job_id === requestedJob)
   const savedKind = !modelKey && (requestedResult?.kind || (!isProject &&
     primaryModels(models).find(model => results.some(item => item.kind === model.kind))?.kind))
@@ -129,10 +133,10 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     [searchParams, navigate, location.hash, activeModel?.key],
   )
 
-  const result = useMemo(
-    () => (activeModel ? results.find((item) => item.kind === activeModel.kind) ?? null : null),
-    [results, activeModel],
-  )
+  const saved = results.find(item => item.kind === activeModel?.kind) ?? null
+  // A notification points to one attempt. Never put a different run's overlay,
+  // statistics or export button under the selected attempt's progress.
+  const result = isProject && requestedJob && saved?.job_id !== requestedJob ? null : saved
 
   const [visibleClasses, setVisibleClasses] = useState<string[]>([])
   const [intensityRange, setIntensityRange] = useState<IntensityRange | null>(null)
@@ -312,9 +316,9 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     }
   }, [source])
 
-  const { job: pendingJob, creating: creatingJob, cancelling: cancellingJob, checking: checkingJob,
+  const { job: pendingJob, activity, creating: creatingJob, cancelling: cancellingJob, checking: checkingJob,
     error: jobQueryError, submit, cardRun, cancel: handleCancelJob } = useModelJobs(
-    source, activeModel?.kind || '', Boolean(isProject && activeModel && !historicalOnly && kinds.length),
+    source, activeModel?.kind || '', Boolean(isProject && activeModel && !historicalOnly),
     requestedJob,
     id => { // Follow a submission only while the same model is still open.
       const next = new URLSearchParams(searchParams)
@@ -323,13 +327,35 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
       navigate({ search: '?' + next.toString(), hash: location.hash }, { replace: true })
     },
     id => {
-      source?.selectResult?.(id)
+      if (result?.job_id === id) return
+      source?.selectResult?.(requestedJob)
       setViewMode('overlay')
       setRoiTool(false)
       reload()
     },
     location.key,
   )
+
+  // The slide-wide poll sees a job disappear on completion. The inbox also
+  // covers short jobs that start and finish between two slide polls.
+  const feed = useTaskFeed()
+  const lastActive = useRef<string[]>([])
+  const refreshed = useRef(new Set<string>())
+  useEffect(() => {
+    if (!isProject || loading || error || !slide) return
+    const active = new Set(activity.map(item => item.id))
+    const savedIds = new Set(history.map(item => item.job_id))
+    const changed = lastActive.current.filter(id => !active.has(id))
+    lastActive.current = [...active]
+    for (const item of feed?.items || []) {
+      if (item.project_id === projectId && item.slide_id === slideParam &&
+          item.state === 'succeeded' && isBaseKind(item.kind)) changed.push(item.id)
+    }
+    const missing = changed.filter(id => !savedIds.has(id) && !refreshed.current.has(id))
+    if (!missing.length) return
+    missing.forEach(id => refreshed.current.add(id))
+    reload()
+  }, [activity, feed, history, isProject, loading, error, slide, projectId, slideParam, reload])
 
   const handleSelectResult = (id: string | null) => {
     setJobError(null)
@@ -620,7 +646,8 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
         models={models}
         activeKey={activeModel?.key || ''}
         actionFor={isProject && !historicalOnly && slide ? kind => {
-          const { job, creating } = cardRun(kind)
+          const { job, creating, unknown } = cardRun(kind)
+          if (unknown && !creating) return { status: t('正在核对任务状态') }
           if (creating || isAnalysisBusy(job)) {
             const progress = job?.state === 'running' && job.total_units
               ? ' · ' + Math.min(100, Math.floor(100 * (job.done_units || 0) / job.total_units)) + '%' : ''
@@ -638,12 +665,24 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
         } : undefined}
         results={results}
         source={source}
-        onSelect={(key) => { stopPlayback(); setJobError(null); handleModelSelect(key) }}
+        onSelect={(key) => {
+          stopPlayback()
+          setJobError(null)
+          const target = models.find(model => model.key === key)
+          const live = target && cardRun(target.kind).job
+          if (isProject && target && live && isAnalysisBusy(live)) {
+            const next = new URLSearchParams(searchParams)
+            next.set('analysis_job', live.id)
+            next.set('model', target.key)
+            next.delete('model_version_id')
+            navigate({ search: '?' + next.toString(), hash: location.hash }, { replace: true })
+          } else handleModelSelect(key)
+        }}
       />
 
       {historicalOnly ? <p role="status" className="border-b border-sand-300 px-3 py-2 text-sm text-ink-600">
         {t('专项历史结果')} · {t(activeModel?.title || '')}
-      </p> : isProject && slide ? kindsLoading ? <div className="p-3"><Spinner label={t('正在检查模型与分析权限…')} /></div> : kinds.length ? <ProjectPanel
+      </p> : isProject && slide ? !pendingJob && kindsLoading ? <div className="p-3"><Spinner label={t('正在检查模型与分析权限…')} /></div> : kinds.length || pendingJob ? <ProjectPanel
         key={`${source?.mode}:${source?.slideId}:${activeModel?.kind}`}
         kinds={kinds} defaultKind={activeModel?.kind || ''} roi={roi} slide={slide}
         creating={creatingJob} pendingJob={pendingJob} result={result} error={jobError || jobQueryError}

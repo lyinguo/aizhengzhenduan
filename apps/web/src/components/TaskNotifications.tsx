@@ -8,6 +8,11 @@ import { formatRemaining, startTaskPolling, refreshTaskNotifications, TASKS_CHAN
 
 const Context = createContext<{feed: TaskFeed | null; error: boolean; authenticated: boolean}>({feed: null, error: false, authenticated: false})
 
+export function useTaskFeed() {
+  const { feed, error } = useContext(Context)
+  return error ? null : feed
+}
+
 function storedSeen(user: string): string[] | null {
   try {
     const data = JSON.parse(localStorage.getItem('lamina_task_notified:' + user) || 'null')
@@ -67,14 +72,19 @@ export function TaskNotificationProvider({children}: {children: ReactNode}) {
   return <Context.Provider value={{feed, error, authenticated: Boolean(token)}}>{children}</Context.Provider>
 }
 
-function RemainingTime({item}: {item: TaskNotice}) {
-  const {locale} = useI18n()
+function finishingStage(item: TaskNotice) {
   if (item.state !== 'running') return null
-  const seconds = item.remaining_seconds
-  const label = item.phase === 'assemble' ? t('正在拼接结果')
+  return item.phase === 'assemble' ? t('正在拼接结果')
     : item.phase === 'pyramid' ? t('正在生成图层')
     : item.total_units > 0 && item.done_units >= item.total_units ? t('正在整理结果')
-    : seconds && seconds > 0 ? `${t('预计识别还需')} ${formatRemaining(seconds, locale)}`
+    : null
+}
+
+function RemainingTime({item}: {item: TaskNotice}) {
+  const {locale} = useI18n()
+  if (item.state !== 'running' || finishingStage(item)) return null
+  const seconds = item.remaining_seconds
+  const label = seconds && seconds > 0 ? `${t('预计识别还需')} ${formatRemaining(seconds, locale)}`
     : t('正在估算剩余时间')
   return <p className="mt-1 font-medium tabular-nums text-pine-700">{label}</p>
 }
@@ -146,7 +156,7 @@ export default function TaskNotifications() {
           </div>
         )}
         {!error && (feed?.active || []).map(item => <Link key={item.id} to={taskDestination(item)} onClick={openTask} className="mb-2 block rounded-xl bg-pine-50 p-3 text-xs">
-          <span className="font-medium">{t(item.kind)}</span><span className="float-right">{t(taskStateLabel(item.state, item.state === 'running' ? item.actual_device ?? undefined : item.requested_device))}</span>
+          <span className="font-medium">{t(item.kind)}</span><span className="float-right">{finishingStage(item) || t(taskStateLabel(item.state, item.state === 'running' ? item.actual_device ?? undefined : item.requested_device))}</span>
           {item.total_units > 0 ? <p className="mt-1 tabular-nums">{item.done_units}/{item.total_units} · {Math.min(100, Math.floor(item.done_units/item.total_units*100))}%</p> : null}
           {item.created_at && <p className="mt-1 text-ink-400">{t('提交时间')} · {new Date(item.created_at).toLocaleString()}</p>}
           <RemainingTime item={item} />

@@ -20,8 +20,14 @@ const api = {
     assert.equal(url,'/projects/project/slides/slide/jobs'); assert.equal(body.kind,'virtual_shg');assert.equal(body.params.model_environment,'portal_demo');submitted.push(body); posted++; return {id:'job',slide_id:'slide',state:'queued'} }
 }
 api.artifact=api.get
-const sourceModule = {exports:{}, require(name) {
-  return name === '../lib/api' ? {api} : name === './types' ? types.exports : name === './resultSelection' ? selection.exports : assert.fail(name)
+const apiFetch = (url, options) => {
+  if (options.method === 'POST') return api.post(url, options.body)
+  assert.equal(options.cache, 'no-store')
+  assert.ok(options.signal instanceof AbortSignal)
+  return api.get(url, options.query)
+}
+const sourceModule = {exports:{}, AbortSignal, require(name) {
+  return name === '../lib/api' ? {api, apiFetch} : name === './types' ? types.exports : name === './resultSelection' ? selection.exports : assert.fail(name)
 }}
 vm.runInNewContext(compile('sources'), sourceModule)
 ;(async () => {

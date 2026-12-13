@@ -42,6 +42,7 @@ export function useModelJobs(source: ViewerSource | null, kind: string, enabled:
   // One slide-wide read for the other cards. Never write a stale response
   // over a submission, cancellation or a more recent poll of the selected tab.
   const [activity, setActivity] = useState<JobBrief[]>([])
+  const [activityError, setActivityError] = useState(false)
   const activityRevision = useRef(0)
   const rememberJob = (next: JobBrief) => {
     if (!mounted.current || current.current.source !== source) return
@@ -56,14 +57,20 @@ export function useModelJobs(source: ViewerSource | null, kind: string, enabled:
       try {
         const revision = activityRevision.current
         const next = await source.getActiveJobs!()
-        if (!stopped && revision === activityRevision.current) setActivity(next)
-      } catch { /* The per-model check before submit remains authoritative. */ }
+        if (!stopped && revision === activityRevision.current) {
+          setActivity(next)
+          setActivityError(false)
+        }
+      } catch { if (!stopped) setActivityError(true) }
       if (!stopped) timer = window.setTimeout(poll, 5000)
     }
     void poll()
     return () => { stopped = true; window.clearTimeout(timer) }
   }, [source, enabled])
 
+  // A job can start in another browser after the selected tab's initial lookup returned null.
+  // An explicit link always wins, including when inspecting a previous attempt.
+  const observedId = requestedId || activity.find(item => item.kind === kind && isAnalysisBusy(item))?.id
   // Poll full job details for the visible tab. On return, follow its last job even if it finished
   // while hidden and therefore no longer appears in the active-only API.
   useEffect(() => {
@@ -71,7 +78,7 @@ export function useModelJobs(source: ViewerSource | null, kind: string, enabled:
     let stopped = false
     let timer = 0
     // A deep link identifies an attempt, not simply the most recent job of that kind.
-    let id = requestedId || (job && isAnalysisBusy(job) ? job.id : null)
+    let id = observedId || (job && isAnalysisBusy(job) ? job.id : null)
     const stale = () => stopped || current.current.source !== source || current.current.kind !== kind ||
       current.current.requestedId !== requestedId || requests.has(kind)
     const poll = async () => {
@@ -105,7 +112,7 @@ export function useModelJobs(source: ViewerSource | null, kind: string, enabled:
     }
     void poll()
     return () => { stopped = true; window.clearTimeout(timer) }
-  }, [source, kind, requestedId, enabled, creating, cancelling, requests, navigationKey])
+  }, [source, kind, requestedId, observedId, enabled, creating, cancelling, requests, navigationKey])
 
   const submit = async (body: JobCreate, background = false) => {
     const target = body.kind
@@ -166,9 +173,14 @@ export function useModelJobs(source: ViewerSource | null, kind: string, enabled:
     }
   }
 
-  const cardRun = (target: string) => ({
-    creating: Boolean(runs[target]?.creating),
-    job: target === kind && !checking ? job : activity.find(item => item.kind === target) || null,
-  })
-  return { job, creating, cancelling, checking, submit, cancel, cardRun, error: run?.error || run?.queryError }
+  const cardRun = (target: string) => {
+    const listed = activity.find(item => item.kind === target && isAnalysisBusy(item))
+    const exact = target === kind && !checking && job
+    return {
+      creating: Boolean(runs[target]?.creating),
+      unknown: target === kind ? !!run?.queryError : activityError,
+      job: exact && (isAnalysisBusy(exact) || listed?.id === exact.id) ? exact : listed || null,
+    }
+  }
+  return { job, activity, creating, cancelling, checking, submit, cancel, cardRun, error: run?.error || run?.queryError }
 }

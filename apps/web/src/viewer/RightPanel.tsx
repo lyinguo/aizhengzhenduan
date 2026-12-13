@@ -9,6 +9,7 @@ import ReportPanel from './ReportPanel'
 import IntensityDistribution from './IntensityDistribution'
 import { ANALYSIS_MODELS } from './types'
 import { analysisName } from '../lib/clinicalPresentation'
+import { isAnalysisBusy } from './analysisRequest'
 import { resultLegend, statisticClassKey } from './layerSelection'
 import {
   deviceLabel,
@@ -782,7 +783,9 @@ export default function RightPanel({
               <p className="text-[11px] text-ink-400">{t(result.summary.sampling.resolution_note)}</p>
             </div> : null)}
             {t((result?.summary?.warnings || []).map((warning: string) => <p key={warning} className="text-xs text-coral-600">{t(warning)}</p>))}
-            <StatsTab result={result} visibleClasses={visibleClasses} onSelectClass={onSelectClass} intensityRange={intensityRange} onSelectIntensity={onSelectIntensity} />
+            {!result && isAnalysisBusy(pendingJob)
+              ? <p className="text-sm text-ink-500">{t('任务正在后台处理，完成后自动显示结果。')}</p>
+              : <StatsTab result={result} visibleClasses={visibleClasses} onSelectClass={onSelectClass} intensityRange={intensityRange} onSelectIntensity={onSelectIntensity} />}
           </>)}
         </div> : null)}
 

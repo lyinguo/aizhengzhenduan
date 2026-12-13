@@ -288,19 +288,23 @@ export function createProjectSource(projectId: string, slideId: string, selected
       return api.post<JobBrief>(`${slideBase}/jobs`, {...body,params:{model_environment:environment,...body.params}})
     },
     async getJob(jobId) {
-      const job = await api.get<JobBrief>(`/projects/${projectId}/jobs/${jobId}`)
+      const job = await apiFetch<JobBrief>(`/projects/${projectId}/jobs/${jobId}`, {
+        signal: AbortSignal.timeout(12000), cache: 'no-store',
+      })
       if (job.slide_id !== slideId) throw new Error('任务不属于当前切片')
       return job
     },
     async getActiveJobs() {
-      const page = await api.get<{ items: JobBrief[] }>(`/projects/${projectId}/jobs`, {
-        slide_id: slideId, active_only: true, limit: 100,
+      const page = await apiFetch<{ items: JobBrief[] }>(`/projects/${projectId}/jobs`, {
+        query: { slide_id: slideId, active_only: true, limit: 100 },
+        signal: AbortSignal.timeout(12000), cache: 'no-store',
       })
       return page.items.filter(item => item.slide_id === slideId && SHOWCASE_KINDS.includes(item.kind))
     },
     async getActiveJob(kind) {
-      const page = await api.get<{ items: JobBrief[] }>(`/projects/${projectId}/jobs`, {
-        slide_id: slideId, kind, active_only: true, limit: 1,
+      const page = await apiFetch<{ items: JobBrief[] }>(`/projects/${projectId}/jobs`, {
+        query: { slide_id: slideId, kind, active_only: true, limit: 1 },
+        signal: AbortSignal.timeout(12000), cache: 'no-store',
       })
       const job = page.items.find(item => item.slide_id === slideId && item.kind === kind && ['waiting_resources','queued','running','cancel_requested'].includes(item.state))
       return job ? this.getJob!(job.id) : null
