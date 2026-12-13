@@ -173,8 +173,8 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     })
   }
   const interpretationRequest = useRef(0)
-  const statistics = useScopedStatistics(source, results, roi)
-  const panelResult = result ? { ...result, summary: statistics.summaries[result.job_id] || (roi ? null : result.summary) } : null
+  const statistics = useScopedStatistics(source, result?.job_id, roi)
+  const panelResult = result ? { ...result, summary: statistics.summary || (roi ? null : result.summary) } : null
   const tourModels = primaryModels(models)
   const tour = useViewerTour(tourModels, results, `${source?.mode}:${source?.projectId || ''}:${source?.slideId}`, activeModel?.key || modelKey, viewMode, handleModelSelect, setViewMode)
   const applyGuidePhase = (phase: number) => {
@@ -541,6 +541,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
       source={source}
       statsLoading={statistics.loading}
       statsError={statistics.error}
+      onRetryStats={statistics.retry}
       tab={panelTab}
       onTabChange={setPanelTab}
       mode={isProject ? 'project' : 'demo'}

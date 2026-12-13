@@ -290,7 +290,7 @@ export interface ViewerSource {
   getResults(): Promise<JobResult[]>
   getVector(jobId: string, box?: string): Promise<VectorPayload | null>
   interpret?(body: InterpretRequest): Promise<Interpretation>
-  statistics(body: InterpretRequest): Promise<{ scope: unknown; items: ResultSummary[] }>
+  statistics(body: InterpretRequest, signal?: AbortSignal): Promise<{ scope: unknown; items: ResultSummary[] }>
 
   tileUrl(z: number, x: number, y: number): string
   thumbnailUrl(): string

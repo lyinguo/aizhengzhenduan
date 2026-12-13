@@ -151,8 +151,8 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null)
     async getVector(jobId, box) {
       return api.artifact<VectorPayload>(`/portal/demo/jobs/${jobId}/vector` + (box ? `?box=${encodeURIComponent(box)}` : ''))
     },
-    async statistics(body: InterpretRequest) {
-      return api.post(`${base}/statistics`, body)
+    async statistics(body: InterpretRequest, signal) {
+      return apiFetch(`${base}/statistics`, { method: 'POST', body, signal })
     },
     tileUrl(z, x, y) {
       return apiUrl(`${base}/tiles/${z}/${x}_${y}.jpg`)
@@ -261,8 +261,8 @@ export function createProjectSource(projectId: string, slideId: string, selected
     async interpret(body: InterpretRequest) {
       return api.post(`${slideBase}/interpret`, body)
     },
-    async statistics(body: InterpretRequest) {
-      return api.post(`${slideBase}/statistics`, body)
+    async statistics(body: InterpretRequest, signal) {
+      return apiFetch(`${slideBase}/statistics`, { method: 'POST', body, signal })
     },
     tileUrl(z, x, y) {
       return withToken(apiUrl(`${slideBase}/tiles/${z}/${x}_${y}.jpg`))

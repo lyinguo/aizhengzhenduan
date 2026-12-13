@@ -79,6 +79,31 @@ def test_invalid_histogram_is_rejected(value):
         intensity_statistics(value)
 
 
+@pytest.mark.parametrize("kind", ["virtual_shg", "virtual_her2"])
+def test_whole_stain_reuses_native_counts_but_roi_and_invalid_counts_read_tiles(tmp_path, kind, monkeypatch):
+    image = Image.fromarray(np.tile(np.arange(256, dtype=np.uint8), (4, 1))).convert("RGB")
+    overlay = write_rgb_pyramid(tmp_path, image, 8)
+    overlay.update(type="rgb", downsample=1, width=256, height=4)
+    (tmp_path / "manifest.json").write_text(json.dumps({"overlay": overlay}))
+    slide = SimpleNamespace(width0=256, height0=4)
+    result = dict(kind=kind, region=dict(x=0, y=0, width=256, height=4),
+                  output_pixels=1024, streaming={"coverage": 1}, **image_intensity_statistics(image))
+    job = SimpleNamespace(id="job", kind=kind, artifact_dir=str(tmp_path), input_json={}, result_json=result)
+    with monkeypatch.context() as m:
+        m.setattr(Image, "open", lambda *_: pytest.fail("unexpected tile read"))
+        whole = summarize_job(job, slide)
+    assert whole["sampling"]["source"] == "saved_streaming_histogram"
+    assert whole["intensity_histogram"]["counts"] == [4] * 256
+    roi = summarize_job(job, slide, {"type": "roi", "geometry": {"min_x": 0, "min_y": 0, "max_x": 51, "max_y": 1}})
+    assert roi["intensity_sampled_pixels"] == 51
+    assert roi["intensity_histogram"]["counts"] == [1] * 51 + [0] * 205
+    result["intensity_histogram"]["counts"][1] = -1
+    rescanned = summarize_job(job, slide)
+    assert rescanned["intensity_histogram"] == whole["intensity_histogram"]
+    assert rescanned["intensity_distribution"] == whole["intensity_distribution"]
+    assert rescanned["sampling"]["missing_pixels"] == 0
+
+
 def test_public_statistics_api_reads_persisted_jobs_and_validates_scope(tmp_path):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient

@@ -46,6 +46,7 @@ interface RightPanelProps {
   source: ViewerSource | null
   statsLoading: boolean
   statsError: unknown
+  onRetryStats: () => void
   tab: PanelTab
   onTabChange: (tab: PanelTab) => void
   mode: ViewerMode
@@ -669,6 +670,7 @@ export default function RightPanel({
   source,
   statsLoading,
   statsError,
+  onRetryStats,
   tab,
   onTabChange,
   mode,
@@ -772,7 +774,7 @@ export default function RightPanel({
 
         {t(tab === 'layers' || tab === 'stats' ? <div className="space-y-3" aria-live="polite">
           <p className="text-xs font-medium">{t("统计范围：")}{t(roi ? '当前 ROI' : '整张切片')}</p>
-          {t(statsLoading ? <Spinner label={t("正在重算选区统计…")} /> : statsError ? <ErrorNotice error={statsError} /> : <>
+          {t(statsLoading ? <Spinner label={t(roi ? '正在重算选区统计…' : '正在加载整片统计…')} /> : statsError ? <ErrorNotice error={statsError} onRetry={onRetryStats} /> : <>
             {t(result?.summary?.sampling ? <div className="rounded-lg border border-sand-300 p-2 text-xs">
               <StatRow label={t(result.kind === 'tumor_heatmap' ? '采样网格' : '采样像素')} value={formatInt(result.summary.sampled_pixels)} />
               {t(result.summary.annotated_pixels != null ? <StatRow label={t("已分类像素")} value={formatInt(result.summary.annotated_pixels)} /> : null)}

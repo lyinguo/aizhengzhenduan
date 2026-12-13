@@ -90,6 +90,33 @@ def _histogram(job, overlay: dict, scope: dict, slide, luminance: bool = False) 
                   "grid_bounds": [gx0, gy0, gx1, gy1], "missing_pixels": missing}
 
 
+def _saved_stain_histogram(summary: dict, overlay: dict, slide) -> tuple[np.ndarray, dict] | None:
+    """Streaming writers count every native display pixel while saving the pyramid."""
+    width, height = slide.width0, slide.height0
+    pixels = width * height
+    region = {"x": 0, "y": 0, "width": width, "height": height}
+    streaming = summary.get("streaming")
+    histogram = summary.get("intensity_histogram")
+    if (not isinstance(streaming, dict) or streaming.get("coverage") != 1
+            or summary.get("intensity_statistics_version") != "saved-rgb-luminance-v1"
+            or summary.get("region") != region or (overlay.get("source_bounds") or region) != region
+            or overlay.get("width") != width or overlay.get("height") != height
+            or overlay.get("origin_x", 0) or overlay.get("origin_y", 0) or overlay.get("downsample") != 1
+            or pixels <= 0 or summary.get("output_pixels") != pixels
+            or summary.get("intensity_sampled_pixels") != pixels
+            or not isinstance(histogram, dict) or histogram.get("pixels") != pixels):
+        return None
+    counts = histogram.get("counts")
+    if (not isinstance(counts, list) or len(counts) != 256
+            or any(type(n) is not int or n < 0 for n in counts) or sum(counts) != pixels):
+        return None
+    return np.asarray(counts, dtype=np.int64), {
+        "basis": "saved_prediction_luminance_pixels", "source": "saved_streaming_histogram",
+        "downsample": 1, "transparent_pixels_excluded": 0, "grid_bounds": [0, 0, width, height],
+        "resolution_note": "使用整片生成时保存的 8 位亮度统计，亮度不代表阳性率或临床概率。",
+    }
+
+
 def summarize_job(job, slide, scope: dict | None = None) -> dict:
     scope = normalize_scope(scope, slide.width0, slide.height0)
     summary = deepcopy(job.result_json or {})
@@ -159,11 +186,14 @@ def summarize_job(job, slide, scope: dict | None = None) -> dict:
         summary["warnings"] = warnings
         return summary
     if is_stain and job.artifact_dir:
-        hist, sampling = _histogram(job, overlay, scope, slide, luminance=True)
+        saved = None
+        if scope["type"] == "whole_slide" and not summary.get("partial_coverage"):
+            saved = _saved_stain_histogram(summary, overlay, slide)
+        hist, sampling = saved or _histogram(job, overlay, scope, slide, luminance=True)
         summary.update(intensity_statistics(hist))
         summary["sampling"] = sampling
         summary["sampled_pixels"] = int(hist.sum())
-        if sampling["missing_pixels"]:
+        if sampling.get("missing_pixels"):
             warnings.append("结果瓦片不完整，缺失像素未参与统计。")
         if not hist.sum():
             warnings.append("所选范围内没有有效预测像素。")
