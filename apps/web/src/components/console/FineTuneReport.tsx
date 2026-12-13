@@ -34,9 +34,9 @@ export default function FineTuneReport({run}:{run:any}){
       <div>{t('数据集')} · {cfg.dataset_name||run.dataset_id} · {cfg.dataset_version||cfg.dataset_revision_id}</div>
       <div>{t('训练步数')} · {info.steps||0} · Loss {fmt(info.loss)}</div>
       <div>{t('训练耗时')} · {info.elapsed_seconds||0} s · {cfg.device}</div>
-      <div>Epoch {run.epoch}/{run.total_epochs} · {Math.round((run.progress||0)*100)}%</div>
+      <div>{t('训练轮次')} {run.epoch}/{run.total_epochs} · {Math.round((run.progress||0)*100)}%</div>
       <div>{t('新版本')} · {info.version||cfg.version_number||'—'}</div>
-      {info.weights_path&&<div className="break-all md:col-span-2">{t('最终权重')} · {info.weights_path}</div>}
+      {info.weights_path&&<details className="break-all md:col-span-2"><summary className="cursor-pointer text-xs">{t('查看权重路径')}</summary>{info.weights_path}</details>}
     </div>
     {losses.length>0&&<figure className="rounded-xl border border-sand-300 p-3">
       <figcaption className="text-sm">{t('训练损失曲线')} · {fmt(losses[0])} → {fmt(losses[losses.length-1])}</figcaption>
