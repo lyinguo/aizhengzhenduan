@@ -1,47 +1,576 @@
-import {lifecycleState} from '../../lib/lifecycleState'
-import {useEffect,useState} from 'react'
-import {Link,useSearchParams} from 'react-router-dom'
-import {api} from '../../lib/api'
-import {Button,Card,ErrorNotice,SectionTitle} from '../../components/ui'
-import {t,useI18n} from '../../lib/i18n'
-const input='w-full rounded-lg border border-sand-300 bg-white p-2 text-sm'
-export default function ReleaseCenter(){
- useI18n();const [search]=useSearchParams()
- const [models,setModels]=useState<any[]>([]),[evaluations,setEvaluations]=useState<any[]>([]),[rows,setRows]=useState<any[]>([]),[bindings,setBindings]=useState<any[]>([]),[error,setError]=useState<unknown>(null),[busy,setBusy]=useState(false)
- const [slides,setSlides]=useState<any[]>([]),[slide,setSlide]=useState('')
- const requestedKind=search.get('kind')||''
- const [version,setVersion]=useState(search.get('version')||''),[environment,setEnvironment]=useState(search.get('environment')==='production'?'production':'portal_demo'),[use,setUse]=useState('research'),[notes,setNotes]=useState(''),[selected,setSelected]=useState('')
- const load=async()=>{const [a,b,c]=await Promise.all([api.get<any>('/lifecycle/catalog'),api.get<any>('/lifecycle/evaluations'),api.get<any>('/lifecycle/releases')]);setModels(a.items);setEvaluations(b.items);setRows(c.items);setBindings(c.bindings);setSlides(c.slides)}
- useEffect(()=>{void load().catch(setError)},[])
- const versions=models.flatMap(m=>m.versions.map((v:any)=>({...v,model:m,kind:v.params?.lifecycle_kind||m.kind}))).filter(v=>!requestedKind||v.kind===requestedKind),target=versions.find(v=>v.id===version)
- const latest=evaluations.find(e=>e.model_version_id===version),detail=rows.find(r=>r.id===selected)
- const portalOnly=(kind:string)=>['virtual_shg','virtual_her2','nuclei_segmentation'].includes(kind)
- const binding=(row:any)=>bindings.find(b=>b.kind===row.kind&&b.environment===row.environment)
- const act=async(fn:()=>Promise<unknown>)=>{setBusy(true);setError(null);try{await fn();await load()}catch(e){setError(e);await load().catch(setError)}finally{setBusy(false)}}
- const perform=(row:any,action:string)=>void act(async()=>{await api.post('/lifecycle/releases/'+row.id+'/'+action,['publish','rollback'].includes(action)?{expected_generation:binding(row)?.generation||0}:{})})
- return <div className="space-y-5"><SectionTitle eyebrow="模型发布" title={t('模型上架与门户切换')} description={t('独立评估、管理员审核、真实加载烟测通过后，才替换选定环境；原版本保留以便回滚。')}/>
- <div className="flex gap-4"><Link to="/console/evaluations">{t('独立模型评估')}</Link><Link to="/console/catalog">{t('预置模型库')}</Link></div>{error?<ErrorNotice error={error}/>:null}
- {requestedKind?<p className="text-sm">{t('功能类别')}：{t(requestedKind)} · {t('训练完成不等于已上架；这里只列出同类且独立评估通过的版本。')}</p>:null}
- <Card className="space-y-3"><h3>{t('申请发布')}</h3><div className="grid gap-3 md:grid-cols-2">
- <label>{t('模型版本')}<select className={input} aria-label={t('模型版本')} value={version} onChange={e=>{setVersion(e.target.value);setEnvironment('portal_demo')}}><option value="">—</option>{versions.filter(v=>evaluations.find(e=>e.model_version_id===v.id)?.state==='passed'&&v.status!=='archived').map(v=><option key={v.id} value={v.id}>{t(v.kind)} · {v.model.name} · {v.version}</option>)}</select></label>
- <label>{t('发布环境')}<select className={input} aria-label={t('发布环境')} value={environment} onChange={e=>setEnvironment(e.target.value)}><option value="portal_demo">{t('门户演示')}</option><option disabled={portalOnly(target?.kind)} value="production">{t('正式部署')}</option></select></label>
- {environment==='portal_demo'&&<label>{t('预置演示切片')}<select className={input} value={slide} onChange={e=>setSlide(e.target.value)}><option value="">{slides[0]?.title||t('暂无演示结果')}</option>{slides.slice(1).map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>}
- <label>{t('使用范围')}<select className={input} aria-label={t('使用范围')} value={use} onChange={e=>setUse(e.target.value)}><option value="research">{t('科研教学')}</option><option value="commercial">{t('商业使用（需许可证允许）')}</option></select></label>
- <label>{t('发布说明')}<input className={input} aria-label={t('发布说明')} value={notes} onChange={e=>setNotes(e.target.value)}/></label></div>
- <p className="text-xs">{target&&t(target.kind)} · {target?.model.license} · {latest&&t(lifecycleState(latest.state))} {latest?.result?.metrics&&Object.entries(latest.result.metrics).filter(([,v])=>typeof v==='number').map(([k,v])=><span key={k} className="ml-3">{t(k)} {Number(v).toFixed(3)}</span>)}</p>
- <Button disabled={busy||!target||(environment==='portal_demo'&&!slides.length)||latest?.state!=='passed'} onClick={()=>void act(async()=>{const row=await api.post<any>('/lifecycle/releases',{kind:target.kind,demo_slide_id:environment==='portal_demo'?slide||slides[0]?.id:null,model_version_id:version,evaluation_id:latest.id,environment,intended_use:use,notes});setSelected(row.id)})}>{t('创建发布申请')}</Button></Card>
- {detail?<Card className="space-y-3"><h3>{detail.model_name} · {detail.version} · {t(lifecycleState(detail.state))}</h3><div className="flex flex-wrap gap-3">
- <Button disabled={busy||detail.state!=='pending_review'} onClick={()=>perform(detail,'check')}>{t('发布前真实烟测')}</Button>
- <Button disabled={busy||detail.state!=='pending_review'} onClick={()=>perform(detail,'approve')}>{t('审核通过')}</Button>
- <Button disabled={busy||detail.state!=='approved'} onClick={()=>perform(detail,'list')}>{t('上架模型')}</Button>
- <Button disabled={busy||detail.state!=='listed'} onClick={()=>perform(detail,'publish')}>{t(detail.environment==='portal_demo'?'切换门户演示':'发布并替换当前模型')}</Button>
- {detail.environment==='portal_demo'&&binding(detail)?.current?.release_id===detail.id&&<Link className="self-center underline" to="/#models">{t('查看模型效果')}</Link>}
- {detail.state==='published'&&!portalOnly(detail.kind)?<Link className="self-center text-pine-700 underline" to={'/console/slides?'+new URLSearchParams({model:detail.kind,model_version_id:detail.model_version_id,model_environment:detail.environment}).toString()}>{t('使用此模型识别自己的图片')}</Link>:null}
- <Button variant="secondary" disabled={busy||binding(detail)?.current?.release_id!==detail.id} onClick={()=>perform(detail,'rollback')}>{t('恢复上一版本')}</Button>
-  </div>
- <p className="text-sm">{detail.checks.publish_error|| (detail.checks.verified_generation?t('切换验证通过')+' · #'+detail.checks.verified_generation:detail.checks.publish_smoke?t('模型加载与试推理通过'):detail.checks.preflight?t('加载验证通过'):'')}</p>
- <details><summary>{t('查看详情')}</summary><pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(detail,null,2)}</pre></details></Card>:null}
- <Card><h3>{t('发布历史')}</h3>{rows.filter(r=>!requestedKind||r.kind===requestedKind).map(r=><button className="block w-full border-b border-sand-300 p-3 text-left text-sm" key={r.id} onClick={()=>setSelected(r.id)}>{r.model_name} · {r.version} · {t(r.kind)} · {t(r.environment==='portal_demo'?'门户演示':'正式部署')} · {t(lifecycleState(r.state))}</button>)}</Card>
- <Card className="space-y-3"><h3>{t(environment==='portal_demo'?'当前演示模型':'正式部署')}</h3>{bindings.filter(b=>b.environment===environment&&(!requestedKind||b.kind===requestedKind)&&(!portalOnly(b.kind)||environment==='portal_demo')).map(b=><div className="rounded border border-sand-300 p-3 text-sm" key={b.environment+b.kind}>{t(b.kind)} · {t(b.environment==='portal_demo'?'门户演示':'正式部署')} · #{b.generation}<p>{b.current?b.current.model_name+' · '+b.current.version:t('原始配置')}</p><p className="break-all font-mono text-xs">{b.current?.weights_sha256}</p></div>)}</Card>
- </div>
+import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { api } from '../../lib/api'
+import { Button, Card, ErrorNotice, Modal, SectionTitle, Tabs } from '../../components/ui'
+import { formatDateTime } from '../../components/console/data-format'
+import { t, useI18n } from '../../lib/i18n'
+import { lifecycleState } from '../../lib/lifecycleState'
+import { analysisName, slideLabel } from '../../lib/clinicalPresentation'
+import {
+  actionBody,
+  actionName,
+  candidates,
+  coreKinds,
+  demoOnly,
+  pendingRelease,
+  releaseAction,
+} from '../../lib/releaseSteps'
+
+const input = 'mt-1 w-full min-w-0 rounded-lg border border-sand-300 bg-white p-2 text-sm'
+const label = (kind: string) => t(analysisName(kind, kind))
+const stageTitle = (row: any) =>
+  t(
+    row.state === 'listed'
+      ? '已上架，待切换'
+      : row.state === 'pending_review' && !row.checks?.preflight?.api_smoke
+        ? '待检查'
+        : lifecycleState(row.state),
+  )
+const versionLabel = (v: any) => v?.number || v?.version || t('原始配置')
+const title = (v: any) =>
+  v ? [v.model_name || v.model?.name, versionLabel(v)].filter(Boolean).join(' · ') : t('原始配置')
+
+export default function ReleaseCenter() {
+  const [search] = useSearchParams()
+  return <ReleaseWorkspace key={search.toString()} search={search} />
+}
+
+function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
+  useI18n()
+  const requested = search.get('version') || ''
+  const [filter, setFilter] = useState(search.get('kind') || '')
+  const [version, setVersion] = useState(requested)
+  const [environment, setEnvironment] = useState(
+    search.get('environment') === 'production' ? 'production' : 'portal_demo',
+  )
+  const demo = environment === 'portal_demo'
+  const envName = t(demo ? '门户演示' : '正式部署')
+  const [tab, setTab] = useState(requested ? 'apply' : 'current')
+  const [data, setData] = useState<any>(null)
+  const [error, setError] = useState<unknown>(null)
+  const [busy, setBusy] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [selected, setSelected] = useState('')
+  const [slide, setSlide] = useState('')
+  const [use, setUse] = useState('research')
+  const [notes, setNotes] = useState('')
+  const [message, setMessage] = useState('')
+  const [confirm, setConfirm] = useState(false)
+
+  const load = async () => {
+    setRefreshing(true)
+    try {
+      const releases = await api.get<any>('/lifecycle/releases')
+      setData({ ...releases, models: [], evaluations: [], loaded: false })
+    } finally {
+      setRefreshing(false)
+    }
+  }
+  useEffect(() => {
+    void load().catch(setError)
+  }, [])
+  useEffect(() => {
+    if (tab !== 'apply' || !data || data.loaded) return
+    let active = true
+    void Promise.all([api.get<any>('/lifecycle/catalog'), api.get<any>('/lifecycle/evaluations')])
+      .then(([models, evaluations]) => {
+        if (active) setData({ ...data, models: models.items, evaluations: evaluations.items, loaded: true })
+      })
+      .catch((e) => {
+        if (active) setError(e)
+      })
+    return () => {
+      active = false
+    }
+  }, [tab, data])
+  const reset = () => {
+    setSelected('')
+    setConfirm(false)
+    setError(null)
+    setMessage('')
+  }
+  const show = (page: string, id = '') => {
+    reset()
+    setTab(page)
+    setSelected(id)
+  }
+  const apply = (kind = '') => {
+    setFilter(kind)
+    setVersion('')
+    setSlide('')
+    setNotes('')
+    setUse('research')
+    show('apply')
+  }
+  const disabled = busy || refreshing
+  const options = candidates(data?.models || [], data?.evaluations || [], environment)
+  const bindings: any[] = (data?.bindings || []).filter(
+    (b: any) => b.environment === environment && (demo || !demoOnly(b.kind)),
+  )
+  const current = (kind: string) => bindings.find((b) => b.kind === kind)
+  const allRows: any[] = (data?.items || []).filter((r: any) => r.environment === environment)
+  const visible = (r: any) => !filter || r.kind === filter
+  const history = allRows.filter(visible)
+  const todo = history.filter(pendingRelease)
+  const slides: any[] = data?.slides || []
+  const choices = options.filter(visible)
+  const target = choices.find((v) => v.id === version)
+  const existing =
+    target &&
+    allRows.find(
+      (r) => pendingRelease(r) && r.evaluation_id === target.evaluation.id && r.model_version_id === target.id,
+    )
+  const detail = allRows.find((r) => r.id === selected)
+  const binding = detail && current(detail.kind)
+  const activeId = binding?.current?.release_id
+  const next = releaseAction(detail, activeId)
+  const prior = detail?.previous_release_id && allRows.find((r) => r.id === detail.previous_release_id)
+  const actionText = next === 'publish' ? (demo ? '切换门户演示' : '切换正式模型') : next ? actionName[next] : ''
+  const act = async (fn: () => Promise<void>) => {
+    if (disabled) return
+    setBusy(true)
+    setError(null)
+    setMessage('')
+    setConfirm(false)
+    try {
+      await fn()
+    } catch (e) {
+      setError(e)
+    } finally {
+      try {
+        await load()
+      } catch (e) {
+        setError(e)
+        setData(null)
+      }
+      setBusy(false)
+    }
+  }
+  const create = () =>
+    void act(async () => {
+      if (!target || existing) return
+      const row = await api.post<any>('/lifecycle/releases', {
+        kind: target.kind,
+        demo_slide_id: demo ? slide || slides[0]?.id : null,
+        model_version_id: target.id,
+        evaluation_id: target.evaluation.id,
+        environment,
+        intended_use: use,
+        notes,
+      })
+      show('todo', row.id)
+      setMessage('已创建申请，请检查模型。')
+      setNotes('')
+    })
+  const perform = () =>
+    void act(async () => {
+      if (!next || !detail) return
+      await api.post('/lifecycle/releases/' + detail.id + '/' + next, actionBody(next, binding?.generation || 0))
+      setMessage(
+        {
+          check: '检查通过，请核对申请后审核。',
+          approve: '审核通过，可以上架。',
+          list: '上架完成，切换后才会生效。',
+          publish: '切换成功',
+          rollback: '已恢复上一版本',
+        }[next],
+      )
+      if (next === 'publish' || next === 'rollback') setTab('history')
+    })
+  const rows = tab === 'todo' ? todo : history
+  const named = (row: any) => title(row)
+  const showRecord = (row: any) => show(pendingRelease(row) ? 'todo' : 'history', row.id)
+
+  const renderCurrent = (b: any) => {
+    const pending = allRows.find((r) => r.kind === b.kind && pendingRelease(r))
+    const record = allRows.find((r) => r.id === b.current?.release_id)
+    return (
+      <div key={b.kind} className="flex flex-wrap items-center gap-3 py-4">
+        <div className="min-w-0 flex-1 basis-56">
+          <h3 className="font-semibold">{label(b.kind)}</h3>
+          <p className="mt-1 break-words text-sm text-ink-500">{b.current ? named(b.current) : t('原始配置')}</p>
+        </div>
+        {record ? (
+          <button
+            disabled={disabled}
+            onClick={() => showRecord(record)}
+            className="text-sm text-pine-700 underline"
+          >
+            {t('查看与恢复')}
+          </button>
+        ) : (
+          <span className="text-xs text-ink-500">
+            {t(b.current?.origin === 'installed' ? '预置模型' : '默认配置')}
+          </span>
+        )}
+        {pending ? (
+          <Button size="sm" disabled={disabled} onClick={() => showRecord(pending)}>
+            {stageTitle(pending)} ›
+          </Button>
+        ) : (
+          <Button size="sm" variant="secondary" disabled={disabled} onClick={() => apply(b.kind)}>
+            {t('更换版本')}
+          </Button>
+        )}
+      </div>
+    )
+  }
+  const other = bindings.filter((b) => !coreKinds.includes(b.kind) && visible(b))
+  return (
+    <div className="mx-auto max-w-6xl space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SectionTitle title={t('模型上架')} />
+        <div className="flex items-center gap-2 text-sm">
+          <label>
+            {t('发布环境')}{' '}
+            <select
+              className="rounded-lg border border-sand-300 bg-white p-2"
+              disabled={disabled}
+              value={environment}
+              onChange={(e) => {
+                setEnvironment(e.target.value)
+                setFilter('')
+                setVersion('')
+                show('current')
+              }}
+            >
+              <option value="portal_demo">{t('门户演示')}</option>
+              <option value="production">{t('正式部署')}</option>
+            </select>
+          </label>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={disabled}
+            onClick={() => {
+              setError(null)
+              void load().catch(setError)
+            }}
+          >
+            {t('刷新')}
+          </Button>
+        </div>
+      </div>
+      {error ? <ErrorNotice error={error} /> : null}
+      {!data && !error && <p role="status">{t('加载中…')}</p>}
+      {data && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Tabs
+              value={tab}
+              onChange={(key) => {
+                if (!disabled) show(key)
+              }}
+              items={[
+                { key: 'current', label: t('当前使用') },
+                { key: 'apply', label: t('申请上架') },
+                { key: 'todo', label: t('待处理') + ' (' + todo.length + ')' },
+                { key: 'history', label: t('发布记录') },
+              ]}
+            />
+            {filter && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={disabled}
+                onClick={() => {
+                  setFilter('')
+                  setVersion('')
+                  reset()
+                }}
+              >
+                {label(filter)} × {t('显示全部')}
+              </Button>
+            )}
+          </div>
+          {!demo && <p className="text-sm text-coral-600">{t('当前是正式部署，切换将影响后续正式分析。')}</p>}
+          {message && (
+            <p role="status" className="text-sm text-pine-700">
+              {t(message)}
+            </p>
+          )}
+          {busy && <p role="status">{t('正在处理，请稍候…')}</p>}
+          {tab === 'current' && (
+            <Card>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-semibold">
+                  {envName} · {t('当前版本')}
+                </h2>
+                {demo && (
+                  <Link className="text-sm text-pine-700" to="/#models">
+                    {t('查看门户效果')} →
+                  </Link>
+                )}
+              </div>
+              <div className="mt-2 divide-y divide-sand-200">
+                {coreKinds.map(current).filter(Boolean).filter(visible).map(renderCurrent)}
+              </div>
+              {other.length > 0 && (
+                <details
+                  open={!!filter || other.some((b) => b.current?.release_id)}
+                  className="border-t border-sand-200 pt-3"
+                >
+                  <summary className="cursor-pointer text-sm text-ink-500">
+                    {t('专项模型')} · {other.length}
+                  </summary>
+                  <div className="divide-y divide-sand-200">{other.map(renderCurrent)}</div>
+                </details>
+              )}
+              {!bindings.some(visible) && <p className="py-3 text-sm">{t('该类别在此环境没有可切换模型。')}</p>}
+            </Card>
+          )}
+          {tab === 'apply' && !data.loaded && !error && <p role="status">{t('正在核对模型权重与评估记录…')}</p>}
+          {tab === 'apply' && data.loaded && (
+            <Card className="space-y-4 text-sm">
+              <h2 className="text-base font-semibold">
+                {t('申请上架')} · {filter ? label(filter) : envName}
+              </h2>
+              {version && !target && <p role="status">{t('所选版本暂不符合此环境的上架条件。')}</p>}
+              {!choices.length ? (
+                <div className="space-y-3">
+                  <p>{t('暂无可申请的版本。请确认本地权重有效，并通过最新独立评估。')}</p>
+                  <div className="flex flex-wrap gap-4 text-pine-700">
+                    <Link to="/console/evaluations">{t('去评估')} →</Link>
+                    <Link to="/console/model-versions">{t('查看模型版本')}</Link>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <label className="block">
+                    {t('已通过评估的版本')}
+                    <select
+                      className={input}
+                      disabled={disabled}
+                      value={target ? version : ''}
+                      onChange={(e) => {
+                        setVersion(e.target.value)
+                        setSlide('')
+                        setNotes('')
+                        setUse('research')
+                        reset()
+                      }}
+                    >
+                      <option value="">{t('请选择模型版本')}</option>
+                      {choices.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {label(v.kind)} · {title(v)}
+                          {v.number && v.version !== v.number ? ' (' + v.version + ')' : ''}
+                          {current(v.kind)?.current?.model_version_id === v.id ? ' · ' + t('正在使用') : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {target && (
+                    <>
+                      <div className="rounded-lg bg-sand-100 p-3">
+                        <p>
+                          {t('当前使用')} ·{' '}
+                          {current(target.kind)?.current ? named(current(target.kind).current) : t('原始配置')}
+                        </p>
+                        <p className="mt-1 break-words">
+                          {t('申请版本')} · {title(target)}
+                        </p>
+                        <Link className="text-pine-700" to={'/console/evaluations/' + target.evaluation.id}>
+                          {t('查看评估结果')}
+                        </Link>
+                        {target.model.license && <span className="ml-3">{target.model.license}</span>}
+                      </div>
+                      {existing ? (
+                        <Button disabled={disabled} onClick={() => showRecord(existing)}>
+                          {t('继续处理已有申请')}
+                        </Button>
+                      ) : (
+                        <>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            {demo && (
+                              <label>
+                                {t('演示切片')}
+                                <select
+                                  className={input}
+                                  value={slide || slides[0]?.id || ''}
+                                  disabled={disabled}
+                                  onChange={(e) => setSlide(e.target.value)}
+                                >
+                                  {slides.map((s) => (
+                                    <option key={s.id} value={s.id}>
+                                      {slideLabel(s.title)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            )}
+                            <label>
+                              {t('使用范围')}
+                              <select
+                                className={input}
+                                disabled={disabled}
+                                value={use}
+                                onChange={(e) => setUse(e.target.value)}
+                              >
+                                <option value="research">{t('科研教学')}</option>
+                                <option value="commercial" disabled={!target.model.contract?.commercial_allowed}>
+                                  {t('商业使用（需授权）')}
+                                </option>
+                              </select>
+                            </label>
+                          </div>
+                          <label className="block">
+                            {t('发布说明（选填）')}
+                            <input
+                              className={input}
+                              maxLength={4000}
+                              disabled={disabled}
+                              value={notes}
+                              onChange={(e) => setNotes(e.target.value)}
+                            />
+                          </label>
+                          {demo && !slides.length && <p>{t('请先配置演示切片。')}</p>}
+                          <Button
+                            disabled={disabled || (demo && !slides.some((s) => s.id === (slide || slides[0]?.id)))}
+                            onClick={create}
+                          >
+                            {t('提交上架申请')}
+                          </Button>
+                          <p className="text-xs text-ink-500">
+                            {t('申请后需检查、审核和上架。手动切换后才会生效。')}
+                          </p>
+                        </>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+            </Card>
+          )}
+          {detail && (
+            <Card className="space-y-3 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="break-all text-base font-semibold">
+                  {label(detail.kind)} · {named(detail)}
+                </h2>
+                <span>{activeId === detail.id ? t('正在使用') : stageTitle(detail)}</span>
+              </div>
+              <p>
+                {envName} · {t(detail.checks?.license?.intended_use === 'commercial' ? '商业使用' : '科研教学')} ·{' '}
+                {formatDateTime(detail.created_at)}
+              </p>
+              {detail.notes && <p className="break-words">{detail.notes}</p>}
+              {detail.checks?.publish_error && (
+                <p role="alert" className="break-all text-coral-600">
+                  {detail.checks.publish_error}
+                </p>
+              )}
+              {detail.checks?.verified_generation && <p>{t('切换验证通过')}</p>}
+              {next === 'check' && <p>{t('用保留样本检查模型能否加载并完成一次分析。')}</p>}
+              {next === 'approve' && <p>{t('模型检查通过。请审核评估结果和使用授权。')}</p>}
+              {next === 'list' && <p>{t('上架会再次检查模型，当前版本保持不变。')}</p>}
+              {next === 'publish' && <p>{t('已上架。切换后将替换当前版本。')}</p>}
+              <div className="flex flex-wrap items-center gap-4">
+                {next && (
+                  <Button
+                    variant={next === 'rollback' ? 'secondary' : 'primary'}
+                    disabled={disabled}
+                    onClick={() => (next === 'check' || next === 'list' ? perform() : setConfirm(true))}
+                  >
+                    {t(actionText)}
+                  </Button>
+                )}
+                <Link className="text-pine-700" to={'/console/evaluations/' + detail.evaluation_id}>
+                  {t('查看评估')}
+                </Link>
+                {demo && activeId === detail.id && (
+                  <Link className="text-pine-700" to="/#models">
+                    {t('查看门户效果')}
+                  </Link>
+                )}
+                {detail.state === 'published' && !demoOnly(detail.kind) && (
+                  <Link
+                    className="text-pine-700"
+                    to={
+                      '/console/slides?' +
+                      new URLSearchParams({
+                        model: detail.kind,
+                        model_version_id: detail.model_version_id,
+                        model_environment: environment,
+                      })
+                    }
+                  >
+                    {t('用于切片分析')}
+                  </Link>
+                )}
+                {detail.state === 'failed' && (
+                  <Button variant="secondary" disabled={disabled} onClick={() => apply(detail.kind)}>
+                    {t('重新申请')}
+                  </Button>
+                )}
+              </div>
+              <details>
+                <summary className="cursor-pointer text-xs text-ink-500">{t('技术记录')}</summary>
+                <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all text-xs">
+                  {JSON.stringify(detail, null, 2)}
+                </pre>
+              </details>
+              <Modal open={confirm} title={t(actionText)} onClose={() => setConfirm(false)} size="sm">
+                <p>
+                  {envName} · {label(detail.kind)}
+                </p>
+                {next === 'approve' ? (
+                  <p className="my-3">
+                    {t('确认审核通过')} · {named(detail)}
+                  </p>
+                ) : (
+                  <div className="my-3 space-y-2">
+                    <p>
+                      {t('当前使用')} · {binding?.current ? named(binding.current) : t('原始配置')}
+                    </p>
+                    <p>
+                      {t('切换为')} ·{' '}
+                      {next === 'rollback'
+                        ? prior
+                          ? named(prior)
+                          : t(detail.previous_release_id ? '上一个发布版本' : '原始配置')
+                        : named(detail)}
+                    </p>
+                  </div>
+                )}
+                <Button disabled={disabled} onClick={perform}>
+                  {t('确认')}
+                  {t(actionText)}
+                </Button>
+              </Modal>
+            </Card>
+          )}
+          {['todo', 'history'].includes(tab) && (
+            <Card className="space-y-2 text-sm">
+              <h2 className="font-semibold">{t(tab === 'todo' ? '待处理申请' : '发布记录')}</h2>
+              {!rows.length && (
+                <p className="py-4 text-ink-500">
+                  {t(tab === 'todo' ? '当前没有待处理的申请。' : '暂无发布记录。')}
+                </p>
+              )}
+              {rows.map((r) => (
+                <button
+                  key={r.id}
+                  disabled={disabled}
+                  onClick={() => showRecord(r)}
+                  className={
+                    'flex w-full flex-wrap items-center gap-3 rounded-lg border-b border-sand-200 p-3 text-left ' +
+                    (r.id === selected ? 'bg-pine-50' : 'hover:bg-sand-100')
+                  }
+                >
+                  <span className="min-w-0 flex-1 basis-48 break-words">
+                    {label(r.kind)} · {named(r)}
+                  </span>
+                  <span className="text-xs text-ink-500">{formatDateTime(r.created_at)}</span>
+                  <span className="text-pine-700">
+                    {current(r.kind)?.current?.release_id === r.id ? t('正在使用') : stageTitle(r)} ›
+                  </span>
+                </button>
+              ))}
+            </Card>
+          )}
+        </>
+      )}
+    </div>
+  )
 }
