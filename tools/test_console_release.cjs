@@ -37,7 +37,9 @@ function show(value){
  slot=0;tab=value
  return renderToStaticMarkup(React.createElement(StaticRouter,{location:'/console/releases'},React.createElement(Page)))
 }
-assert.match(show('current'),/当前模型/)
+assert.match(show('current'),/<details[^>]*><summary[^>]*>版本详情<\/summary>[^]*?当前模型/)
+assert.doesNotMatch(show('current').replace(/<details[^>]*>[^]*?<\/details>/g,''),/当前模型|v1/)
+assert.match(show('current'),/预置模型/)
 assert.doesNotMatch(show('current'),/raw-secret-hash|发布说明|审核通过|恢复上一版本/)
 assert.match(show('apply'),/去评估/)
 scope.evaluations=results

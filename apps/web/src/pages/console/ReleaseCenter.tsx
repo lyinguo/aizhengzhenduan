@@ -188,7 +188,12 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
       <div key={b.kind} className="flex flex-wrap items-center gap-3 py-4">
         <div className="min-w-0 flex-1 basis-56">
           <h3 className="font-semibold">{label(b.kind)}</h3>
-          <p className="mt-1 break-words text-sm text-ink-500">{b.current ? named(b.current) : t('原始配置')}</p>
+          {b.current && (
+            <details className="mt-1 text-xs text-ink-500">
+              <summary className="cursor-pointer">{t('版本详情')}</summary>
+              <p className="mt-2 break-words text-sm">{named(b.current)}</p>
+            </details>
+          )}
         </div>
         {record ? (
           <button
@@ -196,7 +201,7 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
             onClick={() => showRecord(record)}
             className="text-sm text-pine-700 underline"
           >
-            {t('查看与恢复')}
+            {t('已切换 · 查看与恢复')}
           </button>
         ) : (
           <span className="text-xs text-ink-500">
@@ -259,7 +264,10 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
             <Tabs
               value={tab}
               onChange={(key) => {
-                if (!disabled) show(key)
+                if (disabled || (tab === key && !selected)) return
+                setFilter('')
+                setVersion('')
+                show(key)
               }}
               items={[
                 { key: 'current', label: t('当前使用') },
@@ -306,12 +314,15 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
                 {coreKinds.map(current).filter(Boolean).filter(visible).map(renderCurrent)}
               </div>
               {other.length > 0 && (
-                <details
-                  open={!!filter || other.some((b) => b.current?.release_id)}
-                  className="border-t border-sand-200 pt-3"
-                >
+                <details open={!!filter} className="border-t border-sand-200 pt-3">
                   <summary className="cursor-pointer text-sm text-ink-500">
                     {t('专项模型')} · {other.length}
+                    {other.some((b) => b.current?.release_id) && (
+                      <span className="ml-3 text-pine-700">
+                        {other.filter((b) => b.current?.release_id).map((b) => label(b.kind)).join('、')}{' '}
+                        {t('已切换')}
+                      </span>
+                    )}
                   </summary>
                   <div className="divide-y divide-sand-200">{other.map(renderCurrent)}</div>
                 </details>
