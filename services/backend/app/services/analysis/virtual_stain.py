@@ -82,7 +82,7 @@ def run(ctx: AnalysisContext) -> AnalysisResult:
         raise RuntimeError("虚拟染色目前支持整片与矩形 ROI")
     if (x1 - x0) * (y1 - y0) > settings.virtual_stain_max_pixels:
         raise RuntimeError("虚拟染色区域超过上限，请框选较小 ROI")
-    model = load_generator(settings.her2_weights_path, ctx.device)
+    model = load_generator(getattr(ctx, "local_weights", None) or settings.her2_weights_path, ctx.device)
     reader = get_reader(str(ctx.slide_path))
     canvas = Image.new("RGBA", (x1 - x0, y1 - y0))
     step = 1024

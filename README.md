@@ -28,7 +28,7 @@ Nginx (apps/web 容器)  ──反代──▶  FastAPI (api 容器)
 - **数据库**：MySQL 8.0，全部在 Docker 内（`mysql_data` 卷）；业务、权限、任务队列、训练记录、门户内容都在 MySQL。
 - **任务队列**：数据库即队列，worker 用 `SELECT ... FOR UPDATE SKIP LOCKED` 领取任务，租约 45 秒、每 10 秒续租。
 - **部署**：`docker compose up -d --build`；CPU 与 CUDA 两种分析配置（`--profile cuda`）。
-- **模型**：全部为开源模型，权重通过 `tools/download_models.py` 下载到 `MODEL_DIR`，运行时离线读取。
+- **模型**：运行时只读取服务器上的本地权重。模型来源及授权以各版本登记信息为准。
 
 ## 2. 目录
 
@@ -59,12 +59,27 @@ docker compose logs -f api
 - 管理后台位于 `http://localhost:8080/console`。沿用现有用户。首次初始化使用配置的管理员账号，部署前请更换示例账号密码。
 - 接口文档：`http://localhost:8080/api/docs`
 
-下载开源模型权重（可选；未下载时细胞核分割自动回退到经典分水岭，并在结果中如实标注）：
+### 五个预置模型的本地加载
 
-```bash
-docker compose exec api python /app/../../tools/download_models.py --target all
-# 或在宿主机：python tools/download_models.py --target all
+管理员登录后进入「后台工作台 → 预置模型库」，在对应卡片选择「本地加载」。填入 API 容器可见的绝对目录，再点击「加载并测试」。只有模型前向推理和输出检查都通过才保存该项路径、版本、检查时间、依赖版本与输入输出摘要。重新打开可查看上次通过的记录。失败时保留旧配置。
+
+| 卡片 | 默认目录 | CPU 检查 |
+|---|---|---|
+| 组织分析 | `/data/models/presets/tissue_semantic` | 类别概率及归一化 |
+| 虚拟SHG成像 | `/data/models/presets/virtual_shg` | 单通道强度图 |
+| 细胞核分析 | `/data/models/presets/nuclei_segmentation` | 本机私有 HoVer-NeXt 服务加载同一目录，核对权重、类别和实例轮廓 |
+| HER2虚拟染色 | `/data/models/presets/virtual_her2` | RGB 预测图 |
+| 肿瘤分析 | `/data/models/presets/tumor_heatmap` | 提取分类器的 tumor 概率 |
+
+路径限定在 `DATA_ROOT/models/presets` 的直接子目录，拒绝链接及网址。将同一个宿主目录只读挂载到 API、相关分析 worker 和本机细胞服务的 `/data/models/presets`，例如 `/srv/presets:/data/models/presets:ro`。细胞服务使用内部网络名 `hovernext` 或 `hovernext-lizard`。服务端在独立的可写准备环境中，用已登记权重与有权使用的本地 H&E 图块生成标准目录，保留原始登记文件。例子如下。
+
+```sh
+python -m app.services.local_presets prepare virtual_shg --weights /existing/model_SHG.pth --sample /existing/he.png
 ```
+
+该命令只创建新目录，包括 `pretrained/model.pth`、256 × 256 的 `test.png`、`config.yaml` 和可执行的 `deploy.sh`、`test.sh`。配置包含 kind、model、version、weights、sha256、test_image 与 dependencies。可以复制到同级新目录并调整本地依赖版本约束。脚本是固定的离线命令行入口，使用后台运行环境执行。test 只验证，deploy 验证后写入配置。页面验证脚本模板并直接调用同一套 Python 逻辑，不执行目录中的任意代码。没有安装依赖或权重时应在服务器上单独准备，网页下载接口已关闭。
+
+加载仅针对该预置版本和登记摘要。新任务使用匹配的本地配置，单独发布的训练版本及已运行的任务保持原状。两个分类入口可共享相同摘要，路径各自保存。换权重需按版本登记、评估、发布流程操作。加载验证不更改已有门户演示图，也不代表模型准确率达标。
 
 GPU 分析：
 
@@ -122,7 +137,7 @@ python -m pytest tests -q
 - 门户内容管理：站点设置、区块、统计卡、器官与癌种、标注统计与类别、模型展示、演示切片、流程步骤。
 - 切片库：分片续传上传、导入校验、缩略图、归档。
 - 数据集管理：数据集 CRUD、样本上传与预览、样例数据生成、重新划分、导出清单。
-- 模型管理：模型注册表与版本、开源权重下载、**训练台（训练 / 评估 / 部署推理服务）**、在线试用推理。
+- 模型管理：模型注册表与版本、本地权重检查、**训练台（训练 / 评估 / 部署推理服务）**、在线试用推理。
 - 任务中心：分析任务状态、取消、重试、结果查看与 ZIP 导出。
 - 用户与权限、总览与审计。
 

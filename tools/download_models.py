@@ -19,7 +19,39 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "backend"))
 
 from app.core.config import get_settings  # noqa: E402
-from app.services import model_zoo  # noqa: E402
+
+
+def download_sam(force: bool = False) -> Path:
+    import httpx
+
+    path = get_settings().models_path / "sam/sam_vit_b_01ec64.pth"
+    if path.exists() and not force:
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".part")
+    with httpx.stream("GET", get_settings().sam_weights_url, follow_redirects=True, timeout=600) as resp:
+        resp.raise_for_status()
+        with open(tmp, "wb") as fh:
+            for chunk in resp.iter_bytes(chunk_size=1024 * 1024):
+                fh.write(chunk)
+    tmp.rename(path)
+    return path
+
+
+def download_phikon(force: bool = False) -> Path:
+    from huggingface_hub import snapshot_download
+
+    target = get_settings().models_path / "phikon-v2"
+    if (target / "model.safetensors").exists() and not force:
+        return target
+    target.mkdir(parents=True, exist_ok=True)
+    snapshot_download(
+        repo_id=get_settings().phikon_repo,
+        local_dir=str(target),
+        endpoint=get_settings().hf_endpoint,
+        allow_patterns=["*.json", "*.safetensors", "*.txt", "*.md"],
+    )
+    return target
 
 
 def main() -> int:
@@ -36,17 +68,19 @@ def main() -> int:
     for target in targets:
         try:
             if target == "sam":
-                path = model_zoo.download_sam(force=args.force)
+                path = download_sam(force=args.force)
                 print(f"[sam] 完成：{path}")
             elif target == "phikon":
-                path = model_zoo.download_phikon(force=args.force)
+                path = download_phikon(force=args.force)
                 print(f"[phikon] 完成：{path}")
             else:
-                path = model_zoo.download_torchvision_weights()
+                path = settings.models_path / "torch"
+                path.mkdir(parents=True, exist_ok=True)
                 print(f"[resnet] 缓存目录：{path}")
         except Exception as exc:  # noqa: BLE001
             print(f"[{target}] 失败：{exc}", file=sys.stderr)
 
+    from app.services import model_zoo
     status = model_zoo.model_status()
     for key, info in status.items():
         print(f"  {key}: available={info['available']} path={info['path']}")

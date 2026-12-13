@@ -5,13 +5,12 @@ import base64
 import binascii
 import io
 import time
-import traceback
 import uuid
 from pathlib import Path
 from typing import Annotated
 
 import numpy as np
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from PIL import Image
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -42,7 +41,7 @@ from app.services.runtime_registry import sync_runtime_registry
 from app.services.execution_devices import device_status
 from app.services.training_contract import require_training_target
 from app.services.inference import check_deployment, load_bundle, predict_images
-from app.services.model_zoo import download_phikon, download_sam, model_status
+from app.services.model_zoo import model_status
 
 router = APIRouter(prefix="/models", tags=["models"])
 
@@ -74,10 +73,6 @@ class VersionCreate(BaseModel):
     params_json: dict = Field(default_factory=dict)
     metrics_json: dict = Field(default_factory=dict)
     notes: str | None = None
-
-
-class OpenSourceDownload(BaseModel):
-    target: str = Field(pattern="^(sam|phikon|all)$")
 
 
 class TrainConfigIn(BaseModel):
@@ -273,36 +268,9 @@ def open_source_status(user: Annotated[User, Depends(get_current_user)]) -> dict
     return model_status()
 
 
-def _download_task(target: str) -> None:
-    try:
-        if target in {"sam", "all"}:
-            print(f"[models] SAM 权重下载完成：{download_sam()}", flush=True)
-        if target in {"phikon", "all"}:
-            print(f"[models] Phikon 权重下载完成：{download_phikon()}", flush=True)
-    except Exception as exc:  # noqa: BLE001
-        traceback.print_exc()
-        print(f"[models] 开源权重下载失败 target={target}：{exc}", flush=True)
-
-
 @router.post("/open-source/download")
-def open_source_download(
-    payload: OpenSourceDownload,
-    background: BackgroundTasks,
-    request: Request,
-    db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_superuser)],
-) -> dict:
-    record_audit(
-        db,
-        actor_id=user.id,
-        action="model.weights.download",
-        resource_type="open_source_weights",
-        request_id=getattr(request.state, "request_id", None),
-        detail={"target": payload.target},
-    )
-    db.commit()
-    background.add_task(_download_task, payload.target)
-    return {"status": "started", "target": payload.target}
+def open_source_download(user: Annotated[User, Depends(require_superuser)]):
+    raise AppError("OFFLINE_ONLY", "已禁用在线下载，请在服务器放置本地权重", 410)
 
 
 @router.get("/{model_id}/versions")

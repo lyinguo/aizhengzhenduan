@@ -24,12 +24,12 @@ def version_labels(version: ModelVersion) -> list[str]:
     return []
 
 
-def load_bundle(version: ModelVersion, device: str = "cpu") -> tuple[ClassifierBundle, list[str], dict]:
+def load_bundle(version: ModelVersion, device: str = "cpu", *, local_path: str | None = None) -> tuple[ClassifierBundle, list[str], dict]:
     params = version.params_json or {}
     labels = version_labels(version)
     if not labels:
         raise AppError("MODEL_INVALID", "模型版本缺少类别标签", 422)
-    weights = version.weights_path
+    weights = local_path or version.weights_path
     if weights and not Path(weights).exists():
         raise AppError("MODEL_WEIGHTS_MISSING", "模型权重文件不存在", 503)
     actual_sha=sha256_file(weights) if weights else None
@@ -78,7 +78,7 @@ def active_deployment(db: Session, model_key: str | None = None, device: str = "
 
 
 def resolve_classifier(
-    db: Session, model_version_id: str | None = None, device: str = "cpu"
+    db: Session, model_version_id: str | None = None, device: str = "cpu", *, kind: str | None = None
 ) -> tuple[ClassifierBundle, list[str], dict]:
     version: ModelVersion | None = None
     if model_version_id:
@@ -91,7 +91,9 @@ def resolve_classifier(
             version = db.get(ModelVersion, dep.model_version_id)
     if version is None:
         raise AppError("MODEL_NOT_DEPLOYED", "尚无已部署的分类模型，请先在模型管理中部署", 503)
-    bundle,labels,info=load_bundle(version,device)
+    from app.services.local_presets import selected_path
+    local = selected_path(db, kind, version.id) if kind else None
+    bundle, labels, info = load_bundle(version, device, local_path=local) if local else load_bundle(version, device)
     info["training_data"]=training_data(db,version)
     return bundle,labels,info
 

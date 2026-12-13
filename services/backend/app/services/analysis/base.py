@@ -31,6 +31,8 @@ class AnalysisContext:
     is_cancelled: Callable[[], bool] | None = None
     log: Callable[[str], None] | None = None
 
+    local_weights: str | None = None
+
     def report(self, phase: str, done: int, total: int) -> None:
         if self.progress:
             self.progress(phase, done, total)

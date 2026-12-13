@@ -11,7 +11,7 @@ function compile(file,imports={}){
 const i18n={t:v=>v,useI18n:()=>({locale:'zh'}),registerContentTranslations:()=>{}}
 const labels=compile('lib/clinicalPresentation.ts'),ui=compile('components/ui.tsx',{'../lib/i18n':i18n})
 const types=compile('components/portal/types.ts',{'../../lib/api':{apiUrl:p=>'/api/v1'+p,withToken:p=>p}})
-const {ModelGrid}=compile('components/portal/ModelShowcase.tsx',{'../ui':ui,'../../lib/i18n':i18n,'../../lib/api':{},'./types':types})
+const {ModelGrid}=compile('components/portal/ModelShowcase.tsx',{'../ui':ui,'../../lib/i18n':i18n,'../../lib/api':{},'./types':types,'./LocalPreset':compile('components/portal/LocalPreset.tsx',{'../ui':ui,'../../lib/i18n':i18n,'../../lib/api':{}})})
 const kinds=['tissue_semantic','virtual_shg','nuclei_segmentation','virtual_her2','tumor_heatmap']
 const items=kinds.map((kind,i)=>({kind,model_id:'id-'+i,version:'actual-'+i,status:'on_demand',
   examples:[{slide_id:'slide-'+i,job_id:'job-'+i,current:i!==3}]}))
@@ -30,6 +30,8 @@ const empty=renderCards([{...items[0],examples:[],status:'not_loaded',version:nu
 assert.match(empty,/暂无演示结果/);assert.match(empty,/未加载/);assert.doesNotMatch(empty,/\/viewer\//)
 const consoleHtml=renderCards(items,true)
 assert.equal((consoleHtml.match(/href="\/console\/catalog\/id-/g)||[]).length,5)
+assert.equal((consoleHtml.match(/ · 本地加载/g)||[]).length,5)
+assert.doesNotMatch(html,/本地加载|模型本地路径/)
 const Bar=compile('viewer/InfoBar.tsx',{'../components/ui':ui,'../lib/i18n':i18n,'../lib/clinicalPresentation':labels,'./format':{deviceLabel:v=>v}}).default
 const renderBar=mode=>renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},
   React.createElement(Bar,{mode,slide:{name:'preset'},slideOptions:[]})))

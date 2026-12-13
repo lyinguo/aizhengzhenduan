@@ -1,27 +1,18 @@
-/** 开源权重：可用性状态、后台下载与轮询刷新。 */
+/** 开源权重：本地文件可用性。 */
 import { useCallback, useEffect, useState } from 'react'
-import { Download, ExternalLink, RefreshCw } from 'lucide-react'
+import { ExternalLink, RefreshCw } from 'lucide-react'
 import { api } from '../../lib/api'
-import { Badge, Button, Card, ErrorNotice, Spinner, pushToast } from '../ui'
-import { errorText } from './data-format'
+import { Badge, Button, Card, ErrorNotice, Spinner } from '../ui'
 import type { OpenSourceEntry } from './model-types'
 // localized-interface-v1
 import { t, useI18n } from "../../lib/i18n"
 
 
-const DOWNLOAD_TARGETS: { key: 'sam' | 'phikon'; label: string }[] = [
-  { key: 'sam', label: '下载 SAM' },
-  { key: 'phikon', label: '下载 Phikon' },
-]
-
-export default function OpenSourceWeights({ isAdmin }: { isAdmin: boolean }) {
+export default function OpenSourceWeights() {
   useI18n()
   const [status, setStatus] = useState<Record<string, OpenSourceEntry> | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
-  const [starting, setStarting] = useState<string | null>(null)
-  const [polling, setPolling] = useState(false)
-
   const load = useCallback(async (silent = false) => {
     if (!silent) {
       setLoading(true)
@@ -43,40 +34,6 @@ export default function OpenSourceWeights({ isAdmin }: { isAdmin: boolean }) {
     void load()
   }, [load])
 
-  // 下载为后台任务，启动后轮询可用性
-  useEffect(() => {
-    if (!polling) return
-    let attempts = 0
-    const timer = window.setInterval(() => {
-      attempts += 1
-      void load(true).then((res) => {
-        if (!res) return
-        const pending = Object.values(res).some((entry) => !entry.available)
-        if (!pending) {
-          setPolling(false)
-          pushToast('开源权重已下载完成', 'success')
-        } else if (attempts >= 120) {
-          setPolling(false)
-          pushToast('权重仍在下载，可稍后刷新查看', 'info')
-        }
-      })
-    }, 3000)
-    return () => window.clearInterval(timer)
-  }, [polling, load])
-
-  const download = async (target: 'sam' | 'phikon' | 'all') => {
-    setStarting(target)
-    try {
-      await api.post('/models/open-source/download', { target })
-      pushToast('下载任务已在后台启动', 'success')
-      setPolling(true)
-    } catch (err) {
-      pushToast(errorText(err), 'error')
-    } finally {
-      setStarting(null)
-    }
-  }
-
   const entries = Object.entries(status ?? {})
 
   return (
@@ -95,35 +52,8 @@ export default function OpenSourceWeights({ isAdmin }: { isAdmin: boolean }) {
             onClick={() => void load()}
           >
             {t("刷新")}</Button>
-          {t(isAdmin ? (
-            <>
-              {t(DOWNLOAD_TARGETS.map((target) => (
-                <Button
-                  key={target.key}
-                  size="sm"
-                  variant="secondary"
-                  icon={<Download className="h-3.5 w-3.5" />}
-                  loading={starting === target.key}
-                  onClick={() => download(target.key)}
-                >
-                  {t(target.label)}
-                </Button>
-              )))}
-              <Button
-                size="sm"
-                icon={<Download className="h-3.5 w-3.5" />}
-                loading={starting === 'all'}
-                onClick={() => download('all')}
-              >
-                {t("下载全部")}</Button>
-            </>
-          ) : null)}
         </div>
       </div>
-
-      {t(polling ? (
-        <p className="text-xs text-ink-400">{t("正在后台下载权重，每 3 秒刷新可用性…")}</p>
-      ) : null)}
 
       {t(loading && !status ? (
         <Spinner label={t("正在加载权重状态…")} />

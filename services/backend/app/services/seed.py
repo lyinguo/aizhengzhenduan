@@ -466,7 +466,12 @@ def _seed_trained_model(db: Session, dataset: Dataset, admin: User) -> ModelVers
         return None
     labels = sorted({item["label"] for item in items})
     artifact_dir = settings.models_path / "seed-run"
-    config = TrainConfig(arch="resnet18", epochs=3, batch_size=16, learning_rate=3e-4, device="cpu")
+    # Fresh, offline installations can train the synthetic demo from scratch.
+    has_backbone = (settings.models_path / "torch/hub/checkpoints/resnet18-f37072fd.pth").is_file()
+    if not has_backbone:
+        print("[seed] 缺少本地 resnet18-f37072fd.pth，合成示例将从头训练", flush=True)
+    config = TrainConfig(arch="resnet18", epochs=3, batch_size=16, learning_rate=3e-4,
+                         device="cpu", pretrained=has_backbone)
     print("[seed] 训练样例分类模型（3 epoch）…", flush=True)
     result = train_classifier(items, labels, config, artifact_dir)
     version = ModelVersion(

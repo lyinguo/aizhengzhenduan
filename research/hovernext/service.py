@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 from io import BytesIO
 import os
+import re
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -26,9 +27,17 @@ def health():
 
 
 @app.post("/infer")
-async def predict(request: Request, mpp_x: float | None = None, mpp_y: float | None = None):
+async def predict(request: Request, mpp_x: float | None = None, mpp_y: float | None = None, preset: str | None = None):
     if any(v is not None and not (.01 <= v <= 10) for v in (mpp_x, mpp_y)):
         raise HTTPException(422, "Invalid pixel calibration")
+    weights = WEIGHTS
+    if preset is not None:
+        if not re.fullmatch(r"[A-Za-z0-9_\-\u4e00-\u9fff][A-Za-z0-9._\-\u4e00-\u9fff]{0,127}", preset):
+            raise HTTPException(422, "Invalid local preset")
+        path = Path("/data/models/presets") / preset / "pretrained/model.pth"
+        if path.resolve() != path or not path.is_file():
+            raise HTTPException(422, "Missing local checkpoint")
+        weights = str(path)
     data = await request.body()
     if not data or len(data) > 20_000_000:
         raise HTTPException(413, "Image payload exceeds research limit")
@@ -36,12 +45,14 @@ async def predict(request: Request, mpp_x: float | None = None, mpp_y: float | N
         with Image.open(BytesIO(data)) as image:
             if image.width * image.height > CONTRACT["source_pixels"]:
                 raise HTTPException(413, "Select a smaller ROI")
-            output = await run_in_threadpool(infer_serial, image.convert("RGB"), mpp_x, mpp_y)
+            output = await run_in_threadpool(infer_serial, image.convert("RGB"), mpp_x, mpp_y, weights)
     except (UnidentifiedImageError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
+    if preset is not None:
+        output["preset"] = preset
     return output
 
 
-def infer_serial(image, mpp_x, mpp_y):
+def infer_serial(image, mpp_x, mpp_y, weights=WEIGHTS):
     with INFERENCE_LOCK:
-        return infer(image, WEIGHTS, mpp_x, mpp_y, PROFILE)
+        return infer(image, weights, mpp_x, mpp_y, PROFILE)

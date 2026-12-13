@@ -108,7 +108,7 @@ def run(ctx,kind):
     settings=get_settings();provider=shg if kind=='virtual_shg' else virtual_stain
     if not provider.available():raise RuntimeError('缺少已启用并校验的真实虚拟染色权重')
     resource=settings.shg_weights_path if kind=='virtual_shg' else settings.her2_weights_path
-    model=provider.load_generator(resource,ctx.device);reader=get_reader(str(ctx.slide_path))
+    model=provider.load_generator(getattr(ctx, "local_weights", None) or resource,ctx.device);reader=get_reader(str(ctx.slide_path))
     width,height=ctx.width0,ctx.height0;p=plan(kind,width,height);step=p['chunk_size']
     identity={'plan':p,'weights_sha256':provider.WEIGHTS_SHA256,'slide':ctx.slide_id,'source':str(ctx.slide_path),'source_size':ctx.slide_path.stat().st_size,'source_mtime_ns':ctx.slide_path.stat().st_mtime_ns,'algorithm':'native-streaming-v1'}
     key=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()

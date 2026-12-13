@@ -8,6 +8,24 @@ from app.core.errors import AppError
 from app.services.model_catalog import sync_catalog,catalog_payload,check_version,CLASSIFIERS
 from app.services.dataset_versions import KINDS
 router=APIRouter(prefix='/lifecycle',tags=['model-lifecycle'])
+
+class LocalLoad(BaseModel):
+    directory: str = Field(min_length=1, max_length=512)
+    version_id: str = Field(min_length=1, max_length=36)
+
+
+@router.get("/local-presets/{kind}")
+def local_config(kind: str, db: DB, user: Admin):
+    from app.services.local_presets import describe
+    return describe(db, kind)
+
+
+@router.post("/local-presets/{kind}/load")
+def local_load(kind: str, body: LocalLoad, db: DB, user: Admin):
+    from app.services.local_presets import load
+    return load(db, kind, body.directory, body.version_id, user.id)
+
+
 class ModelCreate(BaseModel):
     name:str=Field(min_length=1,max_length=128)
     kind:str

@@ -27,7 +27,8 @@ class Decoder(nn.Module):
 class LungUNet(nn.Module):
     def __init__(self, pretrained=False):
         super().__init__()
-        encoder = resnet18(weights=ResNet18_Weights.IMAGENET1K_V1 if pretrained else None)
+        from app.services.model_zoo import local_backbone
+        encoder = local_backbone(resnet18, ResNet18_Weights.IMAGENET1K_V1 if pretrained else None)
         self.stem = nn.Sequential(encoder.conv1, encoder.bn1, encoder.relu)
         self.pool = encoder.maxpool
         self.encoder1, self.encoder2 = encoder.layer1, encoder.layer2

@@ -1,10 +1,10 @@
-"""开源模型仓库：权重下载、加载与缓存。
+"""开源模型仓库：本地权重加载与缓存。
 
 - SAM ViT-B（Apache-2.0）：细胞核实例分割的提示式模型
 - Phikon-v2（HF owkin/phikon-v2）：病理图块嵌入，用于相似检索
 - torchvision ResNet18（ImageNet 预训练）：可训练图块分类器的骨干网络
 
-所有权重通过 tools/download_models.py 以开源方式下载到 MODEL_DIR，运行时离线读取。
+运行时仅允许本地读取已准备的权重。
 """
 from __future__ import annotations
 
@@ -21,7 +21,8 @@ from app.core.config import get_settings
 
 settings = get_settings()
 os.environ.setdefault("HF_ENDPOINT", settings.hf_endpoint)
-os.environ.setdefault("TRANSFORMERS_OFFLINE", "0")
+os.environ["TRANSFORMERS_OFFLINE"] = "1"
+os.environ["HF_HUB_OFFLINE"] = "1"
 # torchvision 权重缓存到数据卷，避免容器重建后重复下载
 os.environ.setdefault("TORCH_HOME", str(settings.models_path / "torch"))
 
@@ -52,6 +53,21 @@ def torch_cache_dir() -> Path:
     return settings.models_path / "torch"
 
 
+def local_backbone(factory, weights):
+    """Torchvision's default weights API can download missing files. Never call it."""
+    model = factory(weights=None)
+    if weights is not None:
+        filename = weights.url.rsplit("/", 1)[-1]
+        path = torch_cache_dir() / "hub" / "checkpoints" / filename
+        if not path.is_file():
+            raise ModelNotAvailable(f"缺少本地预训练权重 {path}，已禁用在线下载")
+        from app.core.security import sha256_file
+        if not sha256_file(str(path)).startswith(path.stem.rsplit("-", 1)[-1]):
+            raise ModelNotAvailable(f"本地权重摘要不匹配 {path}")
+        model.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
+    return model
+
+
 def model_status() -> dict:
     return {
         "sam": {
@@ -74,51 +90,9 @@ def model_status() -> dict:
             "license": "BSD-3-Clause",
             "source": "https://download.pytorch.org/models/resnet18-f37072fd.pth",
             "path": str(torch_cache_dir()),
-            "available": True,
+            "available": (torch_cache_dir() / "hub/checkpoints/resnet18-f37072fd.pth").is_file(),
         },
     }
-
-
-# ------------------------------------------------------------------ 下载
-
-
-def download_sam(force: bool = False) -> Path:
-    import httpx
-
-    path = sam_weights_path()
-    if path.exists() and not force:
-        return path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".part")
-    with httpx.stream("GET", settings.sam_weights_url, follow_redirects=True, timeout=600) as resp:
-        resp.raise_for_status()
-        with open(tmp, "wb") as fh:
-            for chunk in resp.iter_bytes(chunk_size=1024 * 1024):
-                fh.write(chunk)
-    tmp.rename(path)
-    return path
-
-
-def download_phikon(force: bool = False) -> Path:
-    from huggingface_hub import snapshot_download
-
-    target = phikon_dir()
-    if (target / "model.safetensors").exists() and not force:
-        return target
-    target.mkdir(parents=True, exist_ok=True)
-    snapshot_download(
-        repo_id=settings.phikon_repo,
-        local_dir=str(target),
-        endpoint=settings.hf_endpoint,
-        allow_patterns=["*.json", "*.safetensors", "*.txt", "*.md"],
-    )
-    return target
-
-
-def download_torchvision_weights() -> Path:
-    torch_cache_dir().mkdir(parents=True, exist_ok=True)
-    os.environ.setdefault("TORCH_HOME", str(torch_cache_dir()))
-    return torch_cache_dir()
 
 
 # ------------------------------------------------------------------ SAM
@@ -131,7 +105,7 @@ def get_sam_predictor():
             return _CACHE["sam"]
         path = sam_weights_path()
         if not path.exists():
-            raise ModelNotAvailable("SAM 权重未下载，请先运行 tools/download_models.py")
+            raise ModelNotAvailable("SAM 缺少本地权重，请检查模型目录")
         from segment_anything import SamPredictor, sam_model_registry
 
         torch.set_num_threads(max(1, (os.cpu_count() or 4) // 2))
@@ -205,8 +179,7 @@ def get_embedder(device: str = "cpu") -> Embedder:
         if embedder is None:
             from torchvision.models import ResNet18_Weights, resnet18
 
-            download_torchvision_weights()
-            model = resnet18(weights=ResNet18_Weights.IMAGENET1K_V1)
+            model = local_backbone(resnet18, ResNet18_Weights.IMAGENET1K_V1)
             model.fc = torch.nn.Identity()
             model.eval().to(device)
             embedder = Embedder(
@@ -256,15 +229,15 @@ def build_classifier(arch: str, num_classes: int, pretrained: bool = True) -> to
         model.maxpool=torch.nn.Identity()
     elif arch == "resnet34":
         weights = tv.ResNet34_Weights.IMAGENET1K_V1 if pretrained else None
-        model = tv.resnet34(weights=weights)
+        model = local_backbone(tv.resnet34, weights)
         model.fc = torch.nn.Linear(model.fc.in_features, num_classes)
     elif arch == "mobilenet_v3_small":
         weights = tv.MobileNet_V3_Small_Weights.IMAGENET1K_V1 if pretrained else None
-        model = tv.mobilenet_v3_small(weights=weights)
+        model = local_backbone(tv.mobilenet_v3_small, weights)
         model.classifier[-1] = torch.nn.Linear(model.classifier[-1].in_features, num_classes)
     else:
         weights = tv.ResNet18_Weights.IMAGENET1K_V1 if pretrained else None
-        model = tv.resnet18(weights=weights)
+        model = local_backbone(tv.resnet18, weights)
         model.fc = torch.nn.Linear(model.fc.in_features, num_classes)
     return model
 
@@ -277,14 +250,15 @@ def load_classifier(
     device: str = "cpu",
     source: str = "trained",
 ) -> ClassifierBundle:
-    key = f"clf:{weights_path}:{arch}:{device}"
+    if not weights_path or not Path(weights_path).is_file():
+        raise ModelNotAvailable(f"缺少本地分类权重 {weights_path or '（未配置路径）'}")
+    stat = Path(weights_path).stat()
+    key = f"clf:{weights_path}:{stat.st_mtime_ns}:{stat.st_size}:{arch}:{device}:{input_size}:{labels}"
     with _LOCK:
         cached = _CACHE.get(key)
         if cached is not None:
             return cached  # type: ignore[return-value]
-        if weights_path is None:
-            download_torchvision_weights()
-        model = build_classifier(arch, len(labels), pretrained=weights_path is None)
+        model = build_classifier(arch, len(labels), pretrained=False)
         if weights_path:
             payload = torch.load(weights_path, map_location="cpu", weights_only=True)
             if arch=='pathmnist_resnet18' and isinstance(payload,dict) and 'net' in payload:

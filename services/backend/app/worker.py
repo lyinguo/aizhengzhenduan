@@ -265,8 +265,11 @@ class WorkerLoop:
             )
 
             with SessionLocal() as db:
+                if kind in {"virtual_shg", "virtual_her2", "nuclei_segmentation"}:
+                    from app.services.local_presets import selected_path
+                    ctx.local_weights = selected_path(db, kind, model_version_id)
                 if kind in {"tissue_semantic", "tumor_heatmap"}:
-                    bundle, labels, info = resolve_classifier(db, model_version_id, self.device)
+                    bundle, labels, info = resolve_classifier(db, model_version_id, self.device, kind=kind)
                     ctx.params["_classifier"] = bundle
                     ctx.params["_labels"] = labels
                     ctx.params["_model_info"] = info

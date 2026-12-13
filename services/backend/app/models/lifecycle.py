@@ -32,6 +32,15 @@ class DatasetRevision(Base):
     created_by: Mapped[str] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
+class LocalPreset(Base):
+    __tablename__ = "local_presets"
+    kind: Mapped[str] = mapped_column(String(48), primary_key=True)
+    version_id: Mapped[str] = mapped_column(String(36))
+    directory: Mapped[str] = mapped_column(String(512))
+    evidence: Mapped[dict] = mapped_column(JSON)
+    checked_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
 class ModelProfile(Base):
     __tablename__ = 'model_profiles'
     model_id: Mapped[str] = mapped_column(String(36), primary_key=True)

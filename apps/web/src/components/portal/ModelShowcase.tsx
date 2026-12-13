@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { LocalPreset } from './LocalPreset'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Boxes, CircleDot, Droplets, Layers, Radio, ScanLine } from 'lucide-react'
 import { api } from '../../lib/api'
@@ -42,6 +43,7 @@ function resultLink(kind: string, example: Example) {
 }
 
 export function ModelGrid({ items, manage = false }: { items: ModelCard[]; manage?: boolean }) {
+  const [local, setLocal] = useState<ModelCard | null>(null)
   const [selected, setSelected] = useState<ModelCard | null>(null)
   return <>
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -72,7 +74,9 @@ export function ModelGrid({ items, manage = false }: { items: ModelCard[]; manag
               className="inline-flex items-center gap-1.5 font-medium text-pine-700 after:absolute after:inset-0 after:rounded-2xl focus-visible:underline">
               {t(first.current ? '查看模型效果' : '查看历史效果')}<ArrowRight size={15} aria-hidden />
             </Link> : <span className="text-ink-400">{t('暂无演示结果')}</span>}
-            {manage ? <Link to={management} className="relative z-10 text-xs text-ink-500 hover:text-pine-700">{t('管理模型')}</Link>
+            {manage ? <div className="relative z-10 flex flex-wrap gap-3">
+              <button type="button" aria-label={t(title) + ' · ' + t('本地加载')} className="text-xs font-semibold text-pine-700" onClick={() => setLocal(card)}>{t('本地加载')}</button>
+              <Link to={management} className="relative z-10 text-xs text-ink-500 hover:text-pine-700">{t('管理模型')}</Link></div>
               : first ? <button type="button" className="relative z-10 rounded-lg px-2 py-1 text-xs text-ink-500 hover:bg-sand-100"
                 aria-label={t(title) + ' · ' + t('预置演示切片')} onClick={() => setSelected(card)}>
                 {card.examples.length} {t('张示例')}
@@ -81,6 +85,7 @@ export function ModelGrid({ items, manage = false }: { items: ModelCard[]; manag
         </article>
       })}
     </div>
+    {manage && local && <LocalPreset kind={local.kind} title={t(presentation[local.kind].title)} close={() => setLocal(null)} />}
     {selected && <Modal open title={t(presentation[selected.kind].title) + ' · ' + t('预置演示切片')} onClose={() => setSelected(null)}>
       <ul className="space-y-2">{selected.examples.map(example =>
         <li key={example.job_id}><Link to={resultLink(selected.kind, example)}

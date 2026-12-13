@@ -75,6 +75,9 @@ def run(ctx):
     rgb = get_reader(str(ctx.slide_path)).read_region(x0, y0, width, height, 0)[:, :, :3]
     image = BytesIO(); Image.fromarray(rgb).save(image, "PNG")
     params = {key: value for key, value in (("mpp_x", ctx.mpp_x), ("mpp_y", ctx.mpp_y)) if value}
+    if getattr(ctx, "local_weights", None):
+        from pathlib import Path
+        params["preset"] = Path(ctx.local_weights).parent.parent.name
     start = time.monotonic()
     try:
         response = httpx.post(settings.hovernext_base_url.rstrip("/") + "/infer", content=image.getvalue(),
@@ -87,6 +90,8 @@ def run(ctx):
         raise RuntimeError("真实细胞模型服务不可用；不会回退为规则分型") from exc
     if ctx.cancelled():
         raise RuntimeError("CANCELLED")
+    if "preset" in params and data.get("preset") != params["preset"]:
+        raise RuntimeError("本地细胞服务未确认选定的模型目录")
     instances = validate_prediction(data, width, height)
     if data["model"]["weights_sha256"] != CONTRACTS[settings.hovernext_profile][0]:
         raise RuntimeError("细胞服务返回的模型与当前任务配置不符")

@@ -39,7 +39,7 @@ export default function ModelsPage() {
       {t(tab === 'registry' ? (
         <div className="space-y-6">
           <ModelRegistry isAdmin={isAdmin} />
-          <OpenSourceWeights isAdmin={isAdmin} />
+          <OpenSourceWeights />
         </div>
       ) : null)}
       {t(tab === 'training' ? <TrainingCenter /> : null)}

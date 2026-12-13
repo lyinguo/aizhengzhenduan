@@ -88,7 +88,7 @@ def run(ctx: AnalysisContext):
         raise RuntimeError("SHG 目前支持整图与矩形 ROI")
     if (x1 - x0) * (y1 - y0) > settings.shg_max_pixels:
         raise RuntimeError("SHG 区域超过上限，请框选较小 ROI")
-    model = load_generator(settings.shg_weights_path, ctx.device)
+    model = load_generator(getattr(ctx, "local_weights", None) or settings.shg_weights_path, ctx.device)
     rgb = get_reader(str(ctx.slide_path)).read_region(x0, y0, x1 - x0, y1 - y0, 0)[:, :, :3]
     start = time.monotonic()
     raw = predict(model, rgb, ctx.device, ctx.progress, ctx.cancelled)

@@ -7,6 +7,8 @@ pydantic>=2.9
 pydantic-settings>=2.6
 python-multipart>=0.0.12
 pyjwt>=2.9
+PyYAML>=6.0
+packaging>=23
 bcrypt>=4.2
 pillow>=10.4
 openslide-python==1.4.7
