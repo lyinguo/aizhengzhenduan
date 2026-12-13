@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, FileImage, Pause, Play, Upload } from 'lucide-react'
 import { ApiError, api } from '../../lib/api'
 import { Button, ErrorNotice, Spinner, pushToast } from '../ui'
+import { slideLabel } from '../../lib/clinicalPresentation'
 import { formatBytes } from './data-format'
 import type { SlideItem, UploadSession } from './data-types'
 // localized-interface-v1
@@ -95,7 +96,7 @@ export default function SlideUploader({
         setSlideState(slide.state)
         if (slide.state === 'ready') {
           setPhase('done')
-          pushToast(`切片「${slide.name}」已就绪`, 'success')
+          pushToast(`切片「${slideLabel(slide.name, slide.tags)}」已就绪`, 'success')
           onUploadedRef.current(slideId)
           return
         }

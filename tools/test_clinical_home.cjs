@@ -10,6 +10,20 @@ function compile(file,imports={}){
 }
 const i18n={t:v=>v,useI18n:()=>({locale:'zh'}),registerContentTranslations:()=>{}}
 const labels=compile('lib/clinicalPresentation.ts'),ui=compile('components/ui.tsx',{'../lib/i18n':i18n})
+const slides=JSON.parse(fs.readFileSync(path.join(root,'services/backend/app/services/gdc_catalog.json'),'utf8'))
+const InfoBar=compile('viewer/InfoBar.tsx',{'../lib/clinicalPresentation':labels,'../lib/i18n':i18n,'../components/ui':ui,'./format':{}}).default
+const shortTitles=slides.map(s=>labels.slideLabel(s.file_name,['TCGA-'+s.cohort]))
+assert.equal(new Set(shortTitles).size,slides.length)
+assert.equal(labels.slideLabel('自定义名称.svs'),'自定义名称.svs')
+for (const [i,s] of slides.entries()) {
+  assert.equal(shortTitles[i],labels.slideLabel(s.title))
+  const slide={id:s.file_id,name:s.file_name,tags:['TCGA-'+s.cohort]}
+  const props={mode:'project',slide,slideOptions:slides.map(x=>({id:x.file_id,title:x.title}))}
+  const html=renderToStaticMarkup(React.createElement(StaticRouter,{},React.createElement(InfoBar,props)))
+  assert(!/TCGA-|\.svs/i.test(html))
+  assert(html.includes(shortTitles[i]) && html.includes(s.file_id))
+}
+assert(shortTitles.includes('膀胱切片 · A0F0'))
 const types=compile('components/portal/types.ts',{'../../lib/api':{apiUrl:p=>'/api/v1'+p,withToken:p=>p}})
 const {ModelGrid}=compile('components/portal/ModelShowcase.tsx',{'../ui':ui,'../../lib/i18n':i18n,'../../lib/api':{},'./types':types,'./LocalPreset':compile('components/portal/LocalPreset.tsx',{'../ui':ui,'../../lib/i18n':i18n,'../../lib/api':{}})})
 const kinds=['tissue_semantic','virtual_shg','nuclei_segmentation','virtual_her2','tumor_heatmap']

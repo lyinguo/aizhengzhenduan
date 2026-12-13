@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { slideLabel } from '../lib/clinicalPresentation'
 import { SHOWCASE_KINDS } from './types'
 import { api } from '../lib/api'
 import { Button, ErrorNotice, Spinner } from '../components/ui'
@@ -45,7 +46,7 @@ export default function SlidePicker({ onSelect }: { onSelect: (id: string) => vo
         </select></label>
         {t(loading ? <Spinner label={t("正在搜索…")} /> : error ? <ErrorNotice error={error} /> : data.items.length ?
           data.items.map((item) => <button type="button" key={item.id} className="block w-full rounded-xl border border-sand-300 p-3 text-left hover:border-pine-600" onClick={() => { setOpen(false); onSelect(item.id) }}>
-            <strong className="text-sm">{t(item.title || item.name)}</strong><p className="text-xs">{t(item.organ_code)} · {t(item.width)} × {t(item.height)} px</p>
+            <strong className="text-sm">{t(slideLabel(item.title || item.name))}</strong><p className="text-xs">{t(item.organ_code)} · {t(item.width)} × {t(item.height)} px</p>
             <p className="text-xs text-ink-500">{item.kinds.length + t('类已有结果')}</p>
           </button>) : <p className="text-sm">{t("没有匹配的演示切片")}</p>)}
       </section>

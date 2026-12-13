@@ -20,6 +20,7 @@ import SlideTable from '../../components/console/data-SlideTable'
 import SlideUploader from '../../components/console/data-SlideUploader'
 import { errorText } from '../../components/console/data-format'
 import type { ProjectItem, SlideItem, SlideListResponse } from '../../components/console/data-types'
+import { slideLabel } from '../../lib/clinicalPresentation'
 // localized-interface-v1
 import { t, useI18n } from "../../lib/i18n"
 
@@ -133,7 +134,7 @@ export default function SlidesPage() {
     setArchiving(true)
     try {
       await api.post(`/projects/${projectId}/slides/${archiveTarget.id}/archive`)
-      pushToast(`切片「${archiveTarget.name}」已归档`, 'success')
+      pushToast(`切片「${slideLabel(archiveTarget.name, archiveTarget.tags)}」已归档`, 'success')
       setArchiveTarget(null)
       void loadSlides(true)
     } catch (err) {
@@ -306,7 +307,7 @@ export default function SlidesPage() {
         }
       >
         <p className="text-sm leading-relaxed text-ink-500">
-          {t("归档后切片「")}{t(archiveTarget?.name)}{t("」将不再出现在默认列表中，且无法恢复为就绪状态。")}</p>
+          {t("归档后切片「")}{t(archiveTarget && slideLabel(archiveTarget.name, archiveTarget.tags))}{t("」将不再出现在默认列表中，且无法恢复为就绪状态。")}</p>
       </Modal>
     </div>
   )

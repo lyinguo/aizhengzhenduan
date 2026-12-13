@@ -1,4 +1,5 @@
 /** 切片列表：桌面端表格 + 窄屏卡片。 */
+import { slideLabel } from '../../lib/clinicalPresentation'
 import CachedThumbnail from '../CachedThumbnail'
 import { useState } from 'react'
 import { Archive, ExternalLink, FileImage } from 'lucide-react'
@@ -24,7 +25,7 @@ function Thumbnail({ projectId, slide }: { projectId: string; slide: SlideItem }
   return (
     <CachedThumbnail
       src={withToken(apiUrl(`/projects/${projectId}/slides/${slide.id}/thumbnail`))}
-      alt={t(slide.name)}
+      alt={t(slideLabel(slide.name, slide.tags))}
       loading="lazy"
       onError={() => setBroken(true)}
       className="h-12 w-20 rounded-lg border border-sand-300/70 bg-sand-200 object-cover"
@@ -83,8 +84,8 @@ export default function SlideTable({
                   <Thumbnail projectId={projectId} slide={slide} />
                 </td>
                 <td className="px-3 py-3">
-                  <p className="max-w-[240px] truncate font-medium text-ink" title={t(slide.name)}>
-                    {t(slide.name)}
+                  <p className="max-w-[240px] truncate font-medium text-ink" title={t(slideLabel(slide.name, slide.tags))}>
+                    {t(slideLabel(slide.name, slide.tags))}
                   </p>
                   <p className="font-mono text-[11px] text-ink-300">{t(slide.id)}</p>
                   {t(slide.state === 'failed' && slide.error_message ? (
@@ -141,7 +142,7 @@ export default function SlideTable({
             <div className="flex gap-3">
               <Thumbnail projectId={projectId} slide={slide} />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-ink">{t(slide.name)}</p>
+                <p className="truncate text-sm font-medium text-ink">{t(slideLabel(slide.name, slide.tags))}</p>
                 <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-400">
                   <StateBadge state={slide.state} />
                   <span className="tabular-nums">{t(formatPixels(slide.width, slide.height))}</span>

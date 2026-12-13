@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { ArrowLeft, Download, PanelRightOpen, FileText } from 'lucide-react'
 import { Badge, Button, Select } from '../components/ui'
 import { deviceLabel } from './format'
-import { analysisName } from '../lib/clinicalPresentation'
+import { analysisName, slideLabel } from '../lib/clinicalPresentation'
 import type { JobResult, ShowcaseModel, SlideOption, ViewerMode, ViewerSlide } from './types'
 // localized-interface-v1
 import { t, useI18n } from "../lib/i18n"
@@ -55,7 +55,7 @@ export default function InfoBar({
 
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="truncate text-sm font-medium">{t(slide?.name || '加载中…')}</span>
+          <span className="truncate text-sm font-medium">{t(slide ? slideLabel(slide.name, slide.tags) : '加载中…')}</span>
           {demoTraining ? <Badge tone="coral">{t('样例训练模型：未验证真实病理能力')}</Badge> : null}
           {t(isDemoSlide ? (
             <Badge tone="coral" className="shrink-0">
@@ -78,7 +78,7 @@ export default function InfoBar({
         >
           {t(slideOptions.map((option) => (
             <option key={option.id} value={option.id} className="bg-white text-ink">
-              {t(option.title)}
+              {t(slideLabel(option.title))}
             </option>
           )))}
         </Select>
