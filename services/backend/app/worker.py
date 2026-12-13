@@ -578,7 +578,8 @@ class WorkerLoop:
                     process_report(report_id)
                     continue
                 from app.services.lifecycle_evaluation import process_next_evaluation
-                if process_next_evaluation(self.device):
+                from app.services import training_queue
+                if not training_queue.enabled() and process_next_evaluation(self.device):
                     continue
                 with SessionLocal() as db:
                     job = self.claim_job(db)
@@ -586,7 +587,7 @@ class WorkerLoop:
                         job_id = job.id
                     else:
                         job_id = None
-                        run = self.claim_training(db)
+                        run = None if training_queue.enabled() else self.claim_training(db)
                         run_id = run.id if run else None
                 if job_id:
                     self.run_job(job_id)

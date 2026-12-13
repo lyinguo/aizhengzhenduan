@@ -15,7 +15,7 @@ type Edition = {
 }
 const input='min-w-0 rounded-lg border border-sand-300 bg-white p-2 text-sm'
 const splitTags=(text:string)=>text.split(/[,，、;；\n]+/).map(v=>v.trim()).filter(Boolean)
-const active=(row:Edition)=>['running','queued','evaluating'].includes(row.status)||['running','queued'].includes(row.evaluation?.state||'')
+const active=(row:Edition)=>['pending_queue','running','queued','evaluating'].includes(row.status)||['running','queued'].includes(row.evaluation?.state||'')
 
 function Tags({row,suggestions,reload}:{row:Edition;suggestions:string[];reload:()=>Promise<void>}) {
   const [draft,setDraft]=useState<{text:string;revision:number}|null>(null)

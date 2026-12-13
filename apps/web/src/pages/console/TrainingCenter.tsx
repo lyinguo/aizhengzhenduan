@@ -6,6 +6,11 @@ import {api} from '../../lib/api'
 import {Button,Card,ErrorNotice,SectionTitle} from '../../components/ui'
 import {t,useI18n} from '../../lib/i18n'
 const input='w-full rounded-lg border border-sand-300 bg-white p-2 text-sm'
+const phaseNames:Record<string,string>={pending_queue:'队列暂不可用，等待自动重试',cpu_busy:'等待 CPU 空闲',memory_busy:'等待可用内存',gpu_busy:'等待可用显存',worker_busy:'等待前序任务完成'}
+function trainingState(run:any){
+ const label=t(run.state==='running'?'训练中':run.state==='queued'?'排队中':lifecycleState(run.state))
+ return ['pending_queue','queued'].includes(run.state)&&phaseNames[run.phase]?label+' · '+t(phaseNames[run.phase]):label
+}
 export default function TrainingCenter(){
  useI18n();const {runId}=useParams();const [search]=useSearchParams();const requestedKind=search.get('kind')||'tissue_semantic'
  const [presets,setPresets]=useState<any[]>([])
@@ -65,11 +70,11 @@ export default function TrainingCenter(){
  {maxBatch<128&&<p className="text-xs">{t('每批样本上限')} · {maxBatch}</p>}
  <Button disabled={busy||!model||!validRevision||!name.trim()||config.batch_size>maxBatch||!model.contract.training_modes.includes(activeMode)||(activeMode!=='scratch'&&!activeBase)} onClick={()=>void action(async()=>{const row=await api.post<any>('/lifecycle/training',{...config,name,model_id:activeId,dataset_revision_id:revisionId,base_version_id:activeMode==='scratch'?null:activeBase,mode:activeMode,preset_kind:simple?kind:null});setSelected(row.id)})}>{t(simple?'提交微调任务':'提交训练任务')}</Button>
  </Card>:null}
- <Card><h3>{t('训练任务监控')}</h3><div className="max-h-64 overflow-auto">{runs.map(r=><Link className="block w-full border-b border-sand-300 p-3 text-left text-sm" key={r.id} to={'/console/training/'+r.id}>{r.config?.version_number&&<strong>{r.config.version_number} · </strong>}{r.name} · {t(lifecycleState(r.state))} · Epoch {r.epoch}/{r.total_epochs}<progress className="ml-3" value={r.progress||0} max={1}/></Link>)}</div></Card>
- {detail?<Card className="space-y-3"><h3>{detail.name} · {t(lifecycleState(detail.state))}</h3><p className="text-sm">{t(presets.find(p=>p.kind===detail.config.task_kind)?.name||detail.config.adapter||detail.phase)} · {t(modes[detail.config.mode]||detail.config.mode)}</p>
+ <Card><h3>{t('训练任务监控')}</h3><div className="max-h-64 overflow-auto">{runs.map(r=><Link className="block w-full border-b border-sand-300 p-3 text-left text-sm" key={r.id} to={'/console/training/'+r.id}>{r.config?.version_number&&<strong>{r.config.version_number} · </strong>}{r.name} · {trainingState(r)} · Epoch {r.epoch}/{r.total_epochs}<progress className="ml-3" value={r.progress||0} max={1}/></Link>)}</div></Card>
+ {detail?<Card className="space-y-3"><h3>{detail.name} · {trainingState(detail)}</h3><p className="text-sm">{t(presets.find(p=>p.kind===detail.config.task_kind)?.name||detail.config.adapter||detail.phase)} · {t(modes[detail.config.mode]||detail.config.mode)}</p>
  <Link className="text-sm text-pine-700" to={'/console/model-versions?model_id='+detail.model_id}>{t('模型版本管理')}</Link>
  <FineTuneReport run={detail}/>
- <div className="flex gap-3">{['pause','resume','cancel'].map(actionName=><Button key={actionName} variant="secondary" disabled={busy||!(actionName==='pause'?['queued','running']:actionName==='resume'?['paused','failed']:['queued','running','paused']).includes(detail.state)} onClick={()=>void action(()=>api.post('/lifecycle/training/'+detail.id+'/'+actionName,{}))}>{t(actionName==='pause'?'暂停训练':actionName==='resume'?'恢复训练':'取消训练')}</Button>)}</div>
+ <div className="flex gap-3">{['pause','resume','cancel'].map(actionName=><Button key={actionName} variant="secondary" disabled={busy||!(actionName==='pause'?['pending_queue','queued','running']:actionName==='resume'?['paused','failed']:['pending_queue','queued','running','paused']).includes(detail.state)} onClick={()=>void action(()=>api.post('/lifecycle/training/'+detail.id+'/'+actionName,{}))}>{t(actionName==='pause'?'暂停训练':actionName==='resume'?'恢复训练':'取消训练')}</Button>)}</div>
  {detail.model_version_id?<Link to={'/console/evaluations?version='+detail.model_version_id+'&dataset_revision_id='+detail.config.dataset_revision_id}>{t('开始独立评估')}</Link>:null}
  {detail.error?<p role="alert" className="text-coral-600">{detail.error}</p>:null}<details><summary>{t('训练参数与追溯')}</summary><pre className="max-h-64 overflow-auto text-xs">{JSON.stringify({config:detail.config,metrics:detail.metrics,model_version_id:detail.model_version_id},null,2)}</pre>
  <table className="w-full text-sm"><thead><tr><th>Epoch</th><th>Steps</th><th>Loss</th><th>{t('验证指标')}</th></tr></thead><tbody>{(detail.history||[]).map((h:any)=><tr key={h.epoch}><td>{h.epoch}</td><td>{h.steps}</td><td>{h.train_loss?.toFixed(6)}</td><td><pre>{JSON.stringify(h.validation)}</pre></td></tr>)}</tbody></table><pre className="max-h-48 overflow-auto text-xs">{detail.logs}</pre></details>

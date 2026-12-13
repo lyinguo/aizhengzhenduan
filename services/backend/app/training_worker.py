@@ -5,12 +5,27 @@ import time
 import traceback
 from sqlalchemy import select
 from app.core.db import SessionLocal
-from app.models.entities import Worker
+from app.models.entities import Worker, TrainingRun
+from app.services import training_queue as queue
 from app.services.lifecycle_evaluation import process_next_evaluation
 from app.worker import WorkerLoop
 
 
 def run_one(loop):
+    if queue.enabled():
+        conn = queue.client()
+        with SessionLocal() as db:
+            key = queue.claim(db,loop.device,conn)
+        if key:
+            try:
+                loop.run_training(key)
+            finally:
+                with SessionLocal() as db:
+                    queue.finish(db,key,conn)
+            return True
+        if queue.resource_wait(loop.device):
+            return False
+        return process_next_evaluation(loop.device)
     if process_next_evaluation(loop.device):return True
     with SessionLocal() as db:
         run=loop.claim_training(db);key=run.id if run else None
@@ -27,6 +42,13 @@ def serve(loop):
         worker.kind='training'
         worker.capabilities_json={**worker.capabilities_json,'kinds':[],'training':True,'evaluation':True}
         db.commit()
+    # Exactly one dedicated worker per device. A terminated process cannot
+    # leave a run indefinitely marked running across appliance restarts.
+    if queue.enabled():
+        with SessionLocal() as db:
+            for row in db.scalars(select(TrainingRun).where(TrainingRun.state=='running')):
+                if queue.device_of(row)==loop.device:
+                    queue.finish(db,row.id,queue.client())
     stopped=threading.Event()
     def pulse():
         while not stopped.wait(10):

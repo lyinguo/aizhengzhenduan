@@ -1317,5 +1317,11 @@
   "上架模型": "List model",
   "切换门户演示": "Activate demo",
   "查看详情": "Details",
-  "已发布": "Published"
+  "已发布": "Published",
+  "待排队": "Pending submission",
+  "队列暂不可用，等待自动重试": "Queue unavailable, retrying automatically",
+  "等待 CPU 空闲": "Waiting for CPU",
+  "等待可用内存": "Waiting for memory",
+  "等待可用显存": "Waiting for GPU memory",
+  "等待前序任务完成": "Waiting for previous jobs"
 }

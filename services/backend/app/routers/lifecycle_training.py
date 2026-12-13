@@ -9,7 +9,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.services.model_catalog import sync_catalog,CLASSIFIERS
 from app.services.lifecycle_training import verified_revision
-from app.services import preset_tuning as tune
+from app.services import preset_tuning as tune, training_queue
 from app.services.execution_devices import device_status
 
 router=APIRouter(prefix='/lifecycle',tags=['versioned-training'])
@@ -33,6 +33,7 @@ class Train(BaseModel):
     augment:str=Field(default='flips',pattern='^(flips|none)$')
     device:str=Field(default='cpu',pattern='^(cpu|cuda)$')
     seed:int=Field(default=42,ge=0,le=4294967295)
+
 def run_payload(row):return {'id':row.id,'name':row.name,'model_id':row.model_id,'model_version_id':row.model_version_id,'dataset_id':row.dataset_id,
  'state':row.state,'phase':row.phase,'epoch':row.epoch,'total_epochs':row.total_epochs,'progress':row.progress,'config':row.config_json,
  'metrics':row.metrics_json,'history':row.history_json,'logs':row.logs,'artifact_dir':row.artifact_dir,'error':row.error_message,
@@ -90,7 +91,7 @@ def create(body:Train,db:DB,user:Admin):
     from app.services.model_editions import reserve
     db.add(row);db.flush()
     reserve(db,row)
-    audit(db,user,'training.versioned.create',row.id,{'dataset_revision_id':revision.id});db.commit();return run_payload(row)
+    audit(db,user,'training.versioned.create',row.id,{'dataset_revision_id':revision.id});training_queue.submit(db,row);return run_payload(row)
 @router.get('/training/{id}')
 def detail(id:str,db:DB,user:Admin):
     row=db.get(TrainingRun,id)
@@ -102,15 +103,15 @@ def control(id:str,action:str,db:DB,user:Admin):
     if not row or not (row.config_json or {}).get('dataset_revision_id'):raise AppError('NOT_FOUND','版本化训练任务不存在',404)
     if row.model_version_id:raise AppError('VERSION_FINALIZED','该版本已经生成，请新建训练任务',409)
     config=dict(row.config_json)
-    if action=='pause' and row.state in {'queued','running'}:
+    if action=='pause' and row.state in {'pending_queue','queued','running'}:
         config['pause_requested']=True
-        if row.state=='queued':row.state='paused'
+        if row.state in training_queue.WAITING:row.state='paused'
     elif action=='resume' and row.state in {'paused','failed'}:
         checkpoint=get_settings().models_path/'runs'/row.id/'last.pt'
         if row.state=='failed' and not checkpoint.is_file():raise AppError('CHECKPOINT_MISSING','失败任务没有可恢复的真实检查点',409)
         config.update(pause_requested=False,resume=checkpoint.is_file());row.cancel_requested=False;row.state='queued';row.error_message=None
-    elif action=='cancel' and row.state in {'queued','running','paused'}:
+    elif action=='cancel' and row.state in {'pending_queue','queued','running','paused'}:
         row.cancel_requested=True
         if row.state!='running':row.state='canceled'
     else:raise AppError('INVALID_TRAINING_STATE','当前状态不支持此操作',409)
-    row.config_json=config;audit(db,user,'training.'+action,id);db.commit();return run_payload(row)
+    row.config_json=config;audit(db,user,'training.'+action,id);training_queue.submit(db,row);return run_payload(row)

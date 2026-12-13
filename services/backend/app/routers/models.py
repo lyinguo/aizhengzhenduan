@@ -437,7 +437,8 @@ def create_training_run(
         request_id=getattr(request.state, "request_id", None),
         detail={"dataset_id": dataset.id, "model_id": model.id, "epochs": run.total_epochs},
     )
-    db.commit()
+    from app.services.training_queue import submit
+    submit(db,run)
     return _run_payload(run, dataset.name, model.name)
 
 
@@ -480,9 +481,13 @@ def cancel_training_run(
     run = _get_run(db, run_id)
     if run.project_id:
         require_project_access(run.project_id, db, user, min_role="researcher")
+    from app.services import training_queue
+    db.refresh(run,with_for_update=True)
     if run.state in TERMINAL_RUN_STATES:
         raise AppError("TRAINING_FINISHED", "训练已结束，无法取消", 409)
     run.cancel_requested = True
+    if run.state in (*training_queue.WAITING,"paused"):
+        run.state = "canceled"
     record_audit(
         db,
         actor_id=user.id,
@@ -492,7 +497,7 @@ def cancel_training_run(
         resource_id=run.id,
         request_id=getattr(request.state, "request_id", None),
     )
-    db.commit()
+    training_queue.submit(db,run)
     return {"id": run.id, "state": run.state, "cancel_requested": run.cancel_requested}
 
 
