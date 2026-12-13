@@ -3,6 +3,8 @@ ARG ROCM_IMAGE=im.perfxcloud.cn/df100/pytorch:2.7.0-rocm6.3
 FROM ${CPU_IMAGE} AS packages
 FROM ${ROCM_IMAGE}
 WORKDIR /app
+# Keep temporary host buffers from accumulating across large slides on the same worker.
+ENV MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072
 ENV PYTHONPATH=/opt/workbench-deps:/app PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 RUN --mount=from=packages,source=/usr/local/lib/python3.12/site-packages,target=/cpu-deps,ro \
     mkdir /opt/workbench-deps && cd /cpu-deps && \
