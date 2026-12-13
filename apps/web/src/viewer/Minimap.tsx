@@ -1,4 +1,5 @@
 /** 缩略导航图：显示切片缩略图与当前视口矩形，点击或拖动可跳转。 */
+import CachedThumbnail from '../components/CachedThumbnail'
 import { useRef } from 'react'
 import { clamp } from './format'
 import type { ViewerSlide, ViewportInfo } from './types'
@@ -80,7 +81,7 @@ export default function Minimap({ info, slide, thumbnailUrl, onJump }: MinimapPr
         className="relative cursor-pointer overflow-hidden rounded-lg bg-ink"
         style={{ width, height }}
       >
-        <img
+        <CachedThumbnail
           src={thumbnailUrl}
           alt={t("切片缩略图")}
           className="h-full w-full select-none object-cover"

@@ -13,12 +13,12 @@ import { t, useI18n, registerContentTranslations } from '../../lib/i18n'
 export default function HomePage() {
   useI18n()
   const location = useLocation()
-  const [data, setData] = useState<PortalPayload | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [data, setData] = useState<PortalPayload | null>(() => api.snapshot<PortalPayload>('/portal') ?? null)
+  const [loading, setLoading] = useState(!data)
   const [error, setError] = useState<unknown>(null)
   const [overviewOpen, setOverviewOpen] = useState(false)
   const load = useCallback(() => {
-    setLoading(true); setError(null)
+    setLoading(!api.snapshot('/portal')); setError(null)
     api.get<PortalPayload>('/portal').then(payload => {
       registerContentTranslations(payload); setData(payload); setLoading(false)
     }).catch(err => { setError(err); setLoading(false) })

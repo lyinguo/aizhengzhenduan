@@ -1,4 +1,5 @@
 /** 切片列表：桌面端表格 + 窄屏卡片。 */
+import CachedThumbnail from '../CachedThumbnail'
 import { useState } from 'react'
 import { Archive, ExternalLink, FileImage } from 'lucide-react'
 import { apiUrl, withToken } from '../../lib/api'
@@ -21,7 +22,7 @@ function Thumbnail({ projectId, slide }: { projectId: string; slide: SlideItem }
     )
   }
   return (
-    <img
+    <CachedThumbnail
       src={withToken(apiUrl(`/projects/${projectId}/slides/${slide.id}/thumbnail`))}
       alt={t(slide.name)}
       loading="lazy"

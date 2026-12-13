@@ -130,17 +130,25 @@ export function ModelGrid({ items, manage = false }: { items: ModelCard[]; manag
   </>
 }
 
+function orderedCards(data: {items: ModelCard[]}) {
+  const ordered = Object.keys(presentation).map(kind => data.items.find(item => item.kind === kind))
+  return ordered.every(item => item) ? ordered as ModelCard[] : null
+}
+
 export function ModelShowcase({ manage = false }: { manage?: boolean }) {
   useI18n()
-  const [items, setItems] = useState<ModelCard[] | null>(null)
+  const [items, setItems] = useState<ModelCard[] | null>(() => {
+    const cached = api.snapshot<{items: ModelCard[]}>('/portal/model-cards')
+    return cached ? orderedCards(cached) : null
+  })
   const [error, setError] = useState<unknown>(null)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let active = true
     api.get<{ items: ModelCard[] }>('/portal/model-cards').then(data => {
-      const ordered = Object.keys(presentation).map(kind => data.items.find(item => item.kind === kind))
-      if (ordered.some(item => !item)) throw new Error(t('模型清单不完整'))
-      if (active) setItems(ordered as ModelCard[])
+      const ordered = orderedCards(data)
+      if (!ordered) throw new Error(t('模型清单不完整'))
+      if (active) setItems(ordered)
     }).catch(err => { if (active) setError(err) })
     return () => { active = false }
   }, [attempt])

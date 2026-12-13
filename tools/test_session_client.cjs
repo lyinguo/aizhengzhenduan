@@ -17,6 +17,11 @@ const scope = {
   window: {setTimeout, clearTimeout, dispatchEvent: e => events.push(e.type)},
   fetch: (...args) => handle(...args),
 }
+const cache = {exports: {}}
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(web,'src/lib/pageCache.ts'),'utf8'), {
+  compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022}
+}).outputText, cache)
+scope.require = name => { assert.equal(name,'./pageCache'); return cache.exports }
 vm.runInNewContext(ts.transpileModule(source, {
   compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022},
 }).outputText, scope)

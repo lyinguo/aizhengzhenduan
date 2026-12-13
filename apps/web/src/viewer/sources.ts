@@ -116,7 +116,7 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null)
   const history = async () => ((await loadDetail()).results || [])
     .filter(item => SHOWCASE_KINDS.includes(String(item.kind))).map(normalizeResult)
   const loadDetail = () => {
-    if (!detail) detail = api.get<SlideDetailPayload>(base)
+    if (!detail) detail = api.get<SlideDetailPayload>(base).catch(error => { detail = null; throw error })
     return detail
   }
 
@@ -149,7 +149,7 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null)
     getResultHistory: history,
     selectResult(jobId) { preferredId = jobId },
     async getVector(jobId) {
-      return api.get<VectorPayload>(`/portal/demo/jobs/${jobId}/vector`)
+      return api.artifact<VectorPayload>(`/portal/demo/jobs/${jobId}/vector`)
     },
     async statistics(body: InterpretRequest) {
       return api.post(`${base}/statistics`, body)
@@ -238,7 +238,8 @@ export function createProjectSource(projectId: string, slideId: string, selected
       const loaded = await Promise.all(
         Array.from(newest.entries()).map(async ([kind, id]) => {
           try {
-            const detail = await api.get<Record<string, any>>(`/projects/${projectId}/jobs/${id}/result`)
+            const path = `/projects/${projectId}/jobs/${id}/result`
+            const detail = await (id === preferredId ? api.get : api.artifact)<Record<string, any>>(path)
             const brief = list.find(item => item.id === id)
             return normalizeResult({ ...detail, created_at: brief?.created_at, job_id: detail.job_id || id, kind: detail.kind || kind })
           } catch (error) {
@@ -257,7 +258,7 @@ export function createProjectSource(projectId: string, slideId: string, selected
     },
     selectResult(jobId) { preferredId = jobId },
     async getVector(jobId) {
-      return api.get<VectorPayload>(`/projects/${projectId}/jobs/${jobId}/vector`)
+      return api.artifact<VectorPayload>(`/projects/${projectId}/jobs/${jobId}/vector`)
     },
     async interpret(body: InterpretRequest) {
       return api.post(`${slideBase}/interpret`, body)

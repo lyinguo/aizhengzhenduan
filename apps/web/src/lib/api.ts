@@ -3,6 +3,8 @@
  * 后端错误格式：{"error": {"code", "message", "request_id", "details"}}
  */
 
+import { clearPageCaches, jsonSize, portalCache, resultCache } from './pageCache'
+
 export const API_BASE: string = (import.meta.env.VITE_API_BASE as string) || '/api/v1'
 
 const TOKEN_KEY = 'lamina_token'
@@ -118,6 +120,7 @@ export async function apiFetch<T = unknown>(path: string, options: RequestOption
   if (response.status === 401 && token && tokenStore.get() === token) {
     tokenStore.clear()
   }
+  if (response.status === 403) clearPageCaches()
   if (!response.ok) {
     let payload: ApiErrorPayload = { code: 'HTTP_ERROR', message: response.statusText }
     try {
@@ -136,8 +139,17 @@ export async function apiFetch<T = unknown>(path: string, options: RequestOption
 }
 
 export const api = {
-  get: <T = unknown>(path: string, query?: Record<string, QueryValue>) =>
-    apiFetch<T>(path, { method: 'GET', query }),
+  snapshot: <T,>(path: '/portal' | '/portal/model-cards') => portalCache.peek<T>(path),
+  get: <T = unknown>(path: string, query?: Record<string, QueryValue>) => {
+    const load = () => apiFetch<T>(path, { method: 'GET', query })
+    // Coalesce the header, home and viewer reads. Revalidate each new visit.
+    if (!query && (path === '/portal' || path === '/portal/model-cards')) {
+      return portalCache.load(path, load, jsonSize, true)
+    }
+    return load()
+  },
+  // Only immutable artifacts of completed jobs listed by a fresh, authorized request.
+  artifact: <T,>(path: string) => resultCache.load(path, () => apiFetch<T>(path), jsonSize),
   post: <T = unknown>(path: string, body?: unknown, query?: Record<string, QueryValue>) =>
     apiFetch<T>(path, { method: 'POST', body, query }),
   patch: <T = unknown>(path: string, body?: unknown) => apiFetch<T>(path, { method: 'PATCH', body }),

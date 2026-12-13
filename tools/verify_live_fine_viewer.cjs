@@ -15,7 +15,7 @@ function compile(file,imports={}) {
 function apiUrl(p,query={}){const u=new URL(apiBase+p);for(const [k,v] of Object.entries(query))if(v!==undefined)u.searchParams.set(k,String(v));return u.href}
 const api={async get(p,query){const r=await fetch(apiUrl(p,query));assert.equal(r.status,200,`Public read failed: ${p}`);return r.json()}}
 const types=compile('viewer/types.ts'),selection=compile('viewer/resultSelection.ts')
-const sources=compile('viewer/sources.ts',{'../lib/api':{api,apiUrl,withToken:u=>u},'./types':types,'./resultSelection':selection})
+const sources=compile('viewer/sources.ts',{'../lib/api':{api:{...api,artifact:api.get},apiUrl,withToken:u=>u},'./types':types,'./resultSelection':selection})
 const geometry=compile('viewer/overlayGeometry.ts'),modelsHelper=compile('viewer/modelSelection.ts',{'./types':types})
 const i18n={t:v=>v,useI18n:()=>({locale:'zh'})}
 const Tabs=compile('viewer/ModelTabs.tsx',{'../lib/i18n':i18n,'./modelSelection':modelsHelper,'./overlayGeometry':geometry}).default

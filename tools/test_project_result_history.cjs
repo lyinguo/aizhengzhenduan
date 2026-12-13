@@ -11,6 +11,7 @@ const api={async get(url, query){
   if(url.endsWith('/foreign'))return {id:'foreign',slide_id:'another-slide'}
   throw Error(url)
 }}
+api.artifact=api.get
 const source={exports:{},require:name=>name==='../lib/api'?{api}:name==='./types'?types.exports:{}}
 vm.runInNewContext(compile('sources'),source)
 ;(async()=>{
