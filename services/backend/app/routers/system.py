@@ -1,25 +1,20 @@
 """系统能力与健康检查。"""
 from __future__ import annotations
 
-from datetime import timedelta
 from typing import Annotated
 
-import torch
 from fastapi import APIRouter, Depends
-from sqlalchemy import func, select, text
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.errors import AppError
-from app.models.entities import Worker, utcnow
+from app.services.analysis_devices import live_analysis_gpus
 from app.services import model_zoo
 
 settings = get_settings()
 router = APIRouter(tags=["system"])
-
-# worker 心跳有效期：超过该窗口视为离线
-WORKER_HEARTBEAT_SECONDS = 60
 
 try:  # worker 依赖分析/训练模块，导入失败时用常量兜底
     from app.worker import ANALYSIS_KINDS
@@ -36,26 +31,14 @@ except Exception:  # noqa: BLE001
 
 @router.get("/capabilities")
 def capabilities(db: Annotated[Session, Depends(get_db)]) -> dict:
-    threshold = utcnow() - timedelta(seconds=WORKER_HEARTBEAT_SECONDS)
-    rows = db.execute(
-        select(Worker.device, func.count(Worker.id))
-        .where(
-            Worker.state == "ready",
-            Worker.last_heartbeat_at.is_not(None),
-            Worker.last_heartbeat_at >= threshold,
-        )
-        .group_by(Worker.device)
-    ).all()
-    workers = {device: count for device, count in rows}
-    cuda_workers = workers.get("cuda", 0)
+    cuda_workers = sum(1 for _ in live_analysis_gpus(db))
     return {
         "app": {"name": settings.app_name, "version": settings.app_version},
-        "default_device": settings.analysis_default_device,
+        "default_device": "cuda",
         "devices": [
-            {"device": "cpu", "available": True, "workers": workers.get("cpu", 0)},
             {
                 "device": "cuda",
-                "available": bool(torch.cuda.is_available()) and cuda_workers > 0,
+                "available": cuda_workers > 0,
                 "workers": cuda_workers,
             },
         ],

@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     jpeg_quality: int = 85
 
     # 分析
-    analysis_default_device: str = "cpu"
+    analysis_default_device: str = "cuda"
     analysis_batch_size: int = 8
     job_lease_seconds: int = 45
     job_timeout_seconds: int = 900

@@ -1,6 +1,6 @@
 # GPU 切片识别与排队
 
-工作台新建和重试的十种分析任务统一使用 GPU。兼容旧客户端提交的 auto 和 cpu，写入任务时固定为 cuda。AMD 通过 PyTorch ROCm 使用该设备接口，任务记录的 backend 为 rocm。历史结果和切换前已运行的任务保留原设备。训练、评估、服务健康检查和报告生成独立调度。文件读取、解码、轮廓提取与结果写入仍会使用 CPU。
+工作台新建和重试的十种分析任务统一使用 GPU。兼容旧客户端提交的 auto 和 cpu，写入任务时固定为 cuda。AMD 通过 PyTorch ROCm 使用该设备接口，任务记录的 backend 为 rocm。已完成的历史结果保留原设备。CPU 辅助进程不再领取或执行识别任务，旧 CPU 任务取消后重试会创建独立的 GPU 任务。后台分析设备根据最近 60 秒内通过显卡自检的识别进程统计，排除训练、报告和未自检的进程。训练、评估、服务健康检查和报告生成独立调度。文件读取、解码、轮廓提取与结果写入仍会使用 CPU。
 
 ## 调度
 
@@ -18,4 +18,4 @@
 
 ## 验收
 
-在断网的一次性 GPU 容器中使用空 SQLite 库、临时 DATA_ROOT 和只读权重。TEST_GPU_PATCH 指向获授权的 512×512 RGB TIFF。TEST_GPU_TASKS 是逗号分隔的类别，整片分块组设置 TEST_GPU_STREAM=1。启用 WSI_STREAMING_ENABLED 和 RESEARCH_MODELS_ENABLED。运行 tests/test_rocm_inference.py 验证 API、领取、预测、结果和 SHG 缓存复用。tests/test_analysis_devices.py 覆盖显存不足、排队及恢复。小图验证不代表整片耗时或诊断准确率。
+在断网的一次性 GPU 容器中使用空 SQLite 库、临时 DATA_ROOT 和只读权重。测试容器不挂载线上数据卷。将五个本地预置包只读挂载在 /data/models/presets，并设置 DATA_ROOT=/data，保证细胞核模型能从临时环境找到同一份权重。TEST_GPU_PATCH 指向获授权的 512×512 RGB TIFF。TEST_GPU_TASKS 是逗号分隔的类别，整片分块组设置 TEST_GPU_STREAM=1。启用 WSI_STREAMING_ENABLED 和 RESEARCH_MODELS_ENABLED。运行 tests/test_rocm_inference.py 验证 API、领取、预测、结果和 SHG 缓存复用。tests/test_analysis_devices.py 覆盖显存不足、排队及恢复。小图验证不代表整片耗时或诊断准确率。

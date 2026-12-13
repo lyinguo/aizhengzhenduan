@@ -26,8 +26,8 @@ export function analysisIssue(kind: JobKindItem | undefined, region: RoiRect | n
   return null
 }
 
-export function analysisBody(kind: string, scope: 'whole_slide' | 'rect', region: RoiRect, device: 'auto' | 'cpu' | 'cuda'): JobCreate {
-  return { kind, device, scope: scope === 'whole_slide' ? { type: 'whole_slide' } : {
+export function analysisBody(kind: string, scope: 'whole_slide' | 'rect', region: RoiRect): JobCreate {
+  return { kind, device: 'cuda', scope: scope === 'whole_slide' ? { type: 'whole_slide' } : {
     type: 'rect', geometry: { min_x: region.x, min_y: region.y, max_x: region.x + region.width, max_y: region.y + region.height },
   } }
 }

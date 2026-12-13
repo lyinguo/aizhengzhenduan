@@ -25,14 +25,22 @@ def probe():
             "name":torch.cuda.get_device_name(0), "checked":True}
 
 
-def gpu_routes(db):
-    routes = set()
+def live_analysis_gpus(db):
+    """Use checked worker heartbeats, independent of the API container's hardware."""
     for worker in db.scalars(select(Worker).where(
         Worker.device=="cuda", Worker.kind=="analysis", Worker.state=="ready",
         Worker.last_heartbeat_at>=utcnow()-timedelta(seconds=60))):
         caps = worker.capabilities_json or {}
         if not (caps.get("accelerator") or {}).get("checked") or caps.get("max_region_pixels"):
             continue
+        if GPU_KINDS.intersection(caps.get("kinds", [])):
+            yield worker
+
+
+def gpu_routes(db):
+    routes = set()
+    for worker in live_analysis_gpus(db):
+        caps = worker.capabilities_json
         for kind in GPU_KINDS.intersection(caps.get("kinds",[])):
             routes.add((kind,bool(caps.get("streaming_only"))))
             if caps.get("mixed_scopes") and kind in STREAM_KINDS:

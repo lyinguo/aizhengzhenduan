@@ -98,7 +98,7 @@ class WorkerLoop:
     def __init__(self, name: str, device: str, kinds: list[str] | None = None, poll: float = 2.0, streaming_only: bool = False, max_region_pixels: int | None = None, mixed_scopes: bool = False):
         self.name = name
         self.device = device
-        self.kinds = kinds or list(ANALYSIS_KINDS.keys())
+        self.kinds = (kinds or list(ANALYSIS_KINDS)) if device == "cuda" else []
         self.poll = poll
         self.stop = False
         if mixed_scopes and (streaming_only or device != "cuda" or max_region_pixels is not None):
@@ -113,6 +113,7 @@ class WorkerLoop:
         if self.device=="cuda":
             from app.services.analysis_devices import probe
             self.accelerator = probe()
+        role = "analysis" if self.device == "cuda" else "support"
         capabilities = {
             "accelerator":getattr(self, "accelerator", None),
             "kinds": self.kinds,
@@ -126,7 +127,7 @@ class WorkerLoop:
         if worker is None:
             worker = Worker(
                 name=self.name,
-                kind="analysis",
+                kind=role,
                 device=self.device,
                 capabilities_json=capabilities,
                 version=settings.app_version,
@@ -135,7 +136,7 @@ class WorkerLoop:
             )
             db.add(worker)
         else:
-            worker.kind = "analysis"
+            worker.kind = role
             worker.device = self.device
             worker.capabilities_json = capabilities
             worker.state = "ready"
@@ -150,10 +151,12 @@ class WorkerLoop:
 
     # ------------------------------------------------------------ 领取
     def claim_job(self, db: Session) -> Job | None:
-        if self.device == "cuda":
-            from app.services.analysis_devices import gpu_ready
-            if not gpu_ready():
-                return None
+        # Even a legacy queued CPU row must never start on a report worker.
+        if self.device != "cuda":
+            return None
+        from app.services.analysis_devices import gpu_ready
+        if not gpu_ready():
+            return None
         stmt = (
             select(Job)
             .where(
@@ -219,10 +222,14 @@ class WorkerLoop:
 
     # ------------------------------------------------------------ 执行
     def run_job(self, job_id: str) -> None:
+        if self.device != "cuda":
+            raise RuntimeError("GPU_REQUIRED_FOR_ANALYSIS")
         with SessionLocal() as db:
             job = db.get(Job, job_id)
             if not job:
                 return
+            if job.requested_device != "cuda":
+                raise RuntimeError("GPU_REQUIRED_FOR_ANALYSIS")
             token = job.lease_token
             attempt = job.attempt
             kind = job.kind
@@ -346,13 +353,12 @@ class WorkerLoop:
             else:
                 raise RuntimeError(f"UNSUPPORTED_KIND:{kind}")
 
-            if self.device=="cuda":
-                if (result.device_info or {}).get("type") != "cuda":
-                    raise RuntimeError("GPU_RESULT_DEVICE_MISMATCH")
-                info = {**(result.device_info or {}), **self.accelerator, "worker":self.name}
-                result.device_info = info
-                result.summary["device"] = info
-                write_json(work_dir / "summary.json", result.summary)
+            if (result.device_info or {}).get("type") != "cuda":
+                raise RuntimeError("GPU_RESULT_DEVICE_MISMATCH")
+            info = {**result.device_info, **self.accelerator, "worker": self.name}
+            result.device_info = info
+            result.summary["device"] = info
+            write_json(work_dir / "summary.json", result.summary)
             source = getattr(reader, "source_provenance", None)
             if source:
                 result.summary["source"] = source
@@ -586,7 +592,7 @@ class WorkerLoop:
         last_heartbeat = time.monotonic()
         while not self.stop:
             try:
-                if self.device=="cuda" or self.streaming_only or self.max_region_pixels is not None:
+                if self.device == "cuda":
                     with SessionLocal() as db:
                         self.heartbeat(db)
                         job=self.claim_job(db)
@@ -606,16 +612,8 @@ class WorkerLoop:
                 if not training_queue.enabled() and process_next_evaluation(self.device):
                     continue
                 with SessionLocal() as db:
-                    job = self.claim_job(db)
-                    if job:
-                        job_id = job.id
-                    else:
-                        job_id = None
-                        run = None if training_queue.enabled() else self.claim_training(db)
-                        run_id = run.id if run else None
-                if job_id:
-                    self.run_job(job_id)
-                    continue
+                    run = None if training_queue.enabled() else self.claim_training(db)
+                    run_id = run.id if run else None
                 if run_id:
                     self.run_training(run_id)
                     continue

@@ -34,15 +34,16 @@ def test_native_plan_storage_and_worker_admission(tmp_path,monkeypatch):
         assert e.value.code=='WSI_DISK_CAPACITY'
 
 
-def test_normal_and_streaming_queues_are_isolated():
+def test_normal_and_streaming_queues_are_isolated(monkeypatch):
+    monkeypatch.setattr('app.services.analysis_devices.gpu_ready',lambda: True)
     pytest.importorskip('torch')
     from app.worker import WorkerLoop
     engine=create_engine('sqlite://');Base.metadata.create_all(engine)
     with Session(engine) as db:
-        regular=Job(project_id='unit',kind='virtual_shg',requested_device='cpu',state='queued',input_json={})
-        large=Job(project_id='unit',kind='virtual_shg',requested_device='cpu',state='queued',input_json={'streaming_plan':queue.plan('virtual_shg',5000,5000)})
+        regular=Job(project_id='unit',kind='virtual_shg',requested_device='cuda',state='queued',input_json={})
+        large=Job(project_id='unit',kind='virtual_shg',requested_device='cuda',state='queued',input_json={'streaming_plan':queue.plan('virtual_shg',5000,5000)})
         db.add_all([regular,large]);db.commit()
-        normal=WorkerLoop('normal','cpu');special=WorkerLoop('large','cpu',streaming_only=True)
+        normal=WorkerLoop('normal','cuda');special=WorkerLoop('large','cuda',streaming_only=True)
         assert normal.claim_job(db).id==regular.id
         assert normal.claim_job(db) is None
         assert special.claim_job(db).id==large.id

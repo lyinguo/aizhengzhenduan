@@ -37,9 +37,11 @@ def test_worker_persists_verified_source_or_specific_read_error(tmp_path, monkey
     def analyse(ctx):
         if fail: raise AppError('GDC_UNAVAILABLE', '原始切片读取失败', 503)
         write_json(ctx.artifact_dir / 'manifest.json', {'schema_version': 1})
-        return AnalysisResult(summary={'kind': 'tissue_mask'})
+        return AnalysisResult(summary={'kind': 'tissue_mask'}, device_info={'type':'cuda'})
     monkeypatch.setattr(worker.tissue_mask, 'run', analyse)
-    worker.WorkerLoop('test', 'cpu').run_job(key)
+    loop = worker.WorkerLoop('test', 'cuda')
+    loop.accelerator = {'type':'cuda'}
+    loop.run_job(key)
     with sessions() as db:
         row = db.get(Job, key)
         if fail:

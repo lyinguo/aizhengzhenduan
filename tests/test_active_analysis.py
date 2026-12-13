@@ -38,19 +38,20 @@ def test_active_filter_is_slide_kind_scoped_and_requires_project_permission():
             assert client.get(endpoint,params=query).status_code==404
 
 
-def test_dedicated_small_analysis_worker_skips_large_jobs_and_keeps_roi():
+def test_dedicated_small_analysis_worker_skips_large_jobs_and_keeps_roi(monkeypatch):
+    monkeypatch.setattr('app.services.analysis_devices.gpu_ready',lambda: True)
     from app.worker import WorkerLoop
     engine=create_engine('sqlite://');Base.metadata.create_all(engine)
     with Session(engine) as db:
         now=utcnow()
-        large=Job(project_id='engineering',kind='virtual_her2',requested_device='cpu',state='queued',created_at=now,
+        large=Job(project_id='engineering',kind='virtual_her2',requested_device='cuda',state='queued',created_at=now,
                   input_json={'scope':{'type':'whole_slide'},'slide':{'width':87647,'height':74788}})
-        small=Job(project_id='engineering',kind='virtual_her2',requested_device='cpu',state='queued',created_at=now+timedelta(seconds=1),
+        small=Job(project_id='engineering',kind='virtual_her2',requested_device='cuda',state='queued',created_at=now+timedelta(seconds=1),
                   input_json={'scope':{'type':'whole_slide'},'slide':{'width':513,'height':271}})
-        roi=Job(project_id='engineering',kind='virtual_shg',requested_device='cpu',state='queued',created_at=now+timedelta(seconds=2),
+        roi=Job(project_id='engineering',kind='virtual_shg',requested_device='cuda',state='queued',created_at=now+timedelta(seconds=2),
                 input_json={'scope':{'type':'rect'},'slide':{'width':87647,'height':74788},'roi':{'geometry':{'min_x':100,'min_y':200,'max_x':1100,'max_y':1200}}})
         db.add_all([large,small,roi]);db.commit()
-        worker=WorkerLoop('interactive-test','cpu',max_region_pixels=4_000_000)
+        worker=WorkerLoop('interactive-test','cuda',max_region_pixels=4_000_000)
         assert worker.claim_job(db).id==small.id
         assert worker.claim_job(db).id==roi.id
         assert worker.claim_job(db) is None and large.state=='queued'

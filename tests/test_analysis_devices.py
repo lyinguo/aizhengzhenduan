@@ -8,7 +8,7 @@ from app.models.entities import Worker,utcnow
 from app.services.analysis_devices import choose_device, gpu_routes
 
 
-def test_gpu_dispatch_is_per_task_scope_and_live_device():
+def test_gpu_dispatch_is_per_task_scope_and_live_device(monkeypatch):
     engine=create_engine("sqlite://")
     Base.metadata.create_all(engine)
     with Session(engine) as db:
@@ -17,6 +17,14 @@ def test_gpu_dispatch_is_per_task_scope_and_live_device():
                    "streaming_only":True,"accelerator":{"checked":True}})
         db.add(row)
         db.commit()
+        from app.routers import system
+        monkeypatch.setattr(system.model_zoo, 'model_status', lambda: {})
+        db.add(Worker(name="unsupported", kind="analysis", device="cuda", state="ready",
+                      last_heartbeat_at=utcnow(), capabilities_json={"kinds":["virtual_shg"]}))
+        db.commit()
+        caps = system.capabilities(db)
+        assert caps["devices"] == [{"device":"cuda", "available":True, "workers":1}]
+        assert caps["default_device"] == "cuda"
         routes=gpu_routes(db)
         assert ("virtual_shg",True) in routes
         assert choose_device("virtual_shg",True)=="cuda"
@@ -27,6 +35,7 @@ def test_gpu_dispatch_is_per_task_scope_and_live_device():
         row.last_heartbeat_at=utcnow()-timedelta(minutes=2)
         db.commit()
         assert not gpu_routes(db)
+        assert system.capabilities(db)['devices'][0]['available'] is False
         row.last_heartbeat_at=utcnow()
         row.kind="training"
         db.commit()
@@ -58,6 +67,23 @@ def test_pressure_keeps_jobs_queued_until_free_and_preserves_fifo(monkeypatch):
         first.state = "succeeded"
         db.commit()
         assert gpu.claim_job(db).id == second.id
+
+
+def test_cpu_process_cannot_claim_or_run_legacy_jobs():
+    from app.models.entities import Job
+    from app.worker import WorkerLoop
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        job = Job(project_id="qa", kind="tissue_semantic", requested_device="cpu", state="queued")
+        db.add(job)
+        db.commit()
+        for kwargs in ({}, {"streaming_only":True}, {"max_region_pixels":4000000}):
+            loop = WorkerLoop("legacy", "cpu", **kwargs)
+            assert not loop.kinds and loop.claim_job(db) is None
+            with pytest.raises(RuntimeError, match="GPU_REQUIRED_FOR_ANALYSIS"):
+                loop.run_job(job.id)
+        assert job.state == "queued" and job.attempt == 0
 
 
 def test_vram_gate_rechecks_after_releasing_unused_cache(monkeypatch):

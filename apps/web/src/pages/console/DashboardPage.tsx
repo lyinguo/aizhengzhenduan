@@ -168,21 +168,20 @@ function CapabilitiesCard({
               <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-400">{t('分析设备')}</h3>
               <ul className="space-y-2">
                 {t(
-                  caps.devices.map((device) => (
+                  caps.devices.filter((device) => device.device === 'cuda').map((device) => (
                     <li
                       key={device.device}
                       className="flex items-center justify-between gap-3 rounded-xl border border-sand-300/70 bg-white/70 px-3 py-2.5"
                     >
                       <div>
-                        <p className="text-sm font-medium uppercase text-ink">{t(device.device)}</p>
+                        <p className="text-sm font-medium uppercase text-ink">GPU</p>
                         <p className="text-xs text-ink-400">
-                          {t('在线 worker')}
+                          {t('在线识别进程数 ')}
                           {t(formatCount(device.workers))}
-                          {t(device.device === caps.default_device ? ' · 默认设备' : '')}
                         </p>
                       </div>
                       <Badge tone={device.available ? 'pine' : 'coral'}>
-                        {t(device.available ? '可用' : '不可用')}
+                        {t(device.available ? '在线' : '离线，任务将排队')}
                       </Badge>
                     </li>
                   )),

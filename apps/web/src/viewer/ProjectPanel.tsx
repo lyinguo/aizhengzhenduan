@@ -67,7 +67,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   </div>
   if (exportOnly) return exportControl
   const number = (n: number) => n.toLocaleString('en-US')
-  const submit = () => { if (!busy && !issue && region) onCreateJob({...analysisBody(kind, scope, region, 'cuda'),model_version_id:version||undefined,params:{model_environment:current?.model_environment||'production',whole_slide_streaming:scope==='whole_slide'&&Boolean(current?.supports_whole_slide_streaming)}}) }
+  const submit = () => { if (!busy && !issue && region) onCreateJob({...analysisBody(kind, scope, region),model_version_id:version||undefined,params:{model_environment:current?.model_environment||'production',whole_slide_streaming:scope==='whole_slide'&&Boolean(current?.supports_whole_slide_streaming)}}) }
   return <section id="model-analysis-controls" aria-label={t('模型识别控制栏')} className="space-y-3 border-b border-sand-300 bg-pine-50/60 p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-sm font-semibold text-pine-700">{t('模型识别')}</h2>
