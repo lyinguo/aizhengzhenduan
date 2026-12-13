@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { PanelRightOpen } from 'lucide-react'
 import { api, ApiError } from '../../lib/api'
+import { analysisIssue, analysisStatus, isAnalysisBusy } from '../../viewer/analysisRequest'
 import { useModelJobs } from '../../viewer/useModelJobs'
 import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
 import InfoBar from '../../viewer/InfoBar'
@@ -319,7 +320,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
   }, [source])
 
   const { job: pendingJob, creating: creatingJob, cancelling: cancellingJob, checking: checkingJob,
-    error: jobQueryError, submit, cancel: handleCancelJob } = useModelJobs(
+    error: jobQueryError, submit, cardRun, cancel: handleCancelJob } = useModelJobs(
     source, activeModel?.kind || '', Boolean(isProject && activeModel && !historicalOnly && kinds.length),
     requestedJob,
     id => {
@@ -624,6 +625,23 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
         slide={slide}
         models={models}
         activeKey={activeModel?.key || ''}
+        actionFor={isProject && !historicalOnly && slide ? kind => {
+          const { job, creating } = cardRun(kind)
+          if (creating || isAnalysisBusy(job)) {
+            const progress = job?.state === 'running' && job.total_units
+              ? ' · ' + Math.min(100, Math.floor(100 * (job.done_units || 0) / job.total_units)) + '%' : ''
+            return { status: t(analysisStatus(job, kind, null, creating)) + progress }
+          }
+          const config = kinds.find(item => item.kind === kind)
+          const region = { x: 0, y: 0, width: slide.width, height: slide.height }
+          if (!config || roi || refreshingModels || analysisIssue(config, region, slide, 'whole_slide')) return {}
+          return { start: () => {
+            stopPlayback()
+            void submit({kind, device:'cuda', scope:{type:'whole_slide'}, params:{
+              model_environment: modelEnvironment, whole_slide_streaming: !!config.supports_whole_slide_streaming,
+            }}, true)
+          } }
+        } : undefined}
         results={results}
         source={source}
         onSelect={(key) => { stopPlayback(); setJobError(null); handleModelSelect(key) }}

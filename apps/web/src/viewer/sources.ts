@@ -294,6 +294,12 @@ export function createProjectSource(projectId: string, slideId: string, selected
       if (job.slide_id !== slideId) throw new Error('任务不属于当前切片')
       return job
     },
+    async getActiveJobs() {
+      const page = await api.get<{ items: JobBrief[] }>(`/projects/${projectId}/jobs`, {
+        slide_id: slideId, active_only: true, limit: 100,
+      })
+      return page.items.filter(item => item.slide_id === slideId && SHOWCASE_KINDS.includes(item.kind))
+    },
     async getActiveJob(kind) {
       const page = await api.get<{ items: JobBrief[] }>(`/projects/${projectId}/jobs`, {
         slide_id: slideId, kind, active_only: true, limit: 1,

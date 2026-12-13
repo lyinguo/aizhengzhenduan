@@ -46,6 +46,17 @@ for(const mode of ['demo','project']){
  }
 }
 
+// Quick actions must be separate buttons, never nested inside tab buttons.
+const starts=[]
+const cardProps={models:types.DEFAULT_MODELS,activeKey:'semantic',results:[],onSelect(){},
+ actionFor:k=>k==='tissue_semantic'?{status:'GPU 识别中 · 11%'}:{start:()=>starts.push(k)}}
+const modelButtons=mode=>walk(ModelTabs({...cardProps,source:{mode}})).filter(e=>e.type==='button')
+const direct=modelButtons('project').filter(e=>e.props['aria-label']?.includes('整片识别'))
+assert.equal(direct.length,4)
+assert.equal(modelButtons('demo').length,5)
+assert.deepEqual(starts,[])
+direct.forEach(button=>button.props.onClick())
+assert.deepEqual(starts,Array.from(types.DEFAULT_MODELS.slice(1),m=>m.kind))
 visible.find(row=>row.type===ui.Select&&row.props['aria-label']==='模型版本').props.onChange({target:{value:'installed-1'}})
 tree=render();walk(tree).find(row=>row.type===ui.Button).props.onClick()
 assert.equal(submissions.length,1)
@@ -202,6 +213,25 @@ async function checkIndependentTasks(){
  assert.equal(records.length,7)
  assert.equal((await visit(kinds[4])).job.id,'4')
  assert.equal(timers.size,1)
- console.log('PASS: one slide, five independent tabs, late replies, scoped cancellation, resume, retry and repeat')
+ // Launch four other models directly without replacing the open job.
+ records.length=0
+ slots=[]
+ records.push({id:'0',kind:kinds[0],state:'running'})
+ const open=await visit(kinds[0])
+ const unchanged=navigated.length
+ const launches=kinds.slice(1).map(kind=>open.submit({kind},true))
+ await open.submit({kind:kinds[1]},true)
+ await Promise.all(launches)
+ assert.equal(records.length,5)
+ const refreshed=show(kinds[0])
+ assert.equal(refreshed.job.id,'0')
+ assert.equal(refreshed.job.state,'running')
+ for(const kind of kinds.slice(1)){
+  assert.equal(refreshed.cardRun(kind).job.state,'queued')
+  await refreshed.submit({kind},true)
+ }
+ assert.equal(navigated.length,unchanged)
+ assert.equal(records.length,5,'do not requeue an active model')
+ console.log('PASS: one slide, five independent tabs, quick launches, late replies, scoped cancellation, resume, retry and repeat')
 }
 checkIndependentTasks().catch(err=>{console.error(err);process.exitCode=1})

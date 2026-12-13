@@ -34,12 +34,37 @@ export function useModelJobs(source: ViewerSource | null, kind: string, enabled:
   const creating = Boolean(run?.creating)
   const cancelling = Boolean(run?.cancelling)
   const checking = enabled && run?.job === undefined && !run?.queryError && !creating
-  const update = (patch: Run) => {
+  const update = (patch: Run, target = kind) => {
     if (!mounted.current || current.current.source !== source) return
-    setRuns(previous => ({ ...previous, [kind]: { ...previous[kind], ...patch } }))
+    setRuns(previous => ({ ...previous, [target]: { ...previous[target], ...patch } }))
   }
 
-  // Only poll the visible tab. On return, follow its last job even if it finished
+  // One slide-wide read for the other cards. Never write a stale response
+  // over a submission, cancellation or a more recent poll of the selected tab.
+  const [activity, setActivity] = useState<JobBrief[]>([])
+  const activityRevision = useRef(0)
+  const rememberJob = (next: JobBrief) => {
+    if (!mounted.current || current.current.source !== source) return
+    activityRevision.current++
+    setActivity(previous => [next, ...previous.filter(item => item.kind !== next.kind)])
+  }
+  useEffect(() => {
+    if (!enabled || !source?.getActiveJobs) return
+    let stopped = false
+    let timer = 0
+    const poll = async () => {
+      try {
+        const revision = activityRevision.current
+        const next = await source.getActiveJobs!()
+        if (!stopped && revision === activityRevision.current) setActivity(next)
+      } catch { /* The per-model check before submit remains authoritative. */ }
+      if (!stopped) timer = window.setTimeout(poll, 5000)
+    }
+    void poll()
+    return () => { stopped = true; window.clearTimeout(timer) }
+  }, [source, enabled])
+
+  // Poll full job details for the visible tab. On return, follow its last job even if it finished
   // while hidden and therefore no longer appears in the active-only API.
   useEffect(() => {
     if (!enabled || !source?.getActiveJob || !source.getJob || creating || cancelling) return
@@ -84,26 +109,40 @@ export function useModelJobs(source: ViewerSource | null, kind: string, enabled:
     return () => { stopped = true; window.clearTimeout(timer) }
   }, [source, kind, requestedId, enabled, creating, cancelling, requests])
 
-  const submit = async (body: JobCreate) => {
-    if (!enabled || body.kind !== kind || !source?.createJob || checking || requests.has(kind) || isAnalysisBusy(job)) return
-    requests.add(kind)
-    update({ creating: true, error: null, queryError: null })
+  const submit = async (body: JobCreate, background = false) => {
+    const target = body.kind
+    const other = target !== kind
+    if (!enabled || !source?.createJob || requests.has(target)) return
+    if (other ? !background || !source.getActiveJob : checking || isAnalysisBusy(job)) return
+    requests.add(target)
+    update({ creating: true, error: null, queryError: null }, target)
     try {
+      if (other) {
+        const existing = await source.getActiveJob!(target)
+        if (!mounted.current || current.current.source !== source) return
+        if (existing && isAnalysisBusy(existing)) {
+          rememberJob(existing)
+          update({ job: existing }, target)
+          pushToast('此模型在后台处理，可切换其他模型继续识别。', 'info')
+          return
+        }
+      }
       const created = await source.createJob(body)
       refreshTaskNotifications()
       pushToast('任务已提交，可切换其他模型继续识别。', 'info')
-      update({ job: created })
+      update({ job: created }, target)
+      rememberJob(created)
       const active = current.current
-      if (mounted.current && active.source === source && active.kind === kind && active.requestedId === requestedId) {
+      if (!other && mounted.current && active.source === source && active.kind === kind && active.requestedId === requestedId) {
         active.onSubmitted(created.id)
       }
     } catch (err) {
       const error = '发起分析失败：' + message(err)
-      update({ error })
+      update({ error }, target)
       pushToast(error, 'error')
     } finally {
-      requests.delete(kind)
-      update({ creating: false })
+      requests.delete(target)
+      update({ creating: false }, target)
     }
   }
 
@@ -113,6 +152,7 @@ export function useModelJobs(source: ViewerSource | null, kind: string, enabled:
     update({ cancelling: true })
     try {
       const response = await api.post<JobBrief>(`/projects/${source.projectId}/jobs/${job.id}/cancel`)
+      rememberJob(response)
       update({ job: response, error: null, queryError: null })
       if (response.state === 'canceled') pushToast('任务已取消', 'success')
       refreshTaskNotifications()
@@ -124,5 +164,9 @@ export function useModelJobs(source: ViewerSource | null, kind: string, enabled:
     }
   }
 
-  return { job, creating, cancelling, checking, submit, cancel, error: run?.error || run?.queryError }
+  const cardRun = (target: string) => ({
+    creating: Boolean(runs[target]?.creating),
+    job: target === kind && !checking ? job : activity.find(item => item.kind === target) || null,
+  })
+  return { job, creating, cancelling, checking, submit, cancel, cardRun, error: run?.error || run?.queryError }
 }

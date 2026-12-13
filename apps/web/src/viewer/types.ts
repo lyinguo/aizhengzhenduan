@@ -300,6 +300,7 @@ export interface ViewerSource {
   getKinds?(): Promise<JobKindItem[]>
   createJob?(body: JobCreate): Promise<JobBrief>
   getJob?(jobId: string): Promise<JobBrief>
+  getActiveJobs?(): Promise<JobBrief[]>
   getActiveJob?(kind: string): Promise<JobBrief | null>
   getAnnotations?(): Promise<AnnotationItem[]>
   createAnnotation?(body: AnnotationCreate): Promise<AnnotationItem>
