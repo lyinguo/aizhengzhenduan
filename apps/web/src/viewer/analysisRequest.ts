@@ -34,8 +34,25 @@ export function analysisBody(kind: string, scope: 'whole_slide' | 'rect', region
 
 export const isAnalysisBusy = (job: JobBrief | null) => Boolean(job && ['waiting_resources', 'queued', 'running', 'cancel_requested'].includes(job.state))
 
+/** A binding's current version also occurs in its installed/published list. */
+export function analysisVersions(kind?: JobKindItem) {
+  const currentId = kind?.current_model?.model_version_id
+  const seen = new Set<string>()
+  const versions = (kind?.model_versions || []).filter(v => {
+    if (!v.model_version_id || seen.has(v.model_version_id)) return false
+    if (v.origin === 'published' && v.state && v.state !== 'published' && v.model_version_id !== currentId) return false
+    seen.add(v.model_version_id)
+    return true
+  })
+  const defaultVersion = versions.find(v => v.model_version_id === currentId)
+  const alternatives = versions.filter(v => v.model_version_id !== currentId)
+  return { defaultVersion, alternatives }
+}
+
 export function requestedAnalysisVersion(kind: JobKindItem | undefined, requested?: string): string {
-  return requested && kind?.model_versions?.some(version => version.model_version_id === requested) ? requested : ''
+  if (!requested) return ''
+  const { defaultVersion, alternatives } = analysisVersions(kind)
+  return defaultVersion?.model_version_id === requested || alternatives.some(v => v.model_version_id === requested) ? requested : ''
 }
 
 export function analysisStatus(job: JobBrief | null, kind: string, result: JobResult | null, creating: boolean): string {

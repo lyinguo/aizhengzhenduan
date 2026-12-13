@@ -12,7 +12,7 @@ import { refreshTaskNotifications } from '../../lib/taskNotifications'
 import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
 import InfoBar from '../../viewer/InfoBar'
 import ModelTabs from '../../viewer/ModelTabs'
-import { resolveModel, primaryModels, groupModel } from '../../viewer/modelSelection'
+import { resolveModel, primaryModels, isBaseKind } from '../../viewer/modelSelection'
 import { savedResultCoverage, showSavedResult } from '../../viewer/overlayGeometry'
 import { resultClassKeys, toggleIntensityRange, toggleSingleClass } from '../../viewer/layerSelection'
 import RightPanel from '../../viewer/RightPanel'
@@ -107,11 +107,14 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
 
   const [modelKey, setModelKey] = useState(() => searchParams.get('model') || '')
   const requestedJob = searchParams.get('analysis_job')
-  const savedKind = !isProject && !modelKey
-    ? results.find(item => item.job_id === requestedJob)?.kind ||
-      models.find(model => results.some(item => item.kind === model.kind))?.kind
-    : null
-  const activeModel = resolveModel(models, savedKind || modelKey)
+  const requestedResult = results.find(item => item.job_id === requestedJob)
+  const savedKind = !modelKey && (requestedResult?.kind || (!isProject &&
+    primaryModels(models).find(model => results.some(item => item.kind === model.kind))?.kind))
+  const selectedModel = resolveModel(models, savedKind || modelKey)
+  // Old specialist links may open their saved outputs, never change the analysis task behind a base tab.
+  const activeModel = selectedModel && !isBaseKind(selectedModel.kind) && !loading &&
+    !results.some(item => item.kind === selectedModel.kind) ? primaryModels(models)[0] : selectedModel
+  const historicalOnly = Boolean(activeModel && !isBaseKind(activeModel.kind))
 
   useEffect(() => {
     // The placeholder list cannot validate keys from a not-yet-loaded CMS.
@@ -125,9 +128,13 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
       setModelKey(key)
       const next = new URLSearchParams(searchParams)
       next.set('model', key)
+      if (key !== activeModel?.key) {
+        next.delete('model_version_id')
+        next.delete('analysis_job')
+      }
       navigate({ search: '?' + next.toString(), hash: location.hash }, { replace: true })
     },
-    [searchParams, navigate, location.hash],
+    [searchParams, navigate, location.hash, activeModel?.key],
   )
 
   const result = useMemo(
@@ -176,7 +183,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
   const interpretationRequest = useRef(0)
   const statistics = useScopedStatistics(source, results, roi)
   const panelResult = result ? { ...result, summary: statistics.summaries[result.job_id] || (roi ? null : result.summary) } : null
-  const tourModels = primaryModels(models).map(model => groupModel(models, results, model.kind))
+  const tourModels = primaryModels(models)
   const tour = useViewerTour(tourModels, results, `${source?.mode}:${source?.projectId || ''}:${source?.slideId}`, modelKey, viewMode, handleModelSelect, setViewMode)
   const applyGuidePhase = (phase: number) => {
     if (phase === 0) { setViewMode('original'); apiRef.current?.fitWindow() }
@@ -359,15 +366,23 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     submittedJobId.current = null
     source?.selectResult?.(id)
     const next = new URLSearchParams(searchParams)
+    const selected = history.find(item => item.job_id === id)
+    const nextModel = models.find(item => item.kind === selected?.kind)
     if (id) next.set('analysis_job', id)
     else next.delete('analysis_job')
+    if (nextModel && nextModel.key !== activeModel?.key) {
+      stopPlayback()
+      setModelKey(nextModel.key)
+      next.set('model', nextModel.key)
+      next.delete('model_version_id')
+    }
     navigate({ search: '?' + next.toString(), hash: location.hash }, { replace: true })
     reload()
   }
 
   const handleCreateJob = useCallback(
     async (body: JobCreate) => {
-      if (!source?.createJob || submittingSource.current === source || isAnalysisBusy(pendingJob)) return
+      if (!isBaseKind(body.kind) || !source?.createJob || submittingSource.current === source || isAnalysisBusy(pendingJob)) return
       submittingSource.current = source
       setCreatingJob(true)
       setJobError(null)
@@ -723,10 +738,12 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
         activeKey={activeModel?.key || ''}
         results={results}
         source={source}
-        onSelect={(key) => { stopPlayback(); handleModelSelect(key) }}
+        onSelect={(key) => { stopPlayback(); setJobError(null); handleModelSelect(key) }}
       />
 
-      {isProject && slide ? kindsLoading ? <div className="p-3"><Spinner label={t('正在检查模型与分析权限…')} /></div> : kinds.length ? <ProjectPanel
+      {historicalOnly ? <p role="status" className="border-b border-sand-300 px-3 py-2 text-sm text-ink-600">
+        {t('专项历史结果')} · {t(activeModel?.title || '')}
+      </p> : isProject && slide ? kindsLoading ? <div className="p-3"><Spinner label={t('正在检查模型与分析权限…')} /></div> : kinds.length ? <ProjectPanel
         key={`${source?.mode}:${source?.slideId}`}
         kinds={kinds} defaultKind={activeModel?.kind || ''} roi={roi} slide={slide}
         creating={creatingJob} pendingJob={pendingJob} result={result} error={jobError || jobQueryError}
@@ -734,11 +751,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
         onCancelJob={()=>void handleCancelJob()} cancellingJob={cancellingJob}
         checkingJob={checkingJob}
         requestedVersion={searchParams.get('model_version_id') || undefined}
-        onCreateJob={handleCreateJob} onKindChange={kind => {
-          const model = models.find(item => item.kind === kind)
-          if (model) { stopPlayback(); handleModelSelect(model.key) }
-          setJobError(null)
-        }} onDrawRoi={() => { stopPlayback(); setRoiTool(true) }} onUseSavedRegion={region => { stopPlayback(); setRoi(region); setRoiTool(false) }}
+        onCreateJob={handleCreateJob} onDrawRoi={() => { stopPlayback(); setRoiTool(true) }} onUseSavedRegion={region => { stopPlayback(); setRoi(region); setRoiTool(false) }}
         onShowSavedResult={handleLocateStainRegion}
         onExportJob={handleExportJob} exporting={exporting} canExport={Boolean(result)}
       /> : kindsError ? <ErrorNotice error={kindsError} /> : <EmptyState title={t('暂无可用模型')} /> : null}

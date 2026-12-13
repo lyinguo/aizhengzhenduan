@@ -7,6 +7,7 @@ import InterpretationPanel from './InterpretationPanel'
 import ProjectPanel from './ProjectPanel'
 import ReportPanel from './ReportPanel'
 import IntensityDistribution from './IntensityDistribution'
+import { ANALYSIS_MODELS } from './types'
 import { analysisName } from '../lib/clinicalPresentation'
 import { resultLegend, statisticClassKey } from './layerSelection'
 import {
@@ -819,7 +820,7 @@ export default function RightPanel({
             <label className="block text-xs">{t('已保存结果历史')}
               <select aria-label={t('已保存结果历史')} className="mt-1 w-full rounded-lg border border-sand-300 bg-white p-2" value={result?.job_id || ''} onChange={event => onSelectResult(event.target.value || null)}>
                 <option value="">{t('使用默认结果')}</option>
-                {history.filter(item => item.kind === model?.kind).slice().reverse().map(item => <option key={item.job_id} value={item.job_id}>{item.created_at ? new Date(item.created_at).toLocaleString() : ''} · {item.job_id.slice(0,8)} · {t(describeScope(item))}</option>)}
+                {history.slice().reverse().map(item => <option key={item.job_id} value={item.job_id}>{t(analysisName(item.kind, ANALYSIS_MODELS.find(entry => entry.kind === item.kind)?.title || item.kind))} · {item.created_at ? new Date(item.created_at).toLocaleString() : ''} · {item.job_id.slice(0,8)} · {t(describeScope(item))}</option>)}
               </select>
             </label>
           {isProject && <ProjectPanel

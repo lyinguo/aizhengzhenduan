@@ -1,17 +1,11 @@
-import { DEFAULT_MODELS, ANALYSIS_MODELS, type ShowcaseModel, type JobResult } from './types'
+import { DEFAULT_MODELS, ANALYSIS_MODELS, type ShowcaseModel } from './types'
 
-export function primaryKind(kind: string): string {
-  return kind === 'fine_tissue' || kind === 'lung_segmentation' ? 'tissue_semantic' : kind
+export function isBaseKind(kind: string): boolean {
+  return DEFAULT_MODELS.some(model => model.kind === kind)
 }
 
 export function primaryModels(models: ShowcaseModel[]): ShowcaseModel[] {
   return DEFAULT_MODELS.map(fallback => models.find(model => model.kind === fallback.kind) || fallback)
-}
-
-export function groupModel(models: ShowcaseModel[], results: JobResult[], kind: string, activeKey = ''): ShowcaseModel {
-  const candidates = models.filter(model => primaryKind(model.kind) === kind)
-  return candidates.find(model => model.key === activeKey) || candidates.find(model => results.some(result => result.kind === model.kind)) ||
-    candidates.find(model => model.kind === kind) || DEFAULT_MODELS.find(model => model.kind === kind)!
 }
 
 /** Preserve CMS keys, while accepting stable capability keys in saved links. */

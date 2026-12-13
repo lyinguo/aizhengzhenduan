@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Play, Package, Scan, RefreshCw } from 'lucide-react'
 import { Button, Field, Select, Spinner } from '../components/ui'
-import { analysisBody, analysisIssue, analysisRegion, analysisStatus, isAnalysisBusy, savedAnalysisRegion, requestedAnalysisVersion } from './analysisRequest'
+import { analysisBody, analysisIssue, analysisRegion, analysisStatus, isAnalysisBusy, savedAnalysisRegion, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
 import { savedResultLabel } from './overlayGeometry'
 import type { JobBrief, JobCreate, JobKindItem, JobResult, RoiRect, ViewerSlide } from './types'
 import { t, useI18n } from '../lib/i18n'
@@ -22,7 +22,6 @@ interface ProjectPanelProps {
   exportOnly?: boolean
   result?: JobResult | null
   error?: string | null
-  onKindChange?: (kind: string) => void
   onDrawRoi?: () => void
   onUseSavedRegion?: (region: RoiRect) => void
   onShowSavedResult?: () => void
@@ -35,17 +34,19 @@ interface ProjectPanelProps {
 }
 
 export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating, pendingJob, onCreateJob,
-  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onKindChange, onDrawRoi, onUseSavedRegion, onShowSavedResult, onRefreshModels, refreshingModels = false, onCancelJob, cancellingJob = false, checkingJob = false, requestedVersion }: ProjectPanelProps) {
+  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onDrawRoi, onUseSavedRegion, onShowSavedResult, onRefreshModels, refreshingModels = false, onCancelJob, cancellingJob = false, checkingJob = false, requestedVersion }: ProjectPanelProps) {
   useI18n()
-  const [kind, setKind] = useState(defaultKind)
+  const kind = defaultKind
   const [scope, setScope] = useState<'whole_slide' | 'rect'>('whole_slide')
-  const [version,setVersion]=useState(()=>requestedAnalysisVersion(kinds.find(item=>item.kind===defaultKind),requestedVersion))
-  useEffect(()=>setVersion(''),[kind])
-  useEffect(() => { setKind(defaultKind) }, [defaultKind])
   useEffect(() => { setScope(roi ? 'rect' : 'whole_slide') }, [roi])
   const current = kinds.find(item => item.kind === kind)
-  useEffect(()=>{if(version&&!current?.model_versions?.some(v=>v.model_version_id===version))setVersion('')},[version,current?.model_versions])
-  useEffect(()=>{if(requestedVersion&&current?.model_versions?.some(v=>v.model_version_id===requestedVersion))setVersion(requestedVersion)},[requestedVersion,kind,current?.model_versions])
+  const { defaultVersion, alternatives } = analysisVersions(current)
+  const [choice, setChoice] = useState<{kind: string; id: string} | null>(null)
+  useEffect(() => { setChoice(null) }, [kind, requestedVersion])
+  const version = requestedAnalysisVersion(current, choice?.kind === kind ? choice.id : requestedVersion)
+  const versionLabel = (v: NonNullable<typeof defaultVersion>) =>
+    [t(v.origin === 'installed' ? '预置版本' : '已上架训练版本'),
+      v.origin === 'installed' && v.version.includes('@') ? v.model_name : v.version].join(' · ')
   const streaming = scope==='whole_slide' && current?.supports_whole_slide_streaming
   const gpu = Boolean((streaming ? current?.streaming_devices : current?.available_devices)?.includes('cuda'))
   const region = analysisRegion(scope, roi, slide)
@@ -78,20 +79,27 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       <Field label={t('识别范围')}><Select aria-label={t('识别范围')} value={scope} disabled={busy} onChange={event => setScope(event.target.value as typeof scope)}>
         <option value="whole_slide">{t('整张切片（默认）')}</option><option value="rect" disabled={current?.supports_roi === false}>{t('当前 ROI（局部）')}</option>
       </Select></Field>
-      <Field label={t('模型版本')}><Select aria-label={t('模型版本')} value={version} disabled={busy || !current?.model_versions?.length} onChange={e=>setVersion(e.target.value)}><option value="">{current?.current_model ? t('当前默认模型')+' · '+current.current_model.version : t('当前配置模型（资源未核验）')}</option>{current?.model_versions?.map(v=><option value={v.model_version_id} key={v.model_version_id}>{t(v.origin === 'installed' ? '已安装权重' : '已上架训练版本')} · {v.model_name} · {v.version}</option>)}</Select></Field>
+      <Field label={t('模型版本')}>
+        <Select aria-label={t('模型版本')} value={version || defaultVersion?.model_version_id || ''}
+          disabled={busy || !alternatives.length} onChange={event => setChoice({kind, id: event.target.value})}>
+          <option value={defaultVersion?.model_version_id || ''}>
+            {defaultVersion ? versionLabel(defaultVersion) : t('当前配置模型（资源未核验）')}
+            {defaultVersion && alternatives.length > 0 ? ' · ' + t('默认') : ''}
+          </option>
+          {alternatives.map(v => <option value={v.model_version_id} key={v.model_version_id}>
+            {versionLabel(v)}{v.origin !== 'installed' ? ' · ' + v.model_name : ''}
+          </option>)}
+        </Select>
+      </Field>
       <Button size="sm" variant="primary" onClick={submit} loading={creating} disabled={busy || Boolean(issue) || (scope === 'rect' && current?.supports_roi === false)}
         icon={result?.kind === kind ? <RefreshCw className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}>
         {t(creating ? '正在提交' : checkingJob ? '正在查询任务' : isAnalysisBusy(pendingJob) ? '任务处理中' : wholeSlideBlocked ? '整片暂不可运行' : result?.kind === kind ? '重新识别' : '开始识别')}
       </Button>
     </div>
-    {scope === 'whole_slide' && !issue && (current?.supports_whole_slide_streaming && kind === 'nuclei_segmentation' || ['tissue_semantic', 'tumor_heatmap'].includes(kind)) ? <p className="text-xs text-ink-500">{t('后台自动分块，空闲 GPU 可协同处理大切片。')}</p> : null}
+    {scope === 'whole_slide' && !issue && kinds.some(item => item.kind === 'nuclei_segmentation' && item.supports_whole_slide_streaming) && ['nuclei_segmentation', 'tissue_semantic', 'tumor_heatmap'].includes(kind) ? <p className="text-xs text-ink-500">{t('后台自动分块，空闲 GPU 可协同处理大切片。')}</p> : null}
     <details className="text-xs text-ink-500"><summary className="cursor-pointer font-medium text-pine-700">{t('更多设置与模型信息')}</summary>
     <div className="mt-3 flex flex-wrap items-end gap-2 text-xs">
-      <Field label={t('选择模型')}><Select aria-label={t('选择模型')} value={kind} disabled={busy} onChange={event => { setKind(event.target.value); onKindChange?.(event.target.value) }}>
-        {kinds.map(item => <option key={item.kind} value={item.kind}>{t(item.label)}</option>)}
-      </Select></Field>
       <Button size="sm" variant="secondary" disabled={busy||!onRefreshModels} loading={refreshingModels} onClick={onRefreshModels}>{t('刷新可用版本')}</Button>
-      <span>{t('当前演示模型')}：{current?.current_model ? current.current_model.model_name+' · '+current.current_model.version : t('原始配置')}</span>
       <Button size="sm" variant="secondary" onClick={() => { setScope('rect'); onDrawRoi?.() }} disabled={busy || current?.supports_roi === false} icon={<Scan className="h-3.5 w-3.5" />}>{t(roi ? '重新框选区域' : '框选识别区域')}</Button>
       {saved && onUseSavedRegion ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => { setScope('rect'); onUseSavedRegion(saved) }}>{t('沿用上次范围')}</Button> : null}
       {saved && onShowSavedResult ? <Button size="sm" variant="primary" onClick={onShowSavedResult}>{t('查看已保存结果（定位并叠加）')}</Button> : null}
@@ -100,9 +108,9 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
     </div>
     {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <p className="text-xs text-ink-500">{t(kind==='nuclei_segmentation' ? '全片统计细胞核，放大查看局部轮廓。可离开页面，在任务中心查看进度或取消。' : kind==='fine_tissue' ? '自动识别整张切片的所有图块并拼接分类图层，无需手动框选。完成后自动加载新结果，视野保持不变；关闭页面不会中断任务。' : '按原始分辨率分块识别，输出完整 TIFF。可离开页面，在任务中心查看进度或取消。')}</p> : null}
     <details className="text-xs text-ink-500"><summary className="cursor-pointer font-medium text-pine-700">{t('如何切换自己训练的模型？')}</summary>
-      <p className="mt-2">{t('同一功能类别的模型训练完成后，需独立评估通过并发布到当前环境，才会出现在上方模型版本列表。选择版本后，点击开始或重新识别；已保存的旧结果不会自动重算。')}</p>
-      <p className="mt-1">{t('在新页面完成发布后，回到这里点击刷新可用版本，再选择需要的模型。')}</p>
-      <p className="mt-1">{t('当前模型环境')}：{t(current?.model_environment === 'portal_demo' ? '门户演示' : '正式部署')}。{t('已安装的预训练权重可直接识别，无需先训练；自己训练的新版本仍需评估和上架。')}</p>
+      <p className="mt-2">{t('微调版本通过评估并上架后，可在“模型版本”中切换。')}</p>
+      <p className="mt-1">{t('切换后点击识别才会生成新结果。')}</p>
+      <p className="mt-1">{t('当前模型环境')}：{t(current?.model_environment === 'portal_demo' ? '门户演示' : '正式部署')}。{t('已安装权重可直接识别，无需先训练。')}</p>
       <div className="mt-2 flex flex-wrap gap-3 text-pine-700 underline">
         <Link to={'/console/catalog?kind='+encodeURIComponent(kind)} target="_blank" rel="noreferrer">{t('本类模型与训练能力')}</Link>
         <Link to={'/console/training?kind='+encodeURIComponent(kind)} target="_blank" rel="noreferrer">{t('训练本类模型')}</Link>

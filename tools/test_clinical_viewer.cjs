@@ -28,7 +28,24 @@ assert.equal(submissions.length,0,'rendering never starts inference')
 assert.deepEqual(visible.filter(row=>row.type===ui.Select).map(row=>row.props['aria-label']),['识别范围','模型版本'])
 assert.equal(visible.filter(row=>row.type===ui.Button).length,1,'only the start action is primary')
 assert.ok(!all.some(row=>row.type===ui.Select&&row.props['aria-label']==='设备'),'no CPU override')
-assert.ok(all.some(row=>row.type===ui.Select&&row.props['aria-label']==='选择模型'),'all backend task types remain accessible')
+assert.ok(!all.some(row=>row.type===ui.Select&&row.props['aria-label']==='选择模型'),'no hidden task selector')
+const types=compile('viewer/types.ts')
+const selection=compile('viewer/modelSelection.ts',{'./types':types})
+const ModelTabs=compile('viewer/ModelTabs.tsx',{'../lib/clinicalPresentation':compile('lib/clinicalPresentation.ts'),'../lib/i18n':i18n,'./modelSelection':selection,'./overlayGeometry':geometry}).default
+for(const mode of ['demo','project']){
+ const selected=[]
+ const elements=walk(ModelTabs({models:types.ANALYSIS_MODELS,activeKey:'fine',results:[{kind:'fine_tissue'},{kind:'lung_segmentation'}],source:{mode},onSelect:key=>selected.push(key)}))
+ const tabs=elements.filter(e=>e.props.role==='tab')
+ assert.equal(tabs.length,5)
+ assert.equal(elements.some(e=>e.type==='select'),false)
+ assert.deepEqual(tabs.map(row=>row.props.children.props.children[0].props.children),['组织分析','虚拟 SHG 成像','细胞核分析','HER2 虚拟染色','肿瘤分析'])
+ assert.equal(tabs[0].props.disabled,mode==='demo')
+ if(mode==='project'){
+  tabs.forEach(tab=>tab.props.onClick())
+  assert.deepEqual(selected,['semantic','shg','nuclei','her2','tumor'])
+ }
+}
+
 visible.find(row=>row.type===ui.Select&&row.props['aria-label']==='模型版本').props.onChange({target:{value:'installed-1'}})
 tree=render();walk(tree).find(row=>row.type===ui.Button).props.onClick()
 assert.equal(submissions.length,1)
@@ -48,4 +65,31 @@ assert.ok(busy.some(row=>row.type===ui.Button&&row.props.children==='取消当�
 const source=fs.readFileSync(path.join(root,'apps/web/src/viewer/RightPanel.tsx'),'utf8')
 assert.match(source,/tab === 'layers' \|\| tab === 'stats'/,'legacy statistics navigation shares the result tab')
 assert.match(source,/key: 'analysis', label: isProject \? '历史与导出' : '结果历史'/)
-console.log('PASS: compact visible controls, advanced capability retention, explicit whole-slide/version submission, busy progress and cancellation')
+const base={model_version_id:'seed',version:'seed-1.0',origin:'installed',model_name:'Classifier'}
+const published={model_version_id:'approved',version:'v2',origin:'published',state:'published',model_name:'Classifier'}
+const tissue={...kind,kind:'tissue_semantic',current_model:base,model_versions:[base,base,published,{...published,model_version_id:'retired',state:'rolled_back'}]}
+const tissueProps={defaultKind:tissue.kind,kinds:[tissue,kind]}
+const versionField=node=>walk(node).find(r=>r.props['aria-label']==='模型版本')
+const versions=versionField(render(tissueProps))
+assert.equal(versions.props.value,'seed')
+assert.equal(versions.props.disabled,false)
+assert.deepEqual(walk(versions).filter(e=>e.type==='option').map(o=>o.props.value),['seed','approved'])
+versions.props.onChange({target:{value:'approved'}})
+walk(render(tissueProps)).find(row=>row.type===ui.Button).props.onClick()
+assert.equal(submissions.at(-1).kind,'tissue_semantic')
+assert.equal(submissions.at(-1).model_version_id,'approved')
+walk(render()).find(row=>row.type===ui.Button).props.onClick()
+assert.equal(submissions.at(-1).model_version_id,undefined,'do not carry a trained version across tabs')
+if(process.env.LIVE_MODEL_BINDINGS){
+ const kinds=JSON.parse(process.env.LIVE_MODEL_BINDINGS)
+ for(const entry of types.DEFAULT_MODELS){
+  const cur=kinds.find(v=>v.kind===entry.kind)
+  assert.ok(cur.current_model)
+  const field=versionField(render({defaultKind:entry.kind,kinds}))
+  assert.equal(field.props.value,cur.current_model.model_version_id)
+  assert.equal(field.props.disabled,true)
+  assert.equal(walk(field).filter(e=>e.type==='option').length,1)
+ }
+ console.log('PASS: five production bindings each have one distinct option in their own field')
+}
+console.log('PASS: five fixed primary tabs, version-only selection, explicit whole-slide/version submission, busy progress and cancellation')
