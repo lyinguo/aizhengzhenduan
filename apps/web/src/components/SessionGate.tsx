@@ -25,7 +25,7 @@ export function useIdentity() {
   return user
 }
 
-export function SignOut() {
+function SignOut() {
   const [busy, setBusy] = useState(false)
   const leave = async () => {
     if (busy) return

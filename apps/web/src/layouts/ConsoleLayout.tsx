@@ -11,7 +11,7 @@ import {
   X,
   Cpu,
 } from 'lucide-react'
-import { AccountControls, SignOut, useIdentity } from '../components/SessionGate'
+import { AccountControls, useIdentity } from '../components/SessionGate'
 import { PLATFORM_NAME } from '../lib/branding'
 import TaskNotifications from '../components/TaskNotifications'
 // localized-interface-v1
@@ -86,21 +86,13 @@ export default function ConsoleLayout() {
           </button>
         </div>
 
-        <nav className="lamina-scroll flex max-h-[calc(100dvh-220px)] flex-col gap-1 overflow-y-auto p-3">
+        <nav className="lamina-scroll flex max-h-[calc(100dvh-128px)] flex-col gap-1 overflow-y-auto p-3">
           {renderLinks(NAV.filter(item => mainPaths.has(item.to)))}
           <details className="mt-2"><summary className="cursor-pointer px-3 py-2 text-xs font-medium text-ink-400">{t('训练与发布')}</summary>
             {renderLinks(NAV.filter(item => trainingPaths.has(item.to)))}</details>
           <details className="mt-1"><summary className="cursor-pointer px-3 py-2 text-xs font-medium text-ink-400">{t('其他管理')}</summary>
             {renderLinks(NAV.filter(item => !mainPaths.has(item.to) && !trainingPaths.has(item.to)))}</details>
         </nav>
-
-        <div className="absolute inset-x-0 bottom-0 border-t border-sand-300/60 p-4">
-          <p className="truncate text-xs font-medium text-ink">{user.username}</p>
-          <p className="truncate text-[11px] text-ink-400">
-            {t(user.is_superuser ? '超级管理员' : '成员')}
-          </p>
-          <SignOut />
-        </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -113,8 +105,10 @@ export default function ConsoleLayout() {
           >
             <Menu className="h-5 w-5" />
           </button>
-          <span className="flex-1 text-sm font-medium text-ink">{PLATFORM_NAME} · {t("管理后台")}</span>
+          <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{PLATFORM_NAME} · {t("管理后台")}</span>
           <TaskNotifications />
+          <span className="hidden text-xs text-ink-400 lg:inline">{t(user.is_superuser ? '超级管理员' : '成员')}</span>
+          <AccountControls />
         </header>
 
         <main className="lamina-scroll flex-1 overflow-x-hidden p-4 sm:p-6 lg:p-8">

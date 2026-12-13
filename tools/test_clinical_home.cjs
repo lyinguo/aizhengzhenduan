@@ -46,6 +46,15 @@ assert.doesNotMatch(loaded,/仅供科研|不构成诊断意见/)
 const login=fs.readFileSync(path.join(root,'apps/web/src/pages/console/LoginPage.tsx'),'utf8')
 assert.doesNotMatch(login,/仅供科研使用|不构成诊断意见|默认账号|超级管理员|showAccounts/)
 assert.match(login,/用户登录/)
+const ConsoleShell=compile('layouts/ConsoleLayout.tsx',{
+  '../lib/i18n':i18n,'../lib/branding':compile('lib/branding.ts'),
+  '../components/TaskNotifications':{default:()=>null},
+  '../components/SessionGate':{useIdentity:()=>({username:'reader'}),AccountControls:()=>React.createElement('button',null,'退出登录')},
+}).default
+for(const location of ['/console','/console/viewer']){
+  const shell=renderToStaticMarkup(React.createElement(StaticRouter,{location},React.createElement(ConsoleShell)))
+  assert.match(shell,/<header[^>]*>[\s\S]*退出登录[\s\S]*<\/header>/,'keep sign-out clear of lower-left translation notices')
+}
 const home=fs.readFileSync(path.join(root,'apps/web/src/pages/portal/HomePage.tsx'),'utf8')
 assert.doesNotMatch(home,/StatsBand|ClosingCta|WorkflowSteps|HeroSection/)
 assert.match(home,/<details id="data"/);assert.match(home,/if \(location.hash === '#workspace'\) return <ViewerPage/)
