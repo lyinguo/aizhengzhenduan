@@ -19,6 +19,7 @@ function DatasetList() {
     [categories, setCategories] = useState<any[]>([])
   const [params, setParams] = useSearchParams()
   const creating = params.get('new') === '1'
+  const requestedKind = creating ? params.get('kind') : null
   const setCreating = (open: boolean) => setParams(open ? { new: '1' } : {}, { replace: true })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null),
@@ -41,6 +42,11 @@ function DatasetList() {
         if (!active) return
         setItems(list.items)
         setCategories(kinds.items)
+        const requested = kinds.items.find((c: any) => c.kind === requestedKind)
+        if (requested) {
+          setKind(requested.kind)
+          setLabels((requested.classes || []).join('\n'))
+        }
       })
       .catch((e) => {
         if (active) setError(e)
@@ -51,7 +57,7 @@ function DatasetList() {
     return () => {
       active = false
     }
-  }, [])
+  }, [requestedKind])
   const target = categories.find((c) => c.kind === kind)
   const needsLabels = target && ['classification', 'segmentation', 'instance'].includes(target.task)
   const chooseKind = (value: string) => {
