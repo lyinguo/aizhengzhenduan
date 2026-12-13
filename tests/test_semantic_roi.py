@@ -45,3 +45,52 @@ def test_large_training_patch_bounds_each_native_read(tmp_path, monkeypatch):
     assert semantic.run(ctx, "heatmap").summary["tissue_cells"] == 16
     assert calls == [(4096, 512), (4096, 512)]
 
+
+def test_gpu_prefetch_reads_one_ahead_keeps_order_and_skips_background(tmp_path, monkeypatch):
+    from threading import Event
+    ready = Event()
+    calls, progress, batches = [], [], []
+
+    class Reader:
+        def read_region(self, x, y, width, height, level):
+            calls.append(x)
+            if x == 512:
+                ready.set()
+            return np.full((height, width, 3), {0: 50, 512: 255, 1024: 90}[x], np.uint8)
+
+    class Probe(Classifier):
+        device = "cuda"  # scheduling fixture only
+        def predict_proba(self, patches, batch_size):
+            assert ready.wait(5)
+            if not batches:
+                assert calls == [0, 512]
+            batches.append((len(patches), int(patches[0][0, 0, 0])))
+            return super().predict_proba(patches, batch_size)
+
+    monkeypatch.setattr(semantic, "get_reader", lambda _: Reader())
+    ctx = AnalysisContext("test", "test", Path("unused"), 1040, 16, 11, None, None, tmp_path,
+        params={"_classifier": Probe(), "_labels": ["stroma", "tumor"], "patch_size": 16},
+        progress=lambda *args: progress.append(args))
+    result = semantic.run(ctx)
+    assert calls == [0, 512, 1024]
+    assert batches == [(32, 50), (1, 90)]
+    assert result.summary["tissue_cells"] == 33
+    assert progress == [("compute", i, 3) for i in (1, 2, 3)]
+
+
+def test_gpu_prefetch_propagates_read_failure_without_publishing(tmp_path, monkeypatch):
+    import pytest
+    class Reader:
+        def read_region(self, x, y, width, height, level):
+            if x:
+                raise IOError("read failed")
+            return np.full((height, width, 3), 70, np.uint8)
+
+    monkeypatch.setattr(semantic, "get_reader", lambda _: Reader())
+    classifier = Classifier()
+    classifier.device = "cuda"
+    ctx = AnalysisContext("test", "test", Path("unused"), 800, 16, 10, None, None, tmp_path,
+        params={"_classifier": classifier, "_labels": ["stroma", "tumor"], "patch_size": 16})
+    with pytest.raises(IOError, match="read failed"):
+        semantic.run(ctx)
+    assert not (tmp_path / "manifest.json").exists()

@@ -61,6 +61,9 @@ def test_offline_gpu_api_worker():
       b=load_bundle(v,'cuda')[0].predict_proba(samples,64)
       print('semantic delta',abs(a-b).max())
       assert np.allclose(a,b,atol=1e-4)
+      # Multiple GPU batches and an incomplete final batch must stay in order.
+      multi=load_bundle(v,'cuda')[0].predict_proba(samples + samples[:7],32)
+      assert np.allclose(multi,np.concatenate((b,b[:7])),atol=1e-4)
      if 'virtual_shg' in tasks and stream:
       a=shg.predict(shg.load_generator(settings.shg_weights_path,'cpu'),raw,'cpu')
       b=shg.predict(shg.load_generator(settings.shg_weights_path,'cuda'),raw,'cuda')

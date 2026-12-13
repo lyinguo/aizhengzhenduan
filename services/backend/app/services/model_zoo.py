@@ -209,8 +209,13 @@ class ClassifierBundle:
     def predict_proba(self, images: list[np.ndarray], batch_size: int = 32) -> np.ndarray:
         if not images:
             return np.zeros((0, len(self.labels)), dtype=np.float32)
-        out: list[np.ndarray] = []
+        # Keep the small probability tensors on the device until this block
+        # is complete. Preparing the next batch can overlap GPU execution.
+        out: list[torch.Tensor] = []
         with torch.inference_mode():
+            if self.device == "cuda" and self.arch != "pathmnist_resnet18":
+                mean = torch.tensor(IMAGENET_MEAN, device=self.device, dtype=torch.float32)
+                std = torch.tensor(IMAGENET_STD, device=self.device, dtype=torch.float32)
             for i in range(0, len(images), batch_size):
                 if self.arch == 'pathmnist_resnet18':
                     batch=torch.stack([torch.from_numpy(np.asarray(Image.fromarray(img).convert('RGB').resize((28,28))).copy()).permute(2,0,1).float()/127.5-1 for img in images[i:i+batch_size]]).to(self.device)
@@ -219,14 +224,14 @@ class ClassifierBundle:
                     size = (self.input_size, self.input_size)
                     pixels = np.stack([np.asarray(Image.fromarray(img).resize(size, Image.BILINEAR))
                                        for img in images[i:i+batch_size]])
-                    batch = torch.from_numpy(pixels).to(self.device).float().div_(255)
-                    batch = batch.sub_(batch.new_tensor(IMAGENET_MEAN)).div_(batch.new_tensor(IMAGENET_STD))
+                    batch = torch.from_numpy(pixels).to(self.device, non_blocking=True).float().div_(255)
+                    batch = batch.sub_(mean).div_(std)
                     batch = batch.permute(0,3,1,2).contiguous()
                 else:
                     batch = torch.stack([_to_tensor(img, self.input_size) for img in images[i : i + batch_size]]).to(self.device)
                 logits = self.model(batch)
-                out.append(torch.softmax(logits, dim=1).cpu().numpy().astype(np.float32))
-        return np.concatenate(out, axis=0)
+                out.append(torch.softmax(logits, dim=1))
+            return torch.cat(out, dim=0).float().cpu().numpy()
 
 
 def build_classifier(arch: str, num_classes: int, pretrained: bool = True) -> torch.nn.Module:

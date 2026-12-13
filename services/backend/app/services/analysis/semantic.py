@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 import math
 import time
 
@@ -93,49 +95,60 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
     prob_grid = np.zeros((grid_h, grid_w), dtype=np.uint8)
     t0 = time.monotonic()
     total_blocks = int(math.ceil(grid_w / block) * math.ceil(grid_h / block))
-    done_blocks = 0
     positive_idx = labels.index(positive_label) + 1 if positive_label in labels else 1
 
-    for gy in range(0, grid_h, block):
-        for gx in range(0, grid_w, block):
+    def prepare(gx: int, gy: int):
+        if ctx.cancelled():
+            raise RuntimeError("CANCELLED")
+        w = min(block, grid_w - gx)
+        h = min(block, grid_h - gy)
+        ys, xs = np.nonzero(valid[gy : gy + h, gx : gx + w])
+        if not len(xs):
+            return [], []
+        left, top = int(xs.min()), int(ys.min())
+        right, bottom = int(xs.max()) + 1, int(ys.max()) + 1
+        native_w, native_h = int((right - left) * ds), int((bottom - top) * ds)
+        region = reader.read_region(int((gx + left) * ds), int((gy + top) * ds), native_w, native_h, 0)
+        if region.shape[0] != native_h or region.shape[1] != native_w:
+            region = np.asarray(
+                Image.fromarray(region).resize((native_w, native_h), Image.BILINEAR)
+            )
+        patches: list[np.ndarray] = []
+        coords: list[tuple[int, int]] = []
+        for cy in range(h):
+            for cx in range(w):
+                if not valid[gy + cy, gx + cx]:
+                    continue
+                patch = region[int((cy - top) * ds) : int((cy - top + 1) * ds), int((cx - left) * ds) : int((cx - left + 1) * ds)]
+                if patch.size == 0:
+                    continue
+                if _is_background(patch):
+                    continue
+                patches.append(patch)
+                coords.append((gy + cy, gx + cx))
+        return patches, coords
+
+    # One reader and at most one block ahead. Consume in scan order so ROI,
+    # progress, and the published grids keep their original coordinates.
+    blocks = ((gx, gy) for gy in range(0, grid_h, block) for gx in range(0, grid_w, block))
+    prefetch = bundle.device == "cuda" and total_blocks > 1
+    with (ThreadPoolExecutor(max_workers=1) if prefetch else nullcontext()) as pool:
+        pending = None
+        for done_blocks in range(total_blocks):
             if ctx.cancelled():
                 raise RuntimeError("CANCELLED")
-            w = min(block, grid_w - gx)
-            h = min(block, grid_h - gy)
-            ys, xs = np.nonzero(valid[gy : gy + h, gx : gx + w])
-            if not len(xs):
-                done_blocks += 1
-                ctx.report("compute", done_blocks, total_blocks)
-                continue
-            left, top = int(xs.min()), int(ys.min())
-            right, bottom = int(xs.max()) + 1, int(ys.max()) + 1
-            native_w, native_h = int((right - left) * ds), int((bottom - top) * ds)
-            region = reader.read_region(int((gx + left) * ds), int((gy + top) * ds), native_w, native_h, 0)
-            if region.shape[0] != native_h or region.shape[1] != native_w:
-                region = np.asarray(
-                    Image.fromarray(region).resize((native_w, native_h), Image.BILINEAR)
-                )
-            patches: list[np.ndarray] = []
-            coords: list[tuple[int, int]] = []
-            for cy in range(h):
-                for cx in range(w):
-                    if not valid[gy + cy, gx + cx]:
-                        continue
-                    patch = region[int((cy - top) * ds) : int((cy - top + 1) * ds), int((cx - left) * ds) : int((cx - left + 1) * ds)]
-                    if patch.size == 0:
-                        continue
-                    if _is_background(patch):
-                        continue
-                    patches.append(patch)
-                    coords.append((gy + cy, gx + cx))
+            patches, coords = pending.result() if pending is not None else prepare(*next(blocks))
+            if pool is not None and done_blocks + 1 < total_blocks:
+                pending = pool.submit(prepare, *next(blocks))
+            if ctx.cancelled():
+                raise RuntimeError("CANCELLED")
             if patches:
                 probs = bundle.predict_proba(patches, batch_size=64)
                 pred = probs.argmax(axis=1) + 1
                 for (py, px), cls_idx, prob in zip(coords, pred, probs):
                     class_grid[py, px] = int(cls_idx)
                     prob_grid[py, px] = int(round(float(prob[positive_idx - 1]) * 255))
-            done_blocks += 1
-            ctx.report("compute", done_blocks, total_blocks)
+            ctx.report("compute", done_blocks + 1, total_blocks)
 
     writer = OverlayWriter(ctx.artifact_dir, grid_w, grid_h, int(round(math.log2(ds))))
     legend = [
