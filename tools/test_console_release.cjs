@@ -28,6 +28,7 @@ const scope={items:[],bindings:[{kind:model.kind,environment:'portal_demo',curre
 let tab,slot
 const hooks={...React,useEffect:()=>{},useState:v=>[v===null&&++slot===1?scope:v==='current'?tab:v,()=>{}]}
 const Page=compile('apps/web/src/pages/console/ReleaseCenter.tsx',{
+ '../../lib/evaluationSelection':compile('apps/web/src/lib/evaluationSelection.ts'),
  react:hooks,'../../lib/api':{},'../../components/ui':ui,'../../lib/i18n':i18n,
  '../../lib/lifecycleState':compile('apps/web/src/lib/lifecycleState.ts'),
  '../../components/console/data-format':{},'../../lib/releaseSteps':steps,

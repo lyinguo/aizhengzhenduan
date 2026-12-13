@@ -9,6 +9,7 @@ function compile(file,imports={}){
 
 const steps=compile('apps/web/src/lib/releaseSteps.ts')
 const helpers={
+  '../../lib/evaluationSelection':compile('apps/web/src/lib/evaluationSelection.ts'),
   '../../lib/clinicalPresentation':compile('apps/web/src/lib/clinicalPresentation.ts'),
   '../../lib/datasetInput':compile('apps/web/src/lib/datasetInput.ts'),
   '../../lib/trainingData':compile('apps/web/src/lib/trainingData.ts')
@@ -43,7 +44,7 @@ const user=train('?kind=tissue_semantic&model_id=custom&dataset_revision_id=rev'
 assert.match(user,/value="custom" selected=/)
 assert.match(user,/value="rev" selected=/)
 assert.doesNotMatch(user,/value="base" selected=/)
-const report=id=>view('EvaluationCenter','/console/evaluations/'+id,{0:catalog,1:data,2:rows},{evaluationId:id})
+const report=id=>view('EvaluationCenter','/console/evaluations/'+id,{0:true,1:true,2:catalog,3:data,4:rows,11:true},{evaluationId:id})
 assert.match(report('passed'),/releases\?version=custom-v1/)
 rows.push({...rows[0],id:'failed',state:'rejected',policy:{request_sequence:3}})
 assert.doesNotMatch(report('passed'),/申请上架/)

@@ -79,6 +79,7 @@ const login=fs.readFileSync(path.join(root,'apps/web/src/pages/console/LoginPage
 assert.doesNotMatch(login,/仅供科研使用|不构成诊断意见|默认账号|超级管理员|showAccounts/)
 assert.match(login,/用户登录/)
 const ConsoleShell=compile('layouts/ConsoleLayout.tsx',{
+  '../lib/evaluationSelection':compile('lib/evaluationSelection.ts'),
   '../lib/i18n':i18n,'../lib/branding':compile('lib/branding.ts'),
   '../components/TaskNotifications':{default:()=>null},
   '../components/SessionGate':{useIdentity:()=>({username:'reader'}),AccountControls:()=>React.createElement('button',null,'退出登录')},
