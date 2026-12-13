@@ -33,3 +33,38 @@ assert.match(html,/type="file"[^>]*multiple/);assert.match(html,/来源分组（
 assert.match(html,/512 MiB/);assert.match(html,/<button[^>]*disabled[^>]*>[\s\S]*上传所选图片/)
 assert.match(html,/value="a"/);assert.match(html,/value="test"/)
 console.log('PASS: custom labels, duplicate validation, immutable training links and actual React multi-image upload controls with source groups')
+
+// UI fixtures exercise empty legacy drafts and saved versions without issuing writes.
+const {StaticRouter}=require(path.join(modules,'react-router-dom/server'))
+const batch=compile('apps/web/src/components/console/DatasetBatch.tsx',{'../../lib/api':{},'../../lib/i18n':i18n,'../ui':ui,'../../lib/datasetUpload':uploader})
+let row, slot, panel
+const hooks={...React,useState:value=>{
+ const n=slot++
+ return [n===0?row:n===4?panel:value,()=>{}]
+}}
+const page=compile('apps/web/src/pages/console/DatasetWorkspace.tsx',{
+ react:hooks,'../../lib/api':{},'../../lib/i18n':i18n,'../../components/ui':ui,'../../lib/datasetUpload':uploader,
+ '../../lib/datasetInput':helper,'../../components/console/DatasetBatch':batch,
+ '../../components/console/DatasetImageUpload':{default:Upload},'../../lib/clinicalPresentation':{},
+ '../../components/console/data-format':{formatDateTime:()=>''}
+})
+function show(data,tab=''){
+ row=data;slot=0;panel=tab
+ return renderToStaticMarkup(React.createElement(StaticRouter,{},React.createElement(page.default,{datasetId:data.id})))
+}
+const draft={id:'empty',state:'ready',item_count:0,kind:'tissue_semantic',name:'示例',task_type:'classification',data_type:'patch',
+ source_info:{synthetic:true},label_schema:[],revisions:[],validation:{},storage_path:'internal/path'}
+const empty=show(draft)
+assert.match(empty,/待上传/)
+assert.match(empty,/上传所选图片/)
+assert.match(empty,/new=1/)
+assert.doesNotMatch(empty,/internal\/path|暂无匹配|归档数据集|技术信息|校验通过|使用此版本训练/)
+assert.equal(page.datasetState({...draft,item_count:4}),'待校验')
+assert.equal(page.datasetState({...draft,item_count:4,validation_state:'invalid'}),'需修正')
+const ready={...draft,item_count:6,validation:{state:'ready',splits:{train:2,val:2,test:2}},
+ revisions:[{id:'frozen',version:'v1',validation:{samples:6},training_models:['classifier']}]}
+assert.match(show(ready),/dataset_revision_id=frozen&amp;model_id=classifier/)
+assert.match(show(ready,'versions'),/使用此版本训练/)
+assert.doesNotMatch(show({...ready,state:'archived'}),/配置训练|添加样本|重新划分/)
+assert.match(show(draft,'settings'),/归档数据集/)
+console.log('PASS: empty, invalid, trainable and archived dataset views, training handoff and separate management actions')

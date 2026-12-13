@@ -112,10 +112,16 @@ export function SampleBrowser({detail}:{detail:any}) {
         return <article key={item.id} className="min-w-0 space-y-1 rounded-lg border border-sand-300 p-3 text-xs">
           <div className="mb-2 flex gap-1"><Preview path={path} alt={item.filename}/>
             {item.annotation && <Preview path={path+'?annotated=true'} alt={item.target || t('标注')}/>}</div>
-          <p className="break-all font-medium">{item.filename}</p>
-          <p className="break-all text-ink-500">ID · {item.sample_id}</p>
-          <p className="break-all">{t(parts[item.split] || item.split)} · {item.group} {item.width ? ' · '+item.width+' × '+item.height : ''}</p>
-          <p className="break-all text-pine-700">{item.label || item.target}{item.instances!=null?' · '+item.instances+' '+t('细胞核'):''}</p>
+          <div className="flex items-center justify-between gap-1">
+            <strong className="truncate">{item.label || (item.annotation?t('已标注'):t('无标签'))}</strong>
+            <span className="shrink-0 text-pine-700">{t(parts[item.split] || item.split)}</span>
+          </div>
+          {item.instances!=null && <p>{item.instances} {t('个细胞核')}</p>}
+          <details className="break-all text-ink-500"><summary className="cursor-pointer">{t('样本信息')}</summary>
+            <p>{item.filename}</p><p>{t('编号')} · {item.sample_id}</p>
+            <p>{t('来源分组')} · {item.group} {item.width ? ' · '+item.width+' × '+item.height : ''}</p>
+            {item.target && <p>{item.target}</p>}
+          </details>
         </article>
       })}
     </div>
@@ -129,7 +135,7 @@ export function ModelMatch({match}:{match:any}) {
     <h3 className="font-semibold">{t('模型匹配')} · {t(match.can_train?'可准备训练版本':'暂不可训练')}</h3>
     {common.map((message:string)=><p key={message} className="text-coral-600">{t(message)}</p>)}
     {match.models.map((model:any)=><div className="flex flex-wrap justify-between gap-2 border-t border-sand-200 pt-2" key={model.id}>
-      <Link className="text-pine-700" to={'/console/catalog/'+model.id}>{model.name}</Link>
+      <Link className="text-pine-700" to={'/console/catalog/'+model.id}>{model.name.trim().split(/[\\/]/).pop()}</Link>
       <span className="text-xs text-ink-500">{model.trainable ? model.size+' px · '+model.normalization :
         model.reasons.filter((message:string)=>!common.includes(message)).map((reason:string)=>t(reason)).join(' · ')||t('待校验')}</span>
     </div>)}

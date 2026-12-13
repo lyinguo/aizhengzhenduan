@@ -27,15 +27,14 @@ export default function DatasetImageUpload({datasetId,labels,disabled,onUploaded
       await onUploaded()
     } catch(err){setError(err)} finally{setBusy(false);onBusyChange(false)}
   }
-  return <section aria-label={t('直接上传分类图片')} className="space-y-3 rounded-lg border border-pine-600/30 bg-pine-50/50 p-3">
-    <h3 className="font-semibold">{t('直接上传分类图片')}</h3>
-    <p className="text-xs">{t('同一类别、同一去标识化来源的图片可直接多选。系统按表单生成样本编号和标签记录。')}</p>
+  return <section aria-label={t('直接上传分类图片')} className="space-y-4 rounded-xl border border-sand-300 bg-white p-5 text-sm">
+    <p className="text-ink-500">{t('每批选择同一类别、同一来源的图片。来源分组请填写去标识化编号。')}</p>
     <div className="grid gap-3 md:grid-cols-3">
       <label>{t('类别标签')}{options.length?<select aria-label={t('上传类别标签')} className={field} value={label} disabled={disabled||busy} onChange={e=>setLabel(e.target.value)}><option value="">—</option>{options.map(option=><option value={option.key} key={option.key}>{t(option.name)}</option>)}</select>:<input aria-label={t('上传类别标签')} className={field} value={label} disabled={disabled||busy} onChange={e=>setLabel(e.target.value)}/>}</label>
       <label>{t('来源分组（患者或切片编号）')}<input aria-label={t('来源分组（患者或切片编号）')} className={field} value={group} disabled={disabled||busy} onChange={e=>setGroup(e.target.value)}/></label>
       <label>{t('数据划分')}<select aria-label={t('上传数据划分')} className={field} value={split} disabled={disabled||busy} onChange={e=>setSplit(e.target.value)}><option value="train">{t('训练集')}</option><option value="val">{t('验证集')}</option><option value="test">{t('测试集')}</option></select></label>
     </div>
-    <input ref={inputRef} aria-label={t('选择分类图片')} type="file" accept=".png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp" multiple disabled={disabled||busy} onChange={e=>{setFiles(Array.from(e.target.files||[]));setSaved(null);setError(null)}}/>
+    <input className="w-full rounded-xl border border-dashed border-sand-300 bg-sand-50 p-4 file:mr-3 file:rounded-lg file:border-0 file:bg-pine-100 file:px-3 file:py-2 file:text-pine-700" ref={inputRef} aria-label={t('选择分类图片')} type="file" accept=".png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp" multiple disabled={disabled||busy} onChange={e=>{setFiles(Array.from(e.target.files||[]));setSaved(null);setError(null)}}/>
     <p className="text-xs">{t('每批最多500张、合计512 MiB，可分批上传。')}{files.length?` ${files.length} · ${(total/1024**2).toFixed(1)} MiB`:''}</p>
     <Button disabled={disabled||busy||!valid} loading={busy} onClick={()=>void submit()}>{t(busy?'正在上传并校验图片':'上传所选图片')}</Button>
     {busy && !saved && <BatchProgress progress={progress}/>}

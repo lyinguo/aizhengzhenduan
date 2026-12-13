@@ -5,7 +5,7 @@ import hashlib, random
 from fastapi import APIRouter, Depends, File, UploadFile, Form, Query, Response
 from app.services.dataset_format import labels, matching, preset_labels, NAMES
 from pydantic import BaseModel,Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.deps import get_current_user,record_audit
@@ -35,7 +35,7 @@ def payload(db,row):
     return {'id':row.id,'name':row.name,'description':row.description,'kind':p.kind,'task_type':KINDS[p.kind],
       'data_type':p.data_type,'source_info':p.source_info,'label_schema':p.label_schema,'state':row.state,'validation':p.validation,
       'item_count':db.query(DatasetItem).filter_by(dataset_id=row.id).count(),'created_at':str(row.created_at),'storage_path':str(root_for(row.id)),
-      'revisions':[revision_payload(db.get(DatasetRevision,id)) for id in db.scalars(select(DatasetRevision.id).where(DatasetRevision.dataset_id==row.id).order_by(DatasetRevision.created_at.desc()))]}
+      'revisions':[revision_payload(revision) for revision in db.scalars(select(DatasetRevision).where(DatasetRevision.dataset_id==row.id).order_by(DatasetRevision.created_at.desc()))]}
 class Create(BaseModel):
     name:str=Field(min_length=1,max_length=128)
     kind:str
@@ -90,7 +90,23 @@ def categories(db:DB,user:Admin):
     return {"items":[{"kind":key,"name":NAMES.get(key,KIND_LABELS[key]),"task":KINDS[key],
                       "classes":suggested.get(key,[])} for key in [*NAMES,*[k for k in KINDS if k not in NAMES]]]}
 @router.get('/datasets')
-def listing(db:DB,user:Admin):return {'items':[payload(db,x) for x in db.scalars(select(Dataset).order_by(Dataset.created_at.desc()))]}
+def listing(db: DB, user: Admin, compact: bool = False):
+    if not compact:
+        return {'items': [payload(db, x) for x in db.scalars(select(Dataset).order_by(Dataset.created_at.desc()))]}
+
+    # Count samples and versions separately to avoid multiplying rows. Do not
+    # load manifests, paths or individual validation issues for the list.
+    samples = select(DatasetItem.dataset_id, func.count().label("n")).group_by(DatasetItem.dataset_id).subquery()
+    versions = select(DatasetRevision.dataset_id, func.count().label("n")).group_by(DatasetRevision.dataset_id).subquery()
+    query = (select(Dataset.id, Dataset.name, Dataset.state, DatasetProfile.kind,
+                    DatasetProfile.validation["state"].as_string().label("validation_state"),
+                    func.coalesce(samples.c.n, 0).label("item_count"),
+                    func.coalesce(versions.c.n, 0).label("version_count"))
+             .outerjoin(DatasetProfile, DatasetProfile.dataset_id == Dataset.id)
+             .outerjoin(samples, samples.c.dataset_id == Dataset.id)
+             .outerjoin(versions, versions.c.dataset_id == Dataset.id)
+             .order_by(Dataset.created_at.desc(), Dataset.id))
+    return {"items": [{**row, "kind": row["kind"] or "tissue_semantic"} for row in db.execute(query).mappings()]}
 @router.post('/datasets',status_code=201)
 def create(body:Create,db:DB,user:Admin):
     if body.kind not in KINDS:raise AppError('INVALID_CATEGORY','只能使用现有功能类别',422)

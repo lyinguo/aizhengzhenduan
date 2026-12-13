@@ -135,3 +135,24 @@ def test_real_task_specific_annotation_validation(tmp_path,kind,asset):
     assert validate_items(rows,profile)['state']=='ready'
     Path(rows[1].meta_json[asset]).write_bytes(b'corrupt')
     assert validate_items(rows,profile)['state']=='invalid'
+
+
+def test_compact_dataset_list_counts_samples_and_versions_without_manifests(lifecycle_app):
+    from sqlalchemy import event
+    client, db, _ = lifecycle_app
+    base = '/api/v1/lifecycle/datasets'
+    first, empty = create(client), create(client)
+    assert client.post(f'{base}/{first}/import', files={'file': ('data.zip', archive())}).status_code == 201
+    for name in ('v1','v2'):
+        assert client.post(f'{base}/{first}/revisions', json={'version':name}).status_code == 201
+    calls = []
+    event.listen(db.get_bind(), 'before_cursor_execute', lambda *args: calls.append(args[2]))
+    response = client.get(base, params={'compact':True})
+    assert response.status_code == 200
+    assert len(calls) == 1 and 'manifest_json' not in calls[0]
+    rows = {x['id']:x for x in response.json()['items']}
+    assert (rows[first]['item_count'], rows[first]['version_count'], rows[first]['validation_state']) == (3, 2, 'ready')
+    assert rows[empty]['item_count'] == rows[empty]['version_count'] == 0
+    assert 'storage_path' not in rows[first] and 'validation' not in rows[first]
+    assert len(client.get(f'{base}/{first}').json()['revisions']) == 2
+    assert all('revisions' in x for x in client.get(base).json()['items'])
