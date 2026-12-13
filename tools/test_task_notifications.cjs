@@ -49,9 +49,9 @@ async function test(){
  assert.equal(taskStateLabel('queued','cuda'),'GPU 排队中')
  assert.equal(taskStateLabel('running','cuda'),'GPU 识别中')
  let hook=0
- const uiFeed=feed([row('completed'),{...row('failed','failed'),error_message:'GDC_UNAVAILABLE: real upstream error'}])
+ const uiFeed=feed([row('2bf4c1c7-0000-0000-0000-000000000001'),{...row('failed','failed'),error_message:'GDC_UNAVAILABLE: real upstream error'}])
  uiFeed.active=[
-  {...row('running','running'),done_units:12,total_units:100,actual_device:'cpu',remaining_seconds:3780},
+  {...row('b245ea81-0000-0000-0000-000000000002','running'),done_units:12,total_units:100,actual_device:'cpu',remaining_seconds:3780},
   {...row('other','running'),phase:'compute',done_units:0,total_units:0,actual_device:'cuda'},
   {...row('tiles','running'),phase:'pyramid',done_units:1,total_units:5},
   {...row('in-queue','queued'),requested_device:'cuda',remaining_seconds:900},
@@ -68,7 +68,33 @@ async function test(){
  assert.match(html,/正在估算剩余时间/);assert.match(html,/正在生成图层/);assert.match(html,/GPU 排队中/)
  assert.equal(html.split("预计识别还需").length,2)
  assert.match(html,/12\/100/);assert.match(html,/GDC_UNAVAILABLE: real upstream error/)
- assert.match(html,/analysis_job=completed/);assert.match(html,/analysis_job=failed/)
+ assert.ok(html.includes('analysis_job='+uiFeed.items[0].id))
+ assert.ok(html.includes('analysis_job='+uiFeed.active[0].id))
+ assert.match(html,/analysis_job=failed/)
+ const visible=html.replace(/<[^>]+>/g,'')
+ assert.doesNotMatch(visible,/2bf4c1c7|b245ea81|tissue_semantic ·/)
+ assert.equal(visible.split('tissue_semantic').length-1,uiFeed.items.length+uiFeed.active.length)
+ // Keep the job ID out of visible text but preserve desktop grouping and click-through.
+ const toasts=[],desktop=[],opened=[]
+ imports['./ui'].pushToast=(message,type)=>toasts.push([message,type])
+ componentScope.document={hidden:true}
+ componentScope.window={focus(){},location:{assign:url=>opened.push(url)}}
+ componentScope.Notification=class {
+  static permission='granted'
+  constructor(title,options){Object.assign(this,{title},options);desktop.push(this)}
+  close(){}
+ }
+ for(const item of uiFeed.items){
+  componentScope.announce(item)
+  const notice=desktop.at(-1)
+  const state=taskStateLabel(item.state)
+  assert.deepEqual(toasts.at(-1),[state+' · '+item.kind,item.state==='failed'?'error':'success'])
+  assert.equal(notice.title,state)
+  assert.equal(notice.body,item.kind)
+  assert.equal(notice.tag,'lamina-job-'+item.id)
+  notice.onclick()
+  assert.equal(opened.at(-1),item.viewer_url)
+ }
  assert.match(html,/全部标为已读/);assert.match(html,/完全关闭浏览器后/)
  assert.equal(taskStateLabel('failed'),'分析失败')
  console.log('PASS: global notification polling, real-state delivery, errors, persistence, account isolation and late unmount responses')
