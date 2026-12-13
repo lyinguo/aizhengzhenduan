@@ -5,6 +5,7 @@ worker finishing while the browser is closed appears in this inbox on return.
 """
 from datetime import datetime, timezone
 from math import ceil
+import re
 from typing import Annotated
 from urllib.parse import urlencode
 
@@ -16,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.deps import get_current_user
 from app.core.errors import AppError
-from app.models.entities import Job, JobAttempt, JobNotificationRead, Membership, Project, ShowcaseModel, Slide, User, utcnow
+from app.models.entities import Job, JobAttempt, JobNotificationRead, Membership, Project, ShowcaseModel, User, utcnow
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 ACTIVE = ("waiting_resources", "queued", "running", "cancel_requested")
@@ -52,14 +53,15 @@ def remaining_seconds(job: Job, now: datetime) -> int | None:
     return ceil(elapsed * (total - done) / done)
 
 
-def payload(job, read_at, slides, models):
+def payload(job, read_at, models):
     params = {"project": job.project_id, "slide": job.slide_id, "analysis_job": job.id,
               "model_environment": ((job.input_json or {}).get("params") or {}).get("model_environment", "production")}
     params["model"] = models.get(job.kind, job.kind)
     return {"id": job.id, "project_id": job.project_id, "slide_id": job.slide_id,
-            "slide_name": slides.get(job.slide_id), "kind": job.kind, "state": job.state,
+            "kind": job.kind, "state": job.state,
             "requested_device": job.requested_device, "done_units": job.done_units, "total_units": job.total_units,
-            "error_code": job.error_code, "error_message": job.error_message,
+            "error_code": job.error_code,
+            "error_message": re.sub(r"(?i)\bTCGA-[\w.-]+\.svs\b", "切片", job.error_message) if job.error_message else None,
             "created_at": timestamp(job.created_at), "finished_at": timestamp(job.finished_at),
             "read_at": timestamp(read_at), "viewer_url": "/viewer?" + urlencode(params) if job.slide_id else None,
             "tasks_url": "/console/jobs?" + urlencode({"project": job.project_id})}
@@ -82,14 +84,11 @@ def inbox(db: Annotated[Session, Depends(get_db)], user: Annotated[User, Depends
     active_rows = db.execute(active.add_columns(JobAttempt.device_json).outerjoin(
         JobAttempt, (JobAttempt.job_id == Job.id) & (JobAttempt.attempt == Job.attempt)
     ).order_by(Job.created_at.desc(), Job.id.desc()).limit(10)).all()
-    all_jobs = [job for job, _ in rows] + [job for job, _ in active_rows]
-    ids = {job.slide_id for job in all_jobs if job.slide_id}
-    slides = dict(db.execute(select(Slide.id, Slide.name).where(Slide.id.in_(ids))).all()) if ids else {}
     models = dict(db.execute(select(ShowcaseModel.kind, ShowcaseModel.key).where(ShowcaseModel.visible.is_(True))).all())
     return {"user_id": user.id, "server_time": timestamp(snapshot),
             "active_count": count(db, active), "unread_count": count(db, unread), "total": count(db, completed),
-            "items": [payload(job, read_at, slides, models) for job, read_at in rows],
-            "active": [{**payload(job, None, slides, models),
+            "items": [payload(job, read_at, models) for job, read_at in rows],
+            "active": [{**payload(job, None, models),
                         "phase": job.phase,
                         "actual_device": (device or job.actual_device_json or {}).get("type"),
                         "remaining_seconds": remaining_seconds(job, snapshot)}

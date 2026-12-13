@@ -91,6 +91,25 @@ def test_no_eta_for_incomplete_samples_or_changed_units(phase, elapsed, done, to
     assert notifications.remaining_seconds(job, now) is None
 
 
+def test_notification_omits_slide_filenames_but_keeps_result_links(context):
+    c = context
+    c.slide.name = "TCGA-TEST-01.DEMO.svs"
+    c.failed.error_message = f"无法读取 {c.slide.name}，请重试"
+    c.db.commit()
+    response = c.client.get("/notifications/jobs")
+    assert response.status_code == 200
+    assert c.slide.name not in response.text
+    feed = response.json()
+    for row in feed["active"] + feed["items"]:
+        assert "slide_name" not in row
+        assert row["slide_id"] == c.slide.id
+        assert row["id"] in row["viewer_url"]
+    failure = next(item for item in feed["items"] if item["id"] == c.failed.id)
+    assert failure["error_message"] == "无法读取 切片，请重试"
+    c.db.expire_all()
+    assert c.slide.name in c.failed.error_message
+
+
 def test_real_queue_state_changes_are_visible_after_page_disconnect(context):
     c = context
     initial = c.client.get('/notifications/jobs').json()

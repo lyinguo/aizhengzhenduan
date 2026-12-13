@@ -2,7 +2,6 @@ export interface TaskNotice {
   id: string
   project_id: string
   slide_id: string | null
-  slide_name?: string | null
   kind: string
   state: string
   requested_device?: string

@@ -55,12 +55,14 @@ async function test(){
   {...row('tiles','running'),phase:'pyramid',done_units:1,total_units:5},
   {...row('in-queue','queued'),requested_device:'cuda',remaining_seconds:900},
  ]
+ for(const item of [...uiFeed.active,...uiFeed.items]) item.slide_name='TCGA-EXAMPLE.svs'
  uiFeed.active_count=uiFeed.active.length
  const imports={react:{...React,useContext:()=>({feed:uiFeed,error:false,authenticated:true}),useState:initial=>[hook++===0?true:initial,()=>{}],useEffect:()=>{}},
   '../lib/api':{api:{},tokenStore:{get:()=>null}},'../lib/i18n':{t:value=>value,useI18n:()=>({locale:'zh'})},'./ui':{pushToast:()=>{}},'../lib/taskNotifications':scope.exports}
  const componentScope={exports:{},window:{isSecureContext:false},require:name=>Object.hasOwn(imports,name)?imports[name]:require(path.join(modules,name))}
  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,'apps/web/src/components/TaskNotifications.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,componentScope)
  const html=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(componentScope.exports.default)))
+ assert.doesNotMatch(html,/TCGA-EXAMPLE|\.svs/)
  assert.match(html,/预计识别还需 1 小时 3 分钟/);assert.match(html,/CPU 识别中/);assert.match(html,/GPU 识别中/)
  assert.match(html,/正在估算剩余时间/);assert.match(html,/正在生成图层/);assert.match(html,/GPU 排队中/)
  assert.equal(html.split("预计识别还需").length,2)
