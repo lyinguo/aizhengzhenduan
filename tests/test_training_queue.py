@@ -66,3 +66,51 @@ def test_resource_gate_cpu_and_missing_gpu(monkeypatch):
     monkeypatch.setenv("TRAINING_MIN_RAM_MB","1")
     monkeypatch.setenv("TRAINING_MIN_VRAM_MB","99999999")
     assert queue.resource_wait("cuda")=="gpu_busy"
+
+
+def test_gpu_redis_training_and_head_finetune(tmp_path, monkeypatch):
+    """Opt-in only: two tiny real GPU runs and an isolated Redis queue."""
+    import torch
+    from pathlib import Path
+    from app.models.entities import Worker
+
+    if not torch.cuda.is_available():
+        pytest.skip('requires CUDA or ROCm')
+    sessions, (key, revision_id) = setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(training_worker, 'SessionLocal', sessions)
+    monkeypatch.setattr(worker, 'SessionLocal', sessions)
+    monkeypatch.setattr(api, 'sync_catalog', lambda db: None)
+    monkeypatch.setenv('TRAINING_REDIS_URL', os.environ['TEST_TRAINING_REDIS'])
+    loop = worker.WorkerLoop('isolated-gpu', 'cuda')
+    with sessions() as db:
+        loop.register(db)
+        w = db.query(Worker).filter_by(name=loop.name).one()
+        w.kind = 'training'
+        w.capabilities_json = {**w.capabilities_json, 'training': True, 'kinds': []}
+        run = db.get(TrainingRun, key)
+        model_id = run.model_id
+        db.delete(run)
+        db.commit()
+    previous = None
+    for mode in ('scratch', 'head'):
+        with sessions() as db:
+            body = api.Train(name='test-' + mode, model_id=model_id, dataset_revision_id=revision_id,
+                             mode=mode, base_version_id=previous, epochs=1, batch_size=2)
+            result = api.create(body, db, SimpleNamespace(id='admin'))
+            assert result['config']['device'] == 'cuda'
+            assert queue.client().zscore(queue.queue('cuda'), result['id']) is not None
+        assert training_worker.run_one(loop)
+        with sessions() as db:
+            row = db.get(TrainingRun, result['id'])
+            assert row.state == 'succeeded', (row.phase, row.error_message)
+            version = db.get(ModelVersion, row.model_version_id)
+            assert version.params_json['base_version_id'] == previous
+            assert version.metrics_json['test_not_used'] and version.metrics_json['validation']
+            assert Path(version.weights_path).is_file()
+            before = torch.load(version.params_json['initial_checkpoint_path'], map_location='cpu', weights_only=True)['state_dict']
+            after = torch.load(version.weights_path, map_location='cpu', weights_only=True)['state_dict']
+            assert any(not torch.equal(before[k], after[k]) for k in before)
+            assert torch.cuda.max_memory_allocated() > 0
+            print(mode, torch.cuda.get_device_name(), torch.version.hip, row.history_json[0]['train_loss'],
+                  torch.cuda.max_memory_allocated(), version.status)
+            previous = version.id

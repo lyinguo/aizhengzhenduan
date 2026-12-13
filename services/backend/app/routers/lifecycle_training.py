@@ -10,7 +10,7 @@ from app.core.errors import AppError
 from app.services.model_catalog import sync_catalog,CLASSIFIERS
 from app.services.lifecycle_training import verified_revision
 from app.services import preset_tuning as tune, training_queue
-from app.services.execution_devices import device_status
+from app.services.execution_devices import training_device_status as device_status
 
 router=APIRouter(prefix='/lifecycle',tags=['versioned-training'])
 @router.get('/training-options')
@@ -31,7 +31,7 @@ class Train(BaseModel):
     validation_frequency:int=Field(default=1,ge=1,le=100)
     early_stopping:int=Field(default=3,ge=0,le=100)
     augment:str=Field(default='flips',pattern='^(flips|none)$')
-    device:str=Field(default='cpu',pattern='^(cpu|cuda)$')
+    device:str|None=Field(default=None,pattern='^(cpu|cuda)$')
     seed:int=Field(default=42,ge=0,le=4294967295)
 
 def run_payload(row):return {'id':row.id,'name':row.name,'model_id':row.model_id,'model_version_id':row.model_version_id,'dataset_id':row.dataset_id,
@@ -83,8 +83,11 @@ def create(body:Train,db:DB,user:Admin):
         if profile.adapter in tune.DENSE and not body.preset_kind and base.source!='trained':
             raise AppError('PRESET_REQUIRED','请先选择已加载的本地预置模型',422)
         _,digest=tune.base_file(db,base,body.preset_kind)
-    if not device_status(db,body.device)['available']:raise AppError('DEVICE_UNAVAILABLE','所选设备没有可用的运行环境和工作进程',422)
-    config=body.model_dump(exclude={'name','model_id'});config.update(input_size=size,adapter=profile.adapter,normalization=profile.contract['normalization'],dataset_manifest_sha256=revision.manifest_sha256,pause_requested=False,
+    device = body.device or ('cuda' if device_status(db, 'cuda')['available'] else 'cpu')
+    status = device_status(db, device)
+    if not status['available']:
+        raise AppError('DEVICE_UNAVAILABLE', status.get('reason') or '所选设备没有可用的训练进程', 422)
+    config=body.model_dump(exclude={'name','model_id'});config.update(device=device,input_size=size,adapter=profile.adapter,normalization=profile.contract['normalization'],dataset_manifest_sha256=revision.manifest_sha256,pause_requested=False,
         base_weights_sha256=digest,base_version=base.version if body.base_version_id else None,
         dataset_version=revision.version,dataset_name=dataset.name,task_kind=revision.kind)
     row=TrainingRun(name=body.name,model_id=body.model_id,dataset_id=revision.dataset_id,created_by=user.id,state='queued',config_json=config,total_epochs=body.epochs)

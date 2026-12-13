@@ -4,7 +4,7 @@
 
 ## 调度
 
-四张卡各一个独立进程。每张卡能处理组织分析、肿瘤热图、细胞核、肺分割、九类组织、SHG、HER2、前景估计、图块索引和相似检索。后端按创建时间和任务 ID 依次加锁领取，跳过已锁定行。每个进程一次只运行一项任务，完成后再领取下一项。单项任务不拆到多张卡。整片分块保留原有范围与磁盘容量检查。
+四张卡各一个独立进程。配置 Redis 训练服务时默认将 GPU 1 分配给训练，GPU 0、2、3 用于切片分析。每张分析卡能处理组织分析、肿瘤热图、细胞核、肺分割、九类组织、SHG、HER2、前景估计、图块索引和相似检索。后端按创建时间和任务 ID 依次加锁领取，跳过已锁定行。每个进程一次只运行一项任务，完成后再领取下一项。空闲分析卡可以协助处理支持分块的任务。主机内存不超过 18 GiB 时，升级后的调度器最多同时领取两个分析主任务。整片分块保留原有范围与磁盘容量检查。
 
 新任务在数据库排队。没有在线显卡时等待恢复。每张 32 GiB 卡领取前检查可用显存，低于 4 GiB 时清理空闲缓存并复查。在系统提供利用率的情况下，当前负载达到 95% 时暂缓领取。默认每两秒重查。上述阈值是准入条件，不能保证任意大小的模型都能装入显存。执行中发生推理错误会报告失败，可在任务中心手动重试。
 
@@ -14,7 +14,9 @@
 
 在仓库根目录构建 `docker build --network=none -f services/backend/rocm/Dockerfile -t lamina-workbench-rocm:local .`。仅使用已安装的 Python 3.12 API 基础镜像和 ROCm 镜像。通过 CPU_IMAGE 和 ROCM_IMAGE 指定镜像。前者需包含 /opt/hovernext 下的本地上游代码与依赖，后者须支持目标显卡。模型不随镜像发布。配置 HoVer-NeXt 的本地预置包、相应 profile 和研究服务，GPU 推理由独立子进程在当前卡上运行，权重 SHA256 与类别映射均须通过校验。
 
-使用 services/backend/rocm/configure.py 的 configure(services, image) 在私有 Compose 中配置四个 GPU 进程，继承 worker-native 的环境与依赖挂载。每个进程仅映射一个 render 节点及 /dev/kfd。根据主机核对节点编号。不要将解析出的 Compose 凭据提交到仓库。
+使用 services/backend/rocm/configure.py 的 configure(services, image) 在私有 Compose 中配置四个 GPU 进程，继承 worker-native 的环境与依赖挂载。每个进程仅映射一个 render 节点及 /dev/kfd。根据主机核对节点编号。可通过 training_index 选择训练卡，传入 None 保持所有卡用于切片分析。已有私有配置可在确认目标卡空闲后调用 assign_training(services, 1)，并只更新对应服务。训练卡与 CPU 训练进程共用 Redis，按设备分别排队。训练卡默认要求可用主机内存至少 2 GiB、显存至少 4 GiB，资源不足时保留排队状态。
+
+训练页根据最近 60 秒内通过自检的训练进程选择设备。GPU 训练可用时默认选择 GPU，用户可以主动选择 CPU。提交指定 GPU 的任务时若训练进程已离线，接口会拒绝提交。不要将解析出的 Compose 凭据提交到仓库。
 
 ## 验收
 

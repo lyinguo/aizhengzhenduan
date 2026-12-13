@@ -73,6 +73,65 @@ def test_versioned_training_api_rejects_missing_base_and_wrong_task(tmp_path,mon
         else:assert False
         body.device='cpu';created=routes.create(body,db,SimpleNamespace(id='admin'));assert created['state']=='queued'
 
+def test_rocm_assignment_keeps_a_single_process_per_card():
+    import runpy
+    configure = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'services/backend/rocm/configure.py'))['configure']
+    services = {'worker-native': {'environment': {}},
+                'worker-training': {'environment': {'TRAINING_REDIS_URL': 'redis://test/0'}}}
+    names = configure(services, 'local')
+    assert len(names) == len({services[n]['devices'][1] for n in names}) == 4
+    assert [n for n in names if services[n]['entrypoint'][-1] == 'app.training_worker'] == ['worker-gpu1']
+    gpu = services['worker-gpu1']
+    assert gpu['environment']['TRAINING_REDIS_URL'] == 'redis://test/0'
+    assert gpu['command'] == ['--device', 'cuda', '--name', 'worker-gpu1']
+    assert all('--mixed-scopes' in services[n]['command'] for n in names if n != 'worker-gpu1')
+    assert not services['worker-native']['environment']
+
+
+def test_training_uses_verified_queue_consumer_not_api_or_analysis_gpu(tmp_path, monkeypatch):
+    from datetime import timedelta
+    from app.models.entities import Worker, utcnow
+    from app.services import execution_devices, training_queue
+
+    sessions, (run_id, revision_id) = setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(routes, 'sync_catalog', lambda db: None)
+    monkeypatch.setattr(routes.tune, 'preset_options', lambda db: [])
+    monkeypatch.setattr(execution_devices, 'runtime_supports', lambda device: False)
+    monkeypatch.setattr(training_queue, 'enabled', lambda: True)
+    user = SimpleNamespace(id='admin')
+    with sessions() as db:
+        run = db.get(TrainingRun, run_id)
+        worker = Worker(name='gpu', kind='analysis', device='cuda', state='ready',
+                        last_heartbeat_at=utcnow(), capabilities_json={'accelerator': {'type':'cuda','checked':True}})
+        db.add(worker)
+        db.commit()
+        def devices():
+            return routes.options(db, user)['devices']
+        assert not devices()['cuda']['available'] and not devices()['cpu']['available']
+        worker.kind = 'training'
+        worker.capabilities_json = {'training': True}
+        assert not devices()['cuda']['available']
+        worker.capabilities_json = {'training': True, 'accelerator': {'type':'cuda','checked':True}}
+        worker.last_heartbeat_at = utcnow() - timedelta(seconds=90)
+        assert not devices()['cuda']['available']
+        worker.last_heartbeat_at = utcnow()
+        assert devices()['cuda']['available'] and devices()['cuda']['workers'] == 1
+        # Only check persistence here. The isolated Redis test exercises actual dispatch.
+        monkeypatch.setattr(training_queue, 'enabled', lambda: False)
+        body = routes.Train(name='auto', model_id=run.model_id, dataset_revision_id=revision_id, mode='scratch')
+        assert routes.create(body,db,user)['config']['device'] == 'cuda'
+        body.device = 'cpu'
+        assert routes.create(body,db,user)['config']['device'] == 'cpu'
+        worker.state = 'offline'
+        body.device = 'cuda'
+        try:
+            routes.create(body, db, user)
+        except AppError as exc:
+            assert exc.code == 'DEVICE_UNAVAILABLE'
+        else:
+            raise AssertionError('must not silently submit a GPU request to CPU')
+
+
 def test_real_lung_training_uses_pixel_masks_and_segmentation_metrics(tmp_path,monkeypatch):
     sessions,(id,old_revision)=setup(tmp_path,monkeypatch)
     labels=['tumor','tumor-associated stroma','normal lung tissue','background']

@@ -7,7 +7,20 @@ KINDS = ("tissue_semantic,tumor_heatmap,lung_segmentation,virtual_her2,virtual_s
          "fine_tissue,nuclei_segmentation,tissue_mask,patch_index,similar_patches")
 
 
-def configure(services, image):
+def assign_training(services, index):
+    """Reserve one render node, sharing the model/data mounts but never an inference process."""
+    slot = f"worker-gpu{index}"
+    target = services[slot]
+    redis = services["worker-training"]["environment"].get("TRAINING_REDIS_URL")
+    if not redis:
+        raise ValueError("GPU training requires the configured training Redis queue")
+    target["entrypoint"] = ["python3", "-m", "app.training_worker"]
+    target["command"] = ["--device", "cuda", "--name", slot]
+    target["environment"].update(TRAINING_REDIS_URL=redis, TRAINING_MIN_RAM_MB="2048",
+                                 TRAINING_MIN_VRAM_MB="4096")
+
+
+def configure(services, image, training_index=1):
     names = []
     for index, node in enumerate(range(128, 132)):
         name = f"worker-gpu{index}"
@@ -22,4 +35,6 @@ def configure(services, image):
         worker["environment"].update(OMP_NUM_THREADS="2", MKL_NUM_THREADS="2", HIP_VISIBLE_DEVICES="0")
         services[name] = worker
         names.append(name)
+    if training_index is not None and "worker-training" in services:
+        assign_training(services, training_index)
     return names

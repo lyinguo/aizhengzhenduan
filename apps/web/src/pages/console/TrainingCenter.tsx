@@ -64,9 +64,10 @@ export default function TrainingCenter() {
     validation_frequency: 1,
     early_stopping: 3,
     augment: 'flips',
-    device: 'cpu',
+    device: '',
     seed: 42,
   })
+  const device = config.device || (devices.cuda?.available ? 'cuda' : 'cpu')
   const load = async () => setRuns((await api.get<any>('/lifecycle/training')).items)
   const [loaded, setLoaded] = useState(false)
   const [newRun, setNewRun] = useState(false)
@@ -107,6 +108,7 @@ export default function TrainingCenter() {
         if (!live) return
         setModels(a.items)
         setDatasets(b.items)
+        setConfig((old: any) => ({ ...old, device: c.devices.cuda?.available ? 'cuda' : 'cpu' }))
         setDevices(c.devices)
         setPresets(c.presets)
       })
@@ -241,7 +243,7 @@ export default function TrainingCenter() {
             ? '请选择匹配的数据版本'
             : activeMode !== 'scratch' && !activeBase
               ? '请选择基础权重版本'
-              : !devices[config.device]?.available
+              : !devices[device]?.available
                 ? '请选择可用的训练设备'
                 : !name.trim()
                   ? '请填写训练任务名称'
@@ -539,7 +541,15 @@ export default function TrainingCenter() {
               />
             </label>
           </div>
-          <div className="grid gap-3 md:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <label>
+              {t('训练设备')}
+              <select className={input} aria-label={t('训练设备')} value={device}
+                onChange={(e) => field('device', e.target.value)}>
+                <option value="cuda" disabled={!devices.cuda?.available}>GPU</option>
+                <option value="cpu" disabled={!devices.cpu?.available}>CPU</option>
+              </select>
+            </label>
             {Object.keys(fields)
               .filter((k) => ['epochs', 'batch_size', 'learning_rate'].includes(k))
               .map((key) => (
@@ -564,10 +574,11 @@ export default function TrainingCenter() {
                 </label>
               ))}
           </div>
+          {devices.cuda && !devices.cuda.available && (
+            <p role="status" className="text-xs text-ink-500">{t('GPU 训练进程未就绪')}</p>
+          )}
           <details className="rounded-xl bg-sand-50 p-3">
-            <summary className="cursor-pointer">
-              {t('更多训练设置')} · {config.device === 'cpu' ? 'CPU' : 'GPU'}
-            </summary>
+            <summary className="cursor-pointer">{t('更多训练设置')}</summary>
             <div className="mt-3 grid gap-3 md:grid-cols-3">
               {Object.keys(fields)
                 .filter((k) => !['epochs', 'batch_size', 'learning_rate'].includes(k))
@@ -618,22 +629,6 @@ export default function TrainingCenter() {
                   <option value="none">{t('不增强')}</option>
                 </select>
               </label>
-              <label>
-                {t('设备')}
-                <select
-                  className={input}
-                  aria-label={t('设备')}
-                  value={config.device}
-                  onChange={(e) => field('device', e.target.value)}
-                >
-                  <option value="cpu" disabled={!devices.cpu?.available}>
-                    CPU
-                  </option>
-                  <option value="cuda" disabled={!devices.cuda?.available}>
-                    GPU
-                  </option>
-                </select>
-              </label>
             </div>
             {model && (
               <p className="mt-2 text-xs">
@@ -657,6 +652,7 @@ export default function TrainingCenter() {
               void action(async () => {
                 const row = await api.post<any>('/lifecycle/training', {
                   ...config,
+                  device,
                   name,
                   model_id: activeId,
                   dataset_revision_id: revisionId,
@@ -690,7 +686,7 @@ export default function TrainingCenter() {
                   to={'/console/training/' + r.id}
                 >
                   {r.config?.version_number && <strong>{r.config.version_number} · </strong>}
-                  {r.name} · {trainingState(r)} · 第 {r.epoch}/{r.total_epochs} 轮
+                  {r.name} · {r.config?.device === 'cuda' ? 'GPU' : 'CPU'} · {trainingState(r)} · 第 {r.epoch}/{r.total_epochs} 轮
                   <progress className="ml-3" value={r.progress || 0} max={1} />
                 </Link>
               ))}
@@ -705,7 +701,7 @@ export default function TrainingCenter() {
       {detail ? (
         <Card className="space-y-3">
           <h3>
-            {detail.name} · {trainingState(detail)}
+            {detail.name} · {detail.config.device === 'cuda' ? 'GPU' : 'CPU'} · {trainingState(detail)}
           </h3>
           <p className="text-sm">
             {t(

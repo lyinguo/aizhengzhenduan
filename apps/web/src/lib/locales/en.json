@@ -1,4 +1,7 @@
 {
+  "训练设备": "Training device",
+  "GPU 训练进程未就绪": "GPU training worker is not ready",
+  "CPU 训练进程未就绪": "CPU training worker is not ready",
   "全机 GPU 并发上限": "Concurrent jobs on online GPU workers",
   "我的任务": "My jobs",
   "未结束": "Pending or active",
