@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
-from datetime import timedelta
+from app.services.job_cancellation import LEASE_GRACE
 from app.services.classifier_provenance import annotate_summary
 from pathlib import Path
 
@@ -30,7 +30,7 @@ def job_brief(job: Job) -> dict:
         # Keep the persisted state intact. Allow for brief heartbeat delays
         # before offering a separate retry of a stranded worker's job.
         "lease_expired": bool(job.state in {"running", "cancel_requested"}
-                              and job.lease_until and job.lease_until + timedelta(minutes=1) <= utcnow()),
+                              and job.lease_until and job.lease_until + LEASE_GRACE <= utcnow()),
         "phase": job.phase,
         "attempt": job.attempt,
         "done_units": job.done_units,

@@ -404,15 +404,12 @@ def cancel_job(
     if not job:raise AppError('NOT_FOUND','任务不存在',404)
     if role != "admin" and job.created_by != user.id:
         raise AppError("FORBIDDEN", "只能取消自己创建的任务", 403)
-    if job.state in {"queued", WAITING}:
-        job.state = "canceled"
-        job.phase = "canceled"
-        job.finished_at = utcnow()
-    elif job.state in {"running", "cancel_requested"}:
-        job.cancel_requested_at = utcnow()
-        job.state = "cancel_requested"
-    else:
+    if job.state == "canceled":
+        return job_brief(job)
+    if job.state not in {WAITING, "queued", "running", "cancel_requested"}:
         raise AppError("INVALID_STATE", "任务已结束", 409)
+    from app.services.job_cancellation import request_cancellation
+    request_cancellation(db, job)
     record_audit(
         db,
         actor_id=user.id,

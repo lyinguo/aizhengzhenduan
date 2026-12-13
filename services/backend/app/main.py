@@ -34,14 +34,13 @@ async def lifespan(app: FastAPI):
         index_existing(db)
         db.commit()
     from app.services.wsi_storage import resource_loop
-    maintenance=asyncio.create_task(resource_loop()) if settings.wsi_streaming_enabled else None
+    maintenance = asyncio.create_task(resource_loop())
     try:
         yield
     finally:
-        if maintenance:
-            maintenance.cancel()
-            with suppress(asyncio.CancelledError):
-                await maintenance
+        maintenance.cancel()
+        with suppress(asyncio.CancelledError):
+            await maintenance
 
 
 app = FastAPI(

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Play, Package, Scan, RefreshCw } from 'lucide-react'
 import { Button, Field, Select, Spinner } from '../components/ui'
-import { analysisBody, analysisIssue, analysisRegion, analysisStatus, isAnalysisBusy, savedAnalysisRegion, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
+import { analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, savedAnalysisRegion, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
 import { savedResultLabel } from './overlayGeometry'
 import type { JobBrief, JobCreate, JobKindItem, JobResult, RoiRect, ViewerSlide } from './types'
 import { t, useI18n } from '../lib/i18n'
@@ -57,7 +57,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   const status = error ? '识别请求异常' : result?.kind === kind && ['已有保存结果','识别完成'].includes(rawStatus) ? savedResultLabel(result,slide) : rawStatus
   const saved = savedAnalysisRegion(result?.kind === kind ? result : null, slide)
   const sameRegion = Boolean(region && saved && ['x', 'y', 'width', 'height'].every(key => region[key as keyof RoiRect] === saved[key as keyof RoiRect]))
-  const progress = pendingJob?.total_units ? Math.min(100, Math.round((pendingJob.done_units || 0) / pendingJob.total_units * 100)) : null
+  const progress = pendingJob?.state !== 'canceled' && pendingJob?.total_units ? Math.min(100, Math.round((pendingJob.done_units || 0) / pendingJob.total_units * 100)) : null
   const disk = pendingJob?.state === 'waiting_resources' ? pendingJob.storage_status : null
   const gib = (value: number) => `${(value / 1024 ** 3).toFixed(1)} GiB`
   const exportControl = <div className="space-y-2">
@@ -93,7 +93,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       </Field>
       <Button size="sm" variant="primary" onClick={submit} loading={creating} disabled={busy || Boolean(issue) || (scope === 'rect' && current?.supports_roi === false)}
         icon={result?.kind === kind ? <RefreshCw className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}>
-        {t(creating ? '正在提交' : checkingJob ? '正在查询任务' : isAnalysisBusy(pendingJob) ? '任务处理中' : wholeSlideBlocked ? '整片暂不可运行' : result?.kind === kind || pendingJob?.lease_expired ? '重新识别' : '开始识别')}
+        {t(creating ? '正在提交' : checkingJob ? '正在查询任务' : pendingJob?.state === 'cancel_requested' ? '取消中' : isAnalysisBusy(pendingJob) ? '任务处理中' : wholeSlideBlocked ? '整片暂不可运行' : result?.kind === kind || pendingJob?.lease_expired || pendingJob?.state === 'canceled' ? '重新识别' : '开始识别')}
       </Button>
     </div>
     {scope === 'whole_slide' && !issue && kinds.some(item => item.kind === 'nuclei_segmentation' && item.supports_whole_slide_streaming) && ['nuclei_segmentation', 'tissue_semantic', 'tumor_heatmap'].includes(kind) ? <p className="text-xs text-ink-500">{t('后台自动分块，空闲 GPU 可协同处理大切片。')}</p> : null}
@@ -125,7 +125,8 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
     {!result && !pendingJob && !checkingJob ? <p className="text-xs text-pine-700">{t('本片尚无保存结果，点击开始识别后运行。')}</p> : null}
     {!busy && current && !gpu && <p role="status" className="text-xs text-ink-500">{t('GPU 暂未上线，提交后将排队等待。')}</p>}
     {pendingJob ? <div aria-label={t('当前任务进度')} className="rounded-lg border border-sand-300 bg-white p-2 text-xs">
-      {pendingJob.lease_expired ? <p role="status" className="mb-2 text-amber-700">{t('旧任务长时间未响应。重新识别将创建新任务，保留原记录。')}</p>
+      {pendingJob.state === 'cancel_requested' ? <p role="status" className="mb-2 text-amber-700">{t('已收到取消请求，后台正在结束任务。')}</p>
+        : pendingJob.lease_expired ? <p role="status" className="mb-2 text-amber-700">{t('旧任务长时间未响应。重新识别将创建新任务，保留原记录。')}</p>
         : isAnalysisBusy(pendingJob) ? <p className="mb-2 text-pine-700">{t('此模型在后台处理，可切换其他模型继续识别。')}</p> : null}
       <div className="flex flex-wrap justify-between gap-2"><span>{t(pendingJob.kind_label || pendingJob.kind)} · {pendingJob.id.slice(0, 8)}</span><span>{t(analysisStatus(pendingJob, pendingJob.kind, null, false))}{progress !== null ? ` · ${progress}% (${pendingJob.done_units || 0}/${pendingJob.total_units})` : ''}</span></div>
       {progress !== null ? <div role="progressbar" aria-label={t('识别进度')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-2 h-1.5 overflow-hidden rounded-full bg-sand-200"><div className="h-full bg-pine-600 transition-all" style={{width: `${progress}%`}} /></div> : null}
@@ -136,8 +137,8 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
         </dl>
         {disk.blocking_jobs.map((job,index) => <p key={job.job_id || index}>{t(kinds.find(item=>item.kind===job.kind)?.label || job.kind)} · {job.job_id?.slice(0,8)} · {job.total_units ? `${Math.floor(job.done_units/job.total_units*100)}%` : t('排队中')}</p>)}
       </div> : null}
-      {isAnalysisBusy(pendingJob) ? <Spinner label={t(pendingJob.state === 'queued' && pendingJob.requested_device === 'cuda' ? '正在等待可用 GPU，空闲后自动开始，可离开本页。' : pendingJob.state === 'waiting_resources' ? '等待空间，不会重复提交或截取局部代替整片。' : '正在处理，请勿重复提交；可继续浏览切片。')} /> : null}
-      {isAnalysisBusy(pendingJob) && onCancelJob ? <Button size="sm" variant="secondary" onClick={onCancelJob} loading={cancellingJob} disabled={pendingJob.state==='cancel_requested'}>{t('取消当前任务')}</Button> : null}
+      {isAnalysisBusy(pendingJob) && pendingJob.state !== 'cancel_requested' ? <Spinner label={t(pendingJob.state === 'queued' && pendingJob.requested_device === 'cuda' ? '正在等待可用 GPU，空闲后自动开始，可离开本页。' : pendingJob.state === 'waiting_resources' ? '等待空间，不会重复提交或截取局部代替整片。' : '正在处理，请勿重复提交；可继续浏览切片。')} /> : null}
+      {canCancelAnalysis(pendingJob) && onCancelJob ? <Button size="sm" variant="secondary" onClick={onCancelJob} loading={cancellingJob}>{t('取消当前任务')}</Button> : null}
       {pendingJob.error_message ? <p role="alert" className="mt-2 text-coral-600">{t(pendingJob.error_message)}</p> : null}
       {busy && result ? <p className="mt-2 text-ink-500">{t('正在显示旧结果；新任务完成后才会替换。')}</p> : null}
     </div> : null}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError } from '../lib/api'
 import { refreshTaskNotifications } from '../lib/taskNotifications'
 import { pushToast } from '../components/ui'
-import { isAnalysisBusy } from './analysisRequest'
+import { canCancelAnalysis, isAnalysisBusy } from './analysisRequest'
 import type { JobBrief, JobCreate, ViewerSource } from './types'
 
 interface Run {
@@ -108,12 +108,13 @@ export function useModelJobs(source: ViewerSource | null, kind: string, enabled:
   }
 
   const cancel = async () => {
-    if (!source?.projectId || !job || !isAnalysisBusy(job) || requests.has(kind)) return
+    if (!source?.projectId || !job || !canCancelAnalysis(job) || requests.has(kind)) return
     requests.add(kind)
     update({ cancelling: true })
     try {
       const response = await api.post<JobBrief>(`/projects/${source.projectId}/jobs/${job.id}/cancel`)
-      update({ job: response, error: null })
+      update({ job: response, error: null, queryError: null })
+      if (response.state === 'canceled') pushToast('任务已取消', 'success')
       refreshTaskNotifications()
     } catch (err) {
       update({ error: '取消任务失败：' + message(err) })

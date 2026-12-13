@@ -32,7 +32,12 @@ export function analysisBody(kind: string, scope: 'whole_slide' | 'rect', region
   } }
 }
 
-export const isAnalysisBusy = (job: JobBrief | null) => Boolean(job && !job.lease_expired && ['waiting_resources', 'queued', 'running', 'cancel_requested'].includes(job.state))
+export const isAnalysisBusy = (job: JobBrief | null) => Boolean(job && (
+  job.state === 'cancel_requested' || (!job.lease_expired && ['waiting_resources', 'queued', 'running'].includes(job.state))
+))
+
+export const canCancelAnalysis = (job: JobBrief | null) =>
+  Boolean(job && ['waiting_resources', 'queued', 'running'].includes(job.state))
 
 /** A binding's current version also occurs in its installed/published list. */
 export function analysisVersions(kind?: JobKindItem) {
@@ -57,7 +62,7 @@ export function requestedAnalysisVersion(kind: JobKindItem | undefined, requeste
 
 export function analysisStatus(job: JobBrief | null, kind: string, result: JobResult | null, creating: boolean): string {
   if (creating) return '正在提交识别任务'
-  if (job?.kind === kind && job.lease_expired) return '任务心跳已过期'
+  if (job?.kind === kind && job.state === 'running' && job.lease_expired) return '任务心跳已过期'
   if (job?.kind === kind) return ({ waiting_resources: '等待磁盘空间', queued: job.requested_device === 'cuda' ? 'GPU 排队中' : '排队中', running: job.requested_device === 'cuda' ? 'GPU 识别中' : '识别中', succeeded: '识别完成', failed: '识别失败', canceled: '识别已取消', cancel_requested: '取消中' } as Record<string, string>)[job.state] || job.state
   return result?.kind === kind ? '已有保存结果' : '尚未开始识别'
 }

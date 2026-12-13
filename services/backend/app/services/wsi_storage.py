@@ -144,7 +144,15 @@ async def resource_loop():
 
 
 def resource_cycle():
+    from app.services.job_cancellation import reconcile_cancellations
+    try:
+        with SessionLocal() as db:
+            reconcile_cancellations(db)
+    except Exception:
+        log.exception("Analysis cancellation recovery failed; retrying next cycle")
     settings=get_settings()
+    if not settings.wsi_streaming_enabled:
+        return []
     try:
         with SessionLocal() as db:prune_completed_caches(db,settings)
     except Exception:log.exception('Completed cache cleanup failed; final results were retained')

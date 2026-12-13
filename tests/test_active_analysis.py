@@ -91,16 +91,72 @@ def test_one_slide_accepts_five_gpu_jobs_and_a_retry(monkeypatch):
             assert client.post(f'{root}/jobs/{shg}/cancel').json()['state'] == 'canceled'
             assert active('virtual_her2')['id'] == ids['virtual_her2']
             assert active(tissue.kind)['state'] == 'running'
-            tissue.state = 'cancel_requested'
-            tissue.lease_until = utcnow() - timedelta(minutes=2)
-            db.commit()
-            assert active(tissue.kind)['lease_expired']
             old = f'{root}/jobs/{tissue.id}'
+            tissue.lease_until = utcnow() - timedelta(minutes=2)
+            tissue.done_units, tissue.total_units = 2215, 2240
+            db.commit()
             assert client.get(old).json()['lease_expired']
+            canceled = client.post(old + '/cancel').json()
+            assert canceled['state'] == 'canceled' and canceled['done_units'] == 2215
+            assert not canceled['lease_expired'] and canceled['finished_at']
+            assert client.post(old + '/cancel').json()['finished_at'] == canceled['finished_at']
+            assert client.get(f'{root}/jobs', params={'slide_id': slide.id, 'kind': tissue.kind,
+                                                     'active_only': True}).json()['total'] == 0
             retry = submit(tissue.kind)
             assert retry not in ids.values() and active(tissue.kind)['id'] == retry
-            assert client.get(old).json()['state'] == 'cancel_requested'
+            assert client.get(old).json()['state'] == 'canceled'
+            current = db.get(Job, retry)
+            current.state = 'running'
+            current.lease_until = utcnow() + timedelta(seconds=45)
+            db.commit()
+            cancel = f'{root}/jobs/{retry}/cancel'
+            assert client.post(cancel).json()['state'] == 'cancel_requested'
+            requested = current.cancel_requested_at
+            assert requested and client.post(cancel).json()['state'] == 'cancel_requested'
+            assert current.cancel_requested_at == requested
             assert active('tumor_heatmap')['id'] == ids['tumor_heatmap']
+
+
+def test_expired_cancellation_recovered_without_touching_other_jobs(monkeypatch):
+    from app.models.entities import JobAttempt
+    from app.services import wsi_storage
+    from app.services.job_cancellation import reconcile_cancellations
+    from sqlalchemy.orm import sessionmaker
+    from types import SimpleNamespace
+
+    engine = create_engine('sqlite://')
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(engine, expire_on_commit=False)
+    now = utcnow()
+    past = now - timedelta(minutes=5)
+    with sessions() as db:
+        def make(state, lease, request):
+            row = Job(project_id='qa', kind='tissue_semantic', state=state, cancel_requested_at=request,
+                      lease_until=lease, lease_token='old', phase='compute', done_units=2215, total_units=2240, attempt=1)
+            db.add(row)
+            db.flush()
+            return row
+
+        lost = make('cancel_requested', past, now)
+        missing = make('cancel_requested', None, past)
+        live = make('cancel_requested', now + timedelta(seconds=30), past)
+        grace = make('cancel_requested', now - timedelta(seconds=10), past)
+        other = make('running', past, None)
+        completed = make('succeeded', past, past)
+        attempt = JobAttempt(job_id=lost.id, attempt=1)
+        db.add(attempt)
+        db.commit()
+        monkeypatch.setattr(wsi_storage, 'SessionLocal', sessions)
+        monkeypatch.setattr(wsi_storage, 'get_settings', lambda: SimpleNamespace(wsi_streaming_enabled=False))
+        wsi_storage.resource_cycle()
+        db.expire_all()
+        assert lost.state == missing.state == 'canceled'
+        assert lost.phase is None and lost.lease_token is None and lost.lease_until is None
+        assert (lost.done_units, lost.total_units) == (2215, 2240)
+        assert attempt.finished_at == lost.finished_at and attempt.exit_reason == 'CANCELED'
+        assert live.state == grace.state == 'cancel_requested'
+        assert other.state == 'running' and completed.state == 'succeeded'
+        assert reconcile_cancellations(db) == 0
 
 
 def test_dedicated_small_analysis_worker_skips_large_jobs_and_keeps_roi(monkeypatch):
