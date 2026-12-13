@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import threading
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -197,6 +198,40 @@ def get_embedder(device: str = "cpu") -> Embedder:
 # ------------------------------------------------------------------ 图块分类器
 
 
+@lru_cache(maxsize=4)
+def _resize_indices(device: torch.device):
+    # 64 -> 224 uses the same half-pixel sampling in both directions.
+    # Pillow rounds each pass to uint8 with 22-bit fixed-point coefficients.
+    center = (np.arange(224) + .5) * (64 / 224) - .5
+    left = np.floor(center).astype(np.int64)
+    fraction = np.floor((center - left) * (1 << 22) + .5).astype(np.int32)
+    return tuple(torch.from_numpy(v).to(device) for v in (
+        left.clip(0, 63), (left + 1).clip(0, 63), fraction))
+
+
+def _resize_tissue_batch(pixels: torch.Tensor) -> torch.Tensor:
+    """Exact separable Pillow bilinear interpolation of a batch of 64px RGB patches."""
+    lo, hi, weight = _resize_indices(pixels.device)
+    for axis in (2, 1):
+        shape = [1] * 4
+        shape[axis] = 224
+        lower = pixels.index_select(axis, lo)
+        delta = pixels.index_select(axis, hi).int().sub_(lower)
+        delta.mul_(weight.view(shape)).add_(1 << 21).bitwise_right_shift_(22)
+        pixels = delta.add_(lower).byte()
+        del lower, delta
+    return pixels
+
+
+def _classifier_pixels(images, input_size, device):
+    if input_size == 224 and all(img.shape == (64, 64, 3) and img.dtype == np.uint8 for img in images):
+        native = torch.from_numpy(np.stack(images)).to(device, non_blocking=True)
+        return _resize_tissue_batch(native)
+    size = (input_size, input_size)
+    pixels = np.stack([np.asarray(Image.fromarray(img).resize(size, Image.BILINEAR)) for img in images])
+    return torch.from_numpy(pixels).to(device, non_blocking=True)
+
+
 @dataclass
 class ClassifierBundle:
     model: torch.nn.Module
@@ -220,11 +255,9 @@ class ClassifierBundle:
                 if self.arch == 'pathmnist_resnet18':
                     batch=torch.stack([torch.from_numpy(np.asarray(Image.fromarray(img).convert('RGB').resize((28,28))).copy()).permute(2,0,1).float()/127.5-1 for img in images[i:i+batch_size]]).to(self.device)
                 elif self.device == "cuda":
-                    # Keep training's PIL interpolation and avoid 64 CPU float conversions.
-                    size = (self.input_size, self.input_size)
-                    pixels = np.stack([np.asarray(Image.fromarray(img).resize(size, Image.BILINEAR))
-                                       for img in images[i:i+batch_size]])
-                    batch = torch.from_numpy(pixels).to(self.device, non_blocking=True).float().div_(255)
+                    pixels = _classifier_pixels(images[i:i+batch_size], self.input_size, self.device)
+                    batch = pixels.float().div_(255)
+                    del pixels
                     batch = batch.sub_(mean).div_(std)
                     batch = batch.permute(0,3,1,2).contiguous()
                 else:
