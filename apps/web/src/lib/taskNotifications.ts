@@ -6,6 +6,9 @@ export interface TaskNotice {
   kind: string
   state: string
   requested_device?: string
+  actual_device?: string | null
+  phase?: string | null
+  remaining_seconds?: number | null
   done_units: number
   total_units: number
   error_code?: string | null
@@ -41,8 +44,18 @@ export function notificationDelta(feed: TaskFeed, previouslySeen: string[] | nul
 }
 
 export function taskDestination(item: TaskNotice) { return item.viewer_url || item.tasks_url }
+export function formatRemaining(seconds: number, locale: string) {
+  const en = locale === 'en'
+  if (seconds < 60) return en ? 'under 1 min' : '不到 1 分钟'
+  const minutes = Math.ceil(seconds / 60)
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return [hours && `${hours} ${en ? 'h' : '小时'}`, rest && `${rest} ${en ? 'min' : '分钟'}`].filter(Boolean).join(' ')
+}
+
 export function taskStateLabel(state: string, device?: string) {
   if (device === 'cuda' && state === 'queued') return 'GPU 排队中'
+  if (device === 'cpu' && state === 'running') return 'CPU 识别中'
   if (device === 'cuda' && state === 'running') return 'GPU 识别中'
   return ({ succeeded: '分析完成', failed: '分析失败', canceled: '分析已取消',
     running: '识别中', queued: '排队中', waiting_resources: '等待磁盘空间', cancel_requested: '取消中' } as Record<string, string>)[state] || state

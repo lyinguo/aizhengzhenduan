@@ -4,6 +4,7 @@ Workers need no browser connection or notification callback. Even an existing
 worker finishing while the browser is closed appears in this inbox on return.
 """
 from datetime import datetime, timezone
+from math import ceil
 from typing import Annotated
 from urllib.parse import urlencode
 
@@ -15,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.deps import get_current_user
 from app.core.errors import AppError
-from app.models.entities import Job, JobNotificationRead, Membership, Project, ShowcaseModel, Slide, User, utcnow
+from app.models.entities import Job, JobAttempt, JobNotificationRead, Membership, Project, ShowcaseModel, Slide, User, utcnow
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 ACTIVE = ("waiting_resources", "queued", "running", "cancel_requested")
@@ -36,6 +37,19 @@ def count(db, query):
 
 def timestamp(value):
     return value.replace(tzinfo=timezone.utc).isoformat() if value else None
+
+
+def remaining_seconds(job: Job, now: datetime) -> int | None:
+    """Estimate recognition time from this attempt, excluding time spent queued."""
+    if job.state != "running" or job.phase != "compute" or not job.started_at:
+        return None
+    if job.lease_until and job.lease_until <= now:
+        return None
+    done, total = job.done_units or 0, job.total_units or 0
+    elapsed = (now - job.started_at).total_seconds()
+    if elapsed < 5 or not 0 < done < total:
+        return None
+    return ceil(elapsed * (total - done) / done)
 
 
 def payload(job, read_at, slides, models):
@@ -65,15 +79,21 @@ def inbox(db: Annotated[Session, Depends(get_db)], user: Annotated[User, Depends
         (JobNotificationRead.job_id == Job.id) & (JobNotificationRead.user_id == user.id))
     rows = list(db.execute(recent.order_by(JobNotificationRead.read_at.is_(None).desc(),
         Job.finished_at.desc(), Job.id.desc()).limit(limit).offset(offset)))
-    active_rows = list(db.scalars(active.order_by(Job.created_at.desc(), Job.id.desc()).limit(10)))
-    all_jobs = [row[0] for row in rows] + active_rows
+    active_rows = db.execute(active.add_columns(JobAttempt.device_json).outerjoin(
+        JobAttempt, (JobAttempt.job_id == Job.id) & (JobAttempt.attempt == Job.attempt)
+    ).order_by(Job.created_at.desc(), Job.id.desc()).limit(10)).all()
+    all_jobs = [job for job, _ in rows] + [job for job, _ in active_rows]
     ids = {job.slide_id for job in all_jobs if job.slide_id}
     slides = dict(db.execute(select(Slide.id, Slide.name).where(Slide.id.in_(ids))).all()) if ids else {}
     models = dict(db.execute(select(ShowcaseModel.kind, ShowcaseModel.key).where(ShowcaseModel.visible.is_(True))).all())
     return {"user_id": user.id, "server_time": timestamp(snapshot),
             "active_count": count(db, active), "unread_count": count(db, unread), "total": count(db, completed),
             "items": [payload(job, read_at, slides, models) for job, read_at in rows],
-            "active": [payload(job, None, slides, models) for job in active_rows]}
+            "active": [{**payload(job, None, slides, models),
+                        "phase": job.phase,
+                        "actual_device": (device or job.actual_device_json or {}).get("type"),
+                        "remaining_seconds": remaining_seconds(job, snapshot)}
+                       for job, device in active_rows]}
 
 
 def mark(db, user_id, ids):

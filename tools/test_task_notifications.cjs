@@ -4,6 +4,12 @@ const scope={exports:{},window:{dispatchEvent(){}},Event}
 const source=ts.transpileModule(fs.readFileSync(path.join(root,'apps/web/src/lib/taskNotifications.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
 vm.runInNewContext(source,scope)
 const {notificationDelta,startTaskPolling,taskDestination}=scope.exports
+const {formatRemaining}=scope.exports
+assert.equal(formatRemaining(45,'zh'),'不到 1 分钟')
+assert.equal(formatRemaining(61,'zh'),'2 分钟')
+assert.equal(formatRemaining(3599,'zh'),'1 小时')
+assert.equal(formatRemaining(3780,'zh'),'1 小时 3 分钟')
+assert.equal(formatRemaining(7210,'en'),'2 h 1 min')
 const row=(id,state='succeeded',read_at=null)=>({id,state,read_at,kind:'tissue_semantic',project_id:'p',viewer_url:'/viewer?project=p&slide=s&analysis_job='+id,tasks_url:'/console/jobs?project=p'})
 const feed=items=>({user_id:'owner',items,unread_count:items.filter(x=>!x.read_at).length,active_count:0,active:[],server_time:new Date().toISOString()})
 assert.equal(notificationDelta(feed([row('old')]),null).initial,true)
@@ -43,12 +49,21 @@ async function test(){
  assert.equal(taskStateLabel('running','cuda'),'GPU 识别中')
  let hook=0
  const uiFeed=feed([row('completed'),{...row('failed','failed'),error_message:'GDC_UNAVAILABLE: real upstream error'}])
- uiFeed.active_count=1;uiFeed.active=[{...row('running','running'),done_units:12,total_units:100}]
+ uiFeed.active=[
+  {...row('running','running'),done_units:12,total_units:100,actual_device:'cpu',remaining_seconds:3780},
+  {...row('other','running'),phase:'compute',done_units:0,total_units:0,actual_device:'cuda'},
+  {...row('tiles','running'),phase:'pyramid',done_units:1,total_units:5},
+  {...row('in-queue','queued'),requested_device:'cuda',remaining_seconds:900},
+ ]
+ uiFeed.active_count=uiFeed.active.length
  const imports={react:{...React,useContext:()=>({feed:uiFeed,error:false,authenticated:true}),useState:initial=>[hook++===0?true:initial,()=>{}],useEffect:()=>{}},
   '../lib/api':{api:{},tokenStore:{get:()=>null}},'../lib/i18n':{t:value=>value,useI18n:()=>({locale:'zh'})},'./ui':{pushToast:()=>{}},'../lib/taskNotifications':scope.exports}
  const componentScope={exports:{},window:{isSecureContext:false},require:name=>Object.hasOwn(imports,name)?imports[name]:require(path.join(modules,name))}
  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,'apps/web/src/components/TaskNotifications.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,componentScope)
  const html=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(componentScope.exports.default)))
+ assert.match(html,/预计识别还需 1 小时 3 分钟/);assert.match(html,/CPU 识别中/);assert.match(html,/GPU 识别中/)
+ assert.match(html,/正在估算剩余时间/);assert.match(html,/正在生成图层/);assert.match(html,/GPU 排队中/)
+ assert.equal(html.split("预计识别还需").length,2)
  assert.match(html,/12\/100/);assert.match(html,/GDC_UNAVAILABLE: real upstream error/)
  assert.match(html,/analysis_job=completed/);assert.match(html,/analysis_job=failed/)
  assert.match(html,/全部标为已读/);assert.match(html,/完全关闭浏览器后/)

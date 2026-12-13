@@ -1334,5 +1334,11 @@
   "正在等待可用 GPU，空闲后自动开始，可离开本页。": "Waiting for a free GPU. Analysis will start automatically, even if you leave this page.",
   "GPU 暂未上线，提交后将排队等待。": "No GPU is online. New requests will wait in the queue.",
   "等待 GPU 空闲后自动开始": "Starts automatically when a GPU is free",
-  "按原始分辨率分块识别，输出完整 TIFF。可离开页面，在任务中心查看进度或取消。": "Processes tiles at native resolution and produces a complete TIFF. You can leave this page and track or cancel the job in Tasks."
+  "按原始分辨率分块识别，输出完整 TIFF。可离开页面，在任务中心查看进度或取消。": "Processes tiles at native resolution and produces a complete TIFF. You can leave this page and track or cancel the job in Tasks.",
+  "CPU 识别中": "Running on CPU",
+  "正在拼接结果": "Assembling results",
+  "正在生成图层": "Generating overlay tiles",
+  "正在整理结果": "Finalizing results",
+  "预计识别还需": "Estimated time left for analysis",
+  "正在估算剩余时间": "Estimating time remaining"
 }

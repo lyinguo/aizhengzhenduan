@@ -4,7 +4,7 @@ import { Bell, CheckCheck, ExternalLink, RefreshCw, X } from 'lucide-react'
 import { api, tokenStore } from '../lib/api'
 import { t, useI18n } from '../lib/i18n'
 import { pushToast } from './ui'
-import { startTaskPolling, refreshTaskNotifications, TASKS_CHANGED, taskDestination, taskStateLabel, type TaskFeed, type TaskNotice } from '../lib/taskNotifications'
+import { formatRemaining, startTaskPolling, refreshTaskNotifications, TASKS_CHANGED, taskDestination, taskStateLabel, type TaskFeed, type TaskNotice } from '../lib/taskNotifications'
 
 const Context = createContext<{feed: TaskFeed | null; error: boolean; authenticated: boolean}>({feed: null, error: false, authenticated: false})
 
@@ -63,6 +63,18 @@ export function TaskNotificationProvider({children}: {children: ReactNode}) {
   return <Context.Provider value={{feed, error, authenticated: Boolean(token)}}>{children}</Context.Provider>
 }
 
+function RemainingTime({item}: {item: TaskNotice}) {
+  const {locale} = useI18n()
+  if (item.state !== 'running') return null
+  const seconds = item.remaining_seconds
+  const label = item.phase === 'assemble' ? t('正在拼接结果')
+    : item.phase === 'pyramid' ? t('正在生成图层')
+    : item.total_units > 0 && item.done_units >= item.total_units ? t('正在整理结果')
+    : seconds && seconds > 0 ? `${t('预计识别还需')} ${formatRemaining(seconds, locale)}`
+    : t('正在估算剩余时间')
+  return <p className="mt-1 font-medium tabular-nums text-pine-700">{label}</p>
+}
+
 export default function TaskNotifications() {
   useI18n()
   const {feed, error, authenticated} = useContext(Context)
@@ -118,9 +130,10 @@ export default function TaskNotifications() {
         {!feed && !error ? <p className="text-xs text-ink-400">{t('正在加载任务通知')}</p> : null}
         {active > 0 ? <h3 className="mb-2 text-xs font-semibold text-pine-700">{t('后台处理中')} · {active}</h3> : null}
         {(feed?.active || []).map(item => <Link key={item.id} to={taskDestination(item)} onClick={() => setOpen(false)} className="mb-2 block rounded-xl bg-pine-50 p-3 text-xs">
-          <span className="font-medium">{t(item.kind)} · {item.id.slice(0,8)}</span><span className="float-right">{t(taskStateLabel(item.state, item.requested_device))}</span>
+          <span className="font-medium">{t(item.kind)} · {item.id.slice(0,8)}</span><span className="float-right">{t(taskStateLabel(item.state, item.state === 'running' ? item.actual_device ?? undefined : item.requested_device))}</span>
           <p className="mt-1 truncate text-ink-500">{item.slide_name}</p>
           {item.total_units > 0 ? <p className="mt-1 tabular-nums">{item.done_units}/{item.total_units} · {Math.min(100, Math.floor(item.done_units/item.total_units*100))}%</p> : null}
+          {!error && <RemainingTime item={item} />}
         </Link>)}
         <h3 className="my-2 text-xs font-semibold">{t('最近任务结果')}</h3>
         {(feed?.items || []).map(item => <Link key={item.id} to={taskDestination(item)} onClick={() => void read(item)} className={`mb-2 block rounded-xl border p-3 text-xs ${item.read_at ? 'border-sand-200' : 'border-pine-600/30 bg-sand-50'}`}>

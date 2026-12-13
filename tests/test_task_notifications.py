@@ -13,7 +13,7 @@ from sqlalchemy.pool import StaticPool
 from app.core.db import Base, get_db
 from app.core.deps import get_current_user
 from app.core.errors import install_error_handlers
-from app.models.entities import Job, JobNotificationRead, Membership, Project, ShowcaseModel, Slide, User, utcnow
+from app.models.entities import Job, JobAttempt, JobNotificationRead, Membership, Project, ShowcaseModel, Slide, User, utcnow
 from app.routers import notifications
 
 
@@ -47,6 +47,48 @@ def context():
         with TestClient(app) as client:
             yield SimpleNamespace(**locals())
     engine.dispose()
+
+
+def test_inbox_estimates_only_running_attempt_and_reports_real_device(context, monkeypatch):
+    c = context
+    now = utcnow()
+    monkeypatch.setattr(notifications, "utcnow", lambda: now)
+    job = c.running
+    job.created_at = now - timedelta(days=1)
+    job.attempt = 2
+    job.phase = "compute"
+    job.started_at = now - timedelta(seconds=120)
+    job.done_units, job.total_units = 20, 100
+    for number, device in [(1, "cpu"), (2, "cuda")]:
+        c.db.add(JobAttempt(job_id=job.id, attempt=number, device_json={"type": device}))
+    c.db.commit()
+
+    def active():
+        response = c.client.get("/notifications/jobs").json()
+        assert len(response["active"]) == 1
+        assert all("remaining_seconds" not in row for row in response["items"])
+        return response["active"][0]
+
+    assert active()["actual_device"] == "cuda"
+    assert active()["remaining_seconds"] == 480
+    job.done_units = 50
+    c.db.commit()
+    assert active()["remaining_seconds"] == 120
+    for state in ["waiting_resources", "queued", "cancel_requested"]:
+        job.state = state
+        c.db.commit()
+        assert active()["remaining_seconds"] is None
+
+
+@pytest.mark.parametrize("phase,elapsed,done,total", [
+    ("compute", 0, 1, 10), ("compute", 60, 0, 100), ("compute", 60, 1, 0),
+    ("compute", 60, 10, 10), ("assemble", 3600, 10, 30), ("pyramid", 3600, 10, 30),
+])
+def test_no_eta_for_incomplete_samples_or_changed_units(phase, elapsed, done, total):
+    now = utcnow()
+    job = Job(state="running", phase=phase, started_at=now - timedelta(seconds=elapsed),
+              done_units=done, total_units=total)
+    assert notifications.remaining_seconds(job, now) is None
 
 
 def test_real_queue_state_changes_are_visible_after_page_disconnect(context):
