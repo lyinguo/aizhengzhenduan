@@ -13,9 +13,7 @@ export function CoverageCatalog({ section, organs, slides }: { section?: PortalS
   const title = section?.title && section.title !== '看见覆盖，也看见积累' ? section.title : '器官、癌种与可浏览切片'
   return <section id="coverage" className="scroll-mt-16 border-b border-sand-300/70">
     <div className="lamina-container py-8 lg:py-10">
-      <p className="font-mono text-xs tracking-[0.2em] text-ink-300">01</p>
       <h2 className="mt-3 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{t(title)}</h2>
-      <p className="mt-3 max-w-3xl text-sm leading-relaxed text-ink-500">{t('这里区分配置的器官癌种目录与当前真正可打开的切片；标注数量和类别分布统一放在02。')}</p>
       <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label={t('覆盖与切片数量')}>
         {[
           ['配置器官', counts.organs], ['配置癌种', counts.cancerTypes],
@@ -42,7 +40,7 @@ export function CoverageCatalog({ section, organs, slides }: { section?: PortalS
           </li>
         })}
       </ul>
-      <p className="mt-6 text-sm"><PortalLink href="#models" className="font-medium text-pine-700 underline underline-offset-4">{t('前往03选择真实切片与模型')} →</PortalLink></p>
+      <p className="mt-6 text-sm"><PortalLink href="#models" className="font-medium text-pine-700 underline underline-offset-4">{t('返回切片选择')} →</PortalLink></p>
     </div>
   </section>
 }

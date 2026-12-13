@@ -106,15 +106,19 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence }: 
   }
   return (
     <section className="space-y-3 border-t border-sand-300 pt-4" aria-label={t("科研报告与历史")}>
-      <h3 className="text-sm font-semibold">{t("科研报告与历史")}</h3>
-      <p className="text-xs text-ink-500">{t("当前范围：")}{t(roi ? '当前 ROI' : '整张切片')} {t("· 引擎：")}{t(engine)}</p>
+      <h3 className="text-sm font-semibold">{t("分析报告")}</h3>
+      <p className="text-xs text-ink-500">{t("当前范围：")}{t(roi ? '当前 ROI' : '整张切片')}</p>
+      <details className="text-xs text-ink-500"><summary className="cursor-pointer">{t('补充资料与生成设置')}</summary>
+      <p className="mt-2">{t('生成引擎')}：{engine}</p>
       <label className="block text-xs">{t("补充资料（可选，未经核验）")}<textarea aria-label={t("补充临床资料")} maxLength={4000} value={context} onChange={(event) => setContext(event.target.value)}
           className="mt-1 w-full rounded-lg border border-sand-300 bg-white p-2" rows={3} />
       </label>
+      </details>
       <p className="text-[11px] text-ink-400">{t(configured ? (external ? '生成报告时，当前统计与补充资料会发送至管理员配置的解读服务。' : '本机语言模型依据已有分析证据生成报告；资料不发送到外部模型服务，内容须人工复核。') : '当前使用本机规则引擎整理已有指标，未配置生成式模型；补充资料仅原样记录。')}</p>
-      <Button onClick={() => void create()} disabled={busy || !results.length} loading={busy}>{t("生成完整报告")}</Button>
+      <Button onClick={() => void create()} disabled={busy || !results.length || detail?.state === 'queued' || detail?.state === 'running'} loading={busy}>{t("生成报告")}</Button>
       {t(error ? <ErrorNotice error={error} /> : null)}
-      <div className="flex items-center justify-between text-xs"><span>{t("历史报告 · 保留")}{t(retention)} {t("小时")}</span>
+      <details className="text-xs"><summary className="cursor-pointer text-ink-500">{t('历史报告')} · {items.length}</summary>
+      <div className="mt-2 flex items-center justify-between text-xs"><span>{t("历史报告 · 保留")}{t(retention)} {t("小时")}</span>
         <Button size="sm" variant="ghost" onClick={() => void refresh().catch(setError)}>{t("刷新")}</Button></div>
       <div className="max-h-44 space-y-1 overflow-auto">
         {t(!items.length ? <p className="text-xs text-ink-400">{t("暂无历史报告")}</p> : null)}
@@ -125,19 +129,24 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence }: 
           {t(STATES[item.state])} · {t(item.scope.type === 'roi' ? '当前 ROI' : '整张切片')}<br />{t(new Date(item.created_at).toLocaleString())}
         </button>))}
       </div>
+      </details>
       {selected ? <Button size="sm" variant="ghost" onClick={() => { setTranslationFallback(false); setShowOriginal((value) => !value) }}>{t(showOriginal ? '返回当前语言' : '查看原文')}</Button> : null}
       {translationFallback ? <p role="status" className="text-xs text-coral-600">{t('语言版本暂不可用，已显示已保存原文；可重试当前语言。')}</p> : null}
       {loadingReport ? <p role="status" className="text-xs text-ink-400">{t('正在加载报告及语言版本…')}</p> : null}
+      {detail && !detail.result && !loadingReport ? <p role="status" className="text-xs text-pine-700">{t('报告状态')}：{t(STATES[detail.state])}</p> : null}
       {t(detail?.error_message ? <p role="alert" className="text-xs text-coral-600">{t(detail.error_message)}</p> : null)}
       {t(detail?.result ? <article className="space-y-3" aria-label={t("完整报告预览")}>
-        <p className="text-xs">{t(detail.result.engine)}</p>
-        <div className="flex flex-wrap gap-2">{t((['pdf', 'md', 'html'] as const).map((format) =>
-          <Button key={format} size="sm" disabled={busy} onClick={() => void exportFile(format)}>{t(`导出 ${format.toUpperCase()}`)}</Button>))}
-          <a className="rounded-lg border border-pine-600 px-3 py-1 text-xs text-pine-700" href={reportPrintUrl(selected, showOriginal ? undefined : locale)} target="_blank" rel="noopener noreferrer">{t('打印报告')}</a></div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" disabled={busy} onClick={() => void exportFile('pdf')}>{t('导出 PDF')}</Button>
+          <a className="rounded-lg border border-pine-600 px-3 py-1 text-xs text-pine-700" href={reportPrintUrl(selected, showOriginal ? undefined : locale)} target="_blank" rel="noopener noreferrer">{t('打印报告')}</a>
+          <details className="text-xs"><summary className="cursor-pointer text-ink-500">{t('其他格式')}</summary>
+            <div className="mt-2 flex gap-2">{(['md', 'html'] as const).map(format => <Button key={format} size="sm" disabled={busy} onClick={() => void exportFile(format)}>{format.toUpperCase()}</Button>)}</div>
+          </details>
+        </div>
         {detail.result.translation?.machine_translation ? <p className="text-xs text-ink-500">{t('机器翻译须人工复核，原始报告已保留。')}</p> : null}
         <p className="whitespace-pre-wrap text-xs leading-relaxed">{reportText(detail.result.narrative)}</p>
         {detail.result.measurements?.length ? <div className="overflow-auto">
-          <h4 className="text-xs font-semibold">{t('原始分析指标（直接来自结果，不由语言模型生成）')}</h4>
+          <h4 className="text-xs font-semibold">{t('原始分析指标')}</h4>
           <table className="mt-2 w-full text-left text-xs"><thead><tr><th>{t('证据')}</th><th>{t('指标')}</th><th>{t('数值')}</th></tr></thead>
             <tbody>{detail.result.measurements.map((row, i) => <tr key={i} className="border-t border-sand-200">
               <td className="py-1">{row.evidence_id}</td><td>{reportText(row.label)}</td><td>{row.value}{reportText(row.unit)}</td>
@@ -162,12 +171,12 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence }: 
           <figcaption className="text-[11px] text-ink-500">{t(evidence.kind)} · {reportText(evidence.caption)}<br />
             X {t(evidence.geometry.min_x)} · Y {t(evidence.geometry.min_y)} · {t(evidence.geometry.max_x - evidence.geometry.min_x)} × {t(evidence.geometry.max_y - evidence.geometry.min_y)} px
           </figcaption>
-          {evidence.selection ? <div className="space-y-1 text-[11px] text-ink-500">
+          {evidence.selection ? <details className="space-y-1 text-[11px] text-ink-500"><summary className="cursor-pointer">{t('选择依据')}</summary>
             <p>{t('选择依据：')}{reportText(evidence.selection.description)}</p>
             <p>{t('来源分析任务')}：{evidence.selection.source_job_id}</p>
             <p>{t('窗口评分：')}{evidence.selection.score_unit === 'fraction' ? `${(evidence.selection.score * 100).toFixed(2)}%` : evidence.selection.score}</p>
             <p>{reportText(evidence.selection.limitation)}</p>
-          </div> : null}
+          </details> : null}
           {onLocateEvidence ? <Button size="sm" onClick={() => onLocateEvidence(evidence.geometry, evidence.kind)}>{t('定位证据区域')}</Button> : null}
         </figure>))}
         <p className="text-xs text-coral-600">{reportText(detail.result.disclaimer)}</p>

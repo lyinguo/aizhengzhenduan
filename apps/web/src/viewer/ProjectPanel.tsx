@@ -73,22 +73,22 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       <h2 className="text-sm font-semibold text-pine-700">{t('模型识别')}</h2>
       <span role="status" aria-label={t('识别状态')} className="rounded-full border border-pine-600/30 bg-white px-3 py-1 text-xs text-pine-700">{t(status)}</span>
     </div>
-    <p className="text-xs text-ink-500">{t('默认识别整张切片，点击开始识别后运行。需要局部分析时再框选 ROI；完成后显示结果，不改变缩放。')}</p>
-    <div className="grid items-end gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_90px_auto]">
-      <Field label={t('选择模型')}><Select aria-label={t('选择模型')} value={kind} disabled={creating} onChange={event => { setKind(event.target.value); onKindChange?.(event.target.value) }}>
-        {kinds.map(item => <option key={item.kind} value={item.kind}>{t(item.label)}</option>)}
-      </Select></Field>
+    <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto]">
       <Field label={t('识别范围')}><Select aria-label={t('识别范围')} value={scope} disabled={busy} onChange={event => setScope(event.target.value as typeof scope)}>
         <option value="whole_slide">{t('整张切片（默认）')}</option><option value="rect" disabled={current?.supports_roi === false}>{t('当前 ROI（局部）')}</option>
       </Select></Field>
-      <Field label={t('设备')}><Select aria-label={t('设备')} value={device} disabled={busy} onChange={event => setDevice(event.target.value as typeof device)}><option value="cpu">CPU</option><option value="cuda" disabled={!current?.available_devices?.includes('cuda')}>{t(current?.available_devices?.includes('cuda') ? 'CUDA' : 'CUDA（当前不可用）')}</option></Select></Field>
+      <Field label={t('模型版本')}><Select aria-label={t('模型版本')} value={version} disabled={busy || !current?.model_versions?.length} onChange={e=>setVersion(e.target.value)}><option value="">{current?.current_model ? t('当前默认模型')+' · '+current.current_model.version : t('当前配置模型（资源未核验）')}</option>{current?.model_versions?.map(v=><option value={v.model_version_id} key={v.model_version_id}>{t(v.origin === 'installed' ? '已安装权重' : '已上架训练版本')} · {v.model_name} · {v.version}</option>)}</Select></Field>
       <Button size="sm" variant="primary" onClick={submit} loading={creating} disabled={busy || Boolean(issue) || (scope === 'rect' && current?.supports_roi === false)}
         icon={result?.kind === kind ? <RefreshCw className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}>
         {t(creating ? '正在提交' : checkingJob ? '正在查询任务' : isAnalysisBusy(pendingJob) ? '任务处理中' : wholeSlideBlocked ? '整片暂不可运行' : result?.kind === kind ? '重新识别' : '开始识别')}
       </Button>
     </div>
-    <div className="flex flex-wrap items-center gap-2 text-xs">
-      <Field label={t('模型版本')}><Select aria-label={t('模型版本')} value={version} disabled={busy || !current?.model_versions?.length} onChange={e=>setVersion(e.target.value)}><option value="">{current?.current_model ? t('当前默认模型')+' · '+current.current_model.version : t('当前配置模型（资源未核验）')}</option>{current?.model_versions?.map(v=><option value={v.model_version_id} key={v.model_version_id}>{t(v.origin === 'installed' ? '已安装权重' : '已上架训练版本')} · {v.model_name} · {v.version} · {v.weights_sha256.slice(0,8)}</option>)}</Select></Field>
+    <details className="text-xs text-ink-500"><summary className="cursor-pointer font-medium text-pine-700">{t('更多设置与模型信息')}</summary>
+    <div className="mt-3 flex flex-wrap items-end gap-2 text-xs">
+      <Field label={t('选择模型')}><Select aria-label={t('选择模型')} value={kind} disabled={busy} onChange={event => { setKind(event.target.value); onKindChange?.(event.target.value) }}>
+        {kinds.map(item => <option key={item.kind} value={item.kind}>{t(item.label)}</option>)}
+      </Select></Field>
+      <Field label={t('设备')}><Select aria-label={t('设备')} value={device} disabled={busy} onChange={event => setDevice(event.target.value as typeof device)}><option value="cpu">CPU</option><option value="cuda" disabled={!current?.available_devices?.includes('cuda')}>{t(current?.available_devices?.includes('cuda') ? 'CUDA' : 'CUDA（当前不可用）')}</option></Select></Field>
       <Button size="sm" variant="secondary" disabled={busy||!onRefreshModels} loading={refreshingModels} onClick={onRefreshModels}>{t('刷新可用版本')}</Button>
       <span>{t('当前演示模型')}：{current?.current_model ? current.current_model.model_name+' · '+current.current_model.version : t('原始配置')}</span>
       <Button size="sm" variant="secondary" onClick={() => { setScope('rect'); onDrawRoi?.() }} disabled={busy || current?.supports_roi === false} icon={<Scan className="h-3.5 w-3.5" />}>{t(roi ? '重新框选区域' : '框选识别区域')}</Button>
@@ -108,13 +108,14 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
         <Link to={'/console/releases?kind='+encodeURIComponent(kind)+'&environment='+(current?.model_environment||'production')} target="_blank" rel="noreferrer">{t('评估通过后上架')}</Link>
       </div>
     </details>
-    {issue ? <p role="status" className="text-xs text-coral-600">{t(issue)}</p> : null}
     {current?.scope_note ? <p className="text-[11px] leading-relaxed text-ink-500">{t(current.scope_note)}</p> : null}
     {saved ? <p className="text-xs text-pine-700">{t('当前显示的保存结果')}：X {saved.x} · Y {saved.y} · {saved.width} × {saved.height} px · {t('覆盖全片')} {(saved.width * saved.height / (slide.width * slide.height) * 100).toFixed(4)}%。{t('未分析区域保留原图，不代表阴性或漏检。')}{!sameRegion && roi ? ' ' + t('当前框选区域与保存结果不同，需点击开始或重新识别。') : ''}</p> : null}
+    </details>
+    {issue ? <p role="status" className="text-xs text-coral-600">{t(issue)}</p> : null}
     {error ? <p role="alert" className="rounded-lg border border-coral-600/30 bg-white p-2 text-xs text-coral-600">{t(error)}</p> : null}
-    {!result && !pendingJob && !checkingJob ? <p className="text-xs text-pine-700">{t('本片尚无保存结果。选择可用模型后点击开始识别，完成后会自动加载实际结果图层。')}</p> : null}
+    {!result && !pendingJob && !checkingJob ? <p className="text-xs text-pine-700">{t('本片尚无保存结果，点击开始识别后运行。')}</p> : null}
     {pendingJob ? <div aria-label={t('当前任务进度')} className="rounded-lg border border-sand-300 bg-white p-2 text-xs">
-      <p className="mb-2 text-pine-700">{t('任务在服务器后台执行，离开页面仍会继续；可在顶部任务与通知或后台任务中心查看。')}</p>
+      <p className="mb-2 text-pine-700">{t('任务在后台继续，可在顶部通知查看进度。')}</p>
       <div className="flex flex-wrap justify-between gap-2"><span>{t(pendingJob.kind_label || pendingJob.kind)} · {pendingJob.id.slice(0, 8)}</span><span>{t(analysisStatus(pendingJob, pendingJob.kind, null, false))}{progress !== null ? ` · ${progress}% (${pendingJob.done_units || 0}/${pendingJob.total_units})` : ''}</span></div>
       {progress !== null ? <div role="progressbar" aria-label={t('识别进度')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-2 h-1.5 overflow-hidden rounded-full bg-sand-200"><div className="h-full bg-pine-600 transition-all" style={{width: `${progress}%`}} /></div> : null}
       {disk ? <div aria-label={t('磁盘空间账目')} className="mt-2 space-y-1 text-ink-600">

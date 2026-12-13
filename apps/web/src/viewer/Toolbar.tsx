@@ -43,9 +43,10 @@ interface ToolButtonProps {
   active?: boolean
   disabled?: boolean
   onClick: () => void
+  compact?: boolean
 }
 
-function ToolButton({ label, hint, icon, active, disabled, onClick }: ToolButtonProps) {
+function ToolButton({ label, hint, icon, active, disabled, onClick, compact }: ToolButtonProps) {
   useI18n()
   return (
     <button
@@ -60,7 +61,7 @@ function ToolButton({ label, hint, icon, active, disabled, onClick }: ToolButton
       }`}
     >
       {t(icon)}
-      <span>{t(label)}</span>
+      <span className={compact ? 'sr-only' : undefined}>{t(label)}</span>
     </button>
   )
 }
@@ -119,25 +120,26 @@ export default function Toolbar({
       <span className="mx-1 h-5 w-px shrink-0 bg-sand-300" />
 
       <ToolButton
-        label={t("框选 ROI")}
+        label={t("框选区域")}
         hint="框选 ROI（Esc 退出）"
         icon={<Scan className="h-4 w-4" />}
         active={roiTool}
         disabled={disabled}
         onClick={onRoiToolToggle}
       />
-      <ToolButton
+      {hasRoi ? <ToolButton
         label={t("清除 ROI")}
         hint="清除 ROI"
         icon={<Eraser className="h-4 w-4" />}
         disabled={disabled || !hasRoi}
         onClick={onClearRoi}
-      />
+      /> : null}
 
       <span className="mx-1 h-5 w-px shrink-0 bg-sand-300" />
 
       <ToolButton
         label={t("放大")}
+        compact
         hint="放大（+）"
         icon={<ZoomIn className="h-4 w-4" />}
         disabled={disabled}
@@ -145,20 +147,14 @@ export default function Toolbar({
       />
       <ToolButton
         label={t("缩小")}
+        compact
         hint="缩小（-）"
         icon={<ZoomOut className="h-4 w-4" />}
         disabled={disabled}
         onClick={onZoomOut}
       />
       <ToolButton
-        label={t("适应窗口")}
-        hint="适应窗口"
-        icon={<Maximize2 className="h-4 w-4" />}
-        disabled={disabled}
-        onClick={onFitWindow}
-      />
-      <ToolButton
-        label={t("回到全片")}
+        label={t("复位")}
         hint="回到全片（0）"
         icon={<Home className="h-4 w-4" />}
         disabled={disabled}
@@ -173,7 +169,13 @@ export default function Toolbar({
         disabled={disabled}
         onClick={onFullscreenToggle}
       />
-      <ToolButton label={t('使用指南')} icon={<CircleHelp className="h-4 w-4" />} onClick={onHelp} />
+      <details className="relative text-xs text-ink-500">
+        <summary className="cursor-pointer rounded-lg px-2.5 py-2 hover:bg-pine-50">{t('更多工具')}</summary>
+        <div className="absolute left-0 top-full z-30 mt-1 min-w-36 rounded-xl border border-sand-300 bg-white p-2 shadow-panel">
+          <ToolButton label={t('适应窗口')} icon={<Maximize2 className="h-4 w-4" />} disabled={disabled} onClick={onFitWindow} />
+          <ToolButton label={t('使用指南')} icon={<CircleHelp className="h-4 w-4" />} onClick={onHelp} />
+        </div>
+      </details>
       <div
         className="ml-auto flex shrink-0 items-center gap-2 rounded-lg bg-pine-50 px-3 py-2 text-xs text-ink-400"
         aria-label={t("当前倍率")}

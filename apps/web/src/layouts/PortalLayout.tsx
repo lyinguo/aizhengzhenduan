@@ -37,7 +37,7 @@ interface PortalSettings {
 
 /** 门户外壳：顶部导航 + 页脚。导航与页脚内容来自后台 CMS（/portal）。 */
 export default function PortalLayout() {
-  const { locale } = useI18n()
+  useI18n()
   const location = useLocation()
   const [settings, setSettings] = useState<PortalSettings>({})
   const [mobileOpen, setMobileOpen] = useState(false)

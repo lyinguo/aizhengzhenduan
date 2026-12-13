@@ -8,7 +8,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { PanelRightOpen } from 'lucide-react'
 import { api, ApiError } from '../../lib/api'
-import { PLATFORM_NAME } from '../../lib/branding'
 import { refreshTaskNotifications } from '../../lib/taskNotifications'
 import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
 import InfoBar from '../../viewer/InfoBar'
@@ -675,15 +674,9 @@ export default function ViewerPage() {
   )
 
   return (
-    <section ref={fullscreen.ref} id="workspace" data-fullscreen-mode={fullscreen.mode} className={`lamina-container py-7 lg:py-9 ${fullscreen.active ? 'viewer-fullscreen' : ''}`}>
-      <div className="viewer-heading mb-6 flex flex-wrap items-center justify-between gap-4">
-        <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">{PLATFORM_NAME} · {t('数字病理科研工作台')}</p>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-pine-700">{t('同一切片，五重洞察')}</h1>
-          <p className="mt-2 text-sm text-ink-500">{t('选择模型，默认整图识别；也可框选局部分析，保存结果后切换对照和复核。')}</p></div>
-        <div className="space-y-1 text-right">
-          <Button disabled={!tour.available} onClick={handleModelPlayback} className="rounded-full bg-pine-600 px-6 text-white hover:bg-pine-700">{t(tour.running ? '暂停演示' : '播放多模态演示')}</Button>
-          <p className="text-xs text-ink-400">{t('播放保持当前视野')}</p>
-        </div>
+    <section ref={fullscreen.ref} id="workspace" data-fullscreen-mode={fullscreen.mode} className={`lamina-container py-4 ${fullscreen.active ? 'viewer-fullscreen' : ''}`}>
+      <div className="viewer-heading mb-4">
+        <h1 className="text-xl font-semibold text-ink">{t('阅片工作台')}</h1>
       </div>
       <div className={`viewer-grid grid items-start gap-5 ${panelOpen ? 'lg:grid-cols-[minmax(0,1fr)_330px]' : ''}`}>
       <div className="viewer-main min-w-0 overflow-hidden rounded-2xl border border-white bg-white/70 shadow-card">
@@ -700,10 +693,11 @@ export default function ViewerPage() {
         onSaveView={handleSaveView}
         saving={saving}
         onTogglePanel={() => setDrawerOpen(true)}
+        extraActions={!isProject ? <SlidePicker onSelect={(id) => { stopPlayback(); handleSlideChange(id) }} /> : null}
       />
 
       {slide?.levels.source?.provider === 'NCI-GDC' ? <div role="status" aria-label={t('公开原片来源')} className="border-b border-sand-300 bg-pine-50 px-3 py-2 text-xs leading-relaxed text-pine-700">
-        <strong>{t('GDC公开真实切片')}</strong> · {t('按需读取官方原片瓦片，加载速度取决于网络；未运行模型时不显示分析结果。')}{' '}
+        <strong>{t('公开研究切片')}</strong> · {t('原片按需加载。')}{' '}
         <a href={slide.levels.source.source_url} target="_blank" rel="noreferrer" className="underline">{t('查看GDC原始资料')}</a>
       </div> : null}
       <ModelTabs
@@ -715,7 +709,6 @@ export default function ViewerPage() {
         onSelect={(key) => { stopPlayback(); handleModelSelect(key) }}
       />
 
-      {!isProject ? <div className="border-b border-sand-300 px-3 py-2"><SlidePicker onSelect={(id) => { stopPlayback(); handleSlideChange(id) }} /></div> : null}
       {slide ? kindsLoading ? <div className="p-3"><Spinner label={t('正在检查模型与分析权限…')} /></div> : kinds.length ? <ProjectPanel
         key={`${source?.mode}:${source?.slideId}`}
         kinds={kinds} defaultKind={activeModel?.kind || ''} roi={roi} slide={slide}
@@ -753,9 +746,9 @@ export default function ViewerPage() {
         {coverage ? <div role="status" aria-label={t('结果覆盖范围')} className="viewer-result-coverage flex flex-wrap items-center justify-between gap-2 border-b border-sand-300 bg-pine-50 px-3 py-2 text-xs text-pine-700">
           <div className="space-y-1">
             <p><strong>{t(coverage.partial ? '局部结果已保存' : '整片结果已保存')}</strong> · {coverage.bounds.width} × {coverage.bounds.height} px · {t('覆盖全片')} {(coverage.fraction * 100).toFixed(4)}%</p>
-            <p>{coverage.partial ? <>{t('仅已分析区域有预测结果；整片视野下小区域可能看不清，请点击查看已保存结果。')} · X {coverage.bounds.x} · Y {coverage.bounds.y}</> : t('已保存结果覆盖整张切片。')}{' '}{t('切换模型和显示模式保持当前视野。')}</p>
+            {coverage.partial ? <p>{t('未分析区域不代表阴性。')}</p> : null}
           </div>
-          <button type="button" onClick={handleLocateStainRegion} className="shrink-0 rounded-lg border border-pine-600 px-2 py-1">{t('查看已保存结果（定位并叠加）')}</button>
+          <button type="button" onClick={handleLocateStainRegion} aria-label={t('查看已保存结果（定位并叠加）')} className="shrink-0 rounded-lg border border-pine-600 px-2 py-1">{t('定位结果')}</button>
         </div> : null}
         <div className="viewer-stage relative h-[520px] min-h-[360px] min-w-0 bg-canvas lg:h-[560px]" onPointerDown={stopPlayback} onWheel={stopPlayback}>
           {t(canvas())}
@@ -771,19 +764,23 @@ export default function ViewerPage() {
           ) : null)}
         </div>
 
-        {!result && slide ? <div className="viewer-empty border-t border-sand-300 p-4 text-sm text-ink-500">{t('当前切片没有此模型的已保存结果。')} <button type="button" className="text-pine-700 underline" onClick={() => { setPanelTab('analysis'); setPanelOpen(true); setDrawerOpen(true); document.getElementById('model-analysis-controls')?.scrollIntoView({behavior: 'smooth', block: 'center'}) }}>{t('在当前切片上发起真实分析')}</button></div> : null}
       </div>
       {panelOpen && slide ? <div onPointerDown={stopPlayback} className="viewer-panel hidden h-[820px] min-w-0 overflow-hidden rounded-2xl border border-white shadow-card lg:block">{panel}</div> : null}
       </div>
-      <section className="viewer-guide mt-6 rounded-2xl border border-sand-300 bg-white/60 p-5" aria-label={t('操作导览')}>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <details className="viewer-guide mt-4 rounded-xl border border-sand-300 bg-white/60 p-4" aria-label={t('操作导览')}>
+        <summary className="cursor-pointer text-sm text-ink-500">{t('操作帮助与导览')}</summary>
+        <div className="mt-4 mb-4 flex flex-wrap items-center justify-between gap-3">
           <div><h2 className="text-sm font-semibold text-pine-700">{t('连续四步导览')}</h2><p className="mt-1 text-xs text-ink-500">{t('单独启动后会缩放视野；手动操作会停止导览。')}</p></div>
           <div className="flex items-center gap-2"><Button disabled={!guide.available} onClick={handleGuidePlayback} size="sm">{t(guide.running ? '暂停导览' : guide.finished ? '重新播放导览' : guide.phase >= 0 ? '继续导览' : '播放四步导览')}</Button>
             <Button disabled={guide.phase < 0} onClick={guide.stop} size="sm" variant="secondary">{t('停止导览')}</Button></div>
         </div>
         <p role="status" aria-label={t('导览进度')} className="mb-3 text-xs text-ink-500">{t(guide.finished ? '导览已完成' : guide.phase < 0 ? '导览未启动' : guide.running ? '导览播放中' : '导览已暂停')}{guide.phase >= 0 ? ` · ${guide.phase + 1}/4 · ${t(TOUR_PHASES[guide.phase])}` : ''}</p>
         <div className="grid gap-3 sm:grid-cols-4">{TOUR_PHASES.map((phase, index) => <button key={phase} type="button" disabled={!guide.available} aria-pressed={guide.phase === index} onClick={() => handleGuideStep(index)} className={`rounded-xl border p-4 text-left hover:border-pine-600 disabled:opacity-40 ${guide.phase === index ? 'border-pine-600 bg-pine-50' : 'border-sand-300 bg-white'}`}><span className="text-xs text-ink-400">0{index + 1}</span><span className="mt-1 block text-sm font-semibold text-pine-700">{t(phase)}</span></button>)}</div>
-      </section>
+        <div className="mt-3 flex items-center gap-3 text-xs text-ink-500">
+          <Button size="sm" variant="secondary" disabled={!tour.available} onClick={handleModelPlayback}>{t(tour.running ? '暂停轮播' : '轮播已有模型结果')}</Button>
+          <span>{t('播放保持当前视野')}</span>
+        </div>
+      </details>
 
       <ViewerHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
       {t(drawerOpen && slide ? (

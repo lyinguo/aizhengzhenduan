@@ -1,5 +1,5 @@
 /** AI 辅助解读：findings / observations / suggestions / limitations 与免责声明。 */
-import { Sparkles } from 'lucide-react'
+import { FileText } from 'lucide-react'
 import { Button, ErrorNotice, Spinner } from '../components/ui'
 import { formatDateTime } from './format'
 import type { Interpretation } from './types'
@@ -54,10 +54,10 @@ export default function InterpretationPanel({
           className="mt-2 w-full"
           onClick={onInterpret}
           loading={loading}
-          icon={<Sparkles className="h-3.5 w-3.5" />}
-          aria-label={t("生成 AI 辅助解读")}
+          icon={<FileText className="h-3.5 w-3.5" />}
+          aria-label={t("生成解读")}
         >
-          {t(data ? '重新生成解读' : '生成 AI 辅助解读')}
+          {t(data ? '重新生成解读' : '生成解读')}
         </Button>
       </div>
 
@@ -104,7 +104,7 @@ export default function InterpretationPanel({
 
       {t(!data && !loading && !error ? (
         <p className="text-xs leading-relaxed text-ink-400">
-          {t("点击上方按钮，基于当前切片已发布的结果生成结构化科研辅助解读。")}</p>
+          {t('根据已有结果整理指标与观察，内容须复核。')}</p>
       ) : null)}
     </div>
   )

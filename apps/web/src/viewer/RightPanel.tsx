@@ -9,10 +9,10 @@ import InterpretationPanel from './InterpretationPanel'
 import ProjectPanel from './ProjectPanel'
 import ReportPanel from './ReportPanel'
 import IntensityDistribution from './IntensityDistribution'
+import { analysisName } from '../lib/clinicalPresentation'
 import { resultLegend, statisticClassKey } from './layerSelection'
 import {
   deviceLabel,
-  modelDisplayName,
   formatAreaMm2,
   formatInt,
   formatMicrons,
@@ -326,9 +326,11 @@ function StatsTab({ result, visibleClasses, onSelectClass, intensityRange, onSel
   if (kind === 'virtual_her2' || kind === 'virtual_shg') return <div className="space-y-3">
     <IntensityDistribution key={result.job_id} summary={summary} selected={intensityRange} onSelect={onSelectIntensity} />
     <p className="text-xs text-coral-600">{t(summary.note)}</p>
+    <details className="text-xs text-ink-500"><summary className="cursor-pointer">{t('计算详情')}</summary>
     <StatRow label={t('原任务输出像素')} value={formatInt(summary.output_pixels)} />
     <StatRow label={t('耗时')} value={`${summary.elapsed_seconds}s`} />
     <p className="break-all text-[11px] text-ink-500">SHA-256: {summary.model?.weights_sha256}</p>
+    </details>
   </div>
 
   if (kind === 'tissue_mask') {
@@ -440,8 +442,11 @@ function StatsTab({ result, visibleClasses, onSelectClass, intensityRange, onSel
             label={t("密度")}
             value={summary.density_per_mm2 ? `${formatInt(summary.density_per_mm2)} 个/mm²` : '缺少校准值'}
           />
-          <StatRow label={t("分析区域")} value={summary.region_area_mm2 ? `${summary.region_area_mm2} mm²` : '—'} />
-          <StatRow label={t("模型")} value={typeof summary.model === 'object' ? summary.model?.name || '—' : String(summary.model || '—')} />
+          <StatRow label={t("分析区域")} value={summary.region_area_mm2 ? `${Number(summary.region_area_mm2).toFixed(3)} mm²` : '—'} />
+          <details className="mt-2 text-xs text-ink-500"><summary className="cursor-pointer">{t('计算详情')}</summary>
+            <StatRow label={t("模型")} value={typeof summary.model === 'object' ? summary.model?.name || '—' : String(summary.model || '—')} />
+            <StatRow label={t('算法版本')} value={result.algorithm_version || '—'} />
+          </details>
         </div>
 
         <div className="space-y-2">
@@ -539,12 +544,12 @@ function StatsTab({ result, visibleClasses, onSelectClass, intensityRange, onSel
   }
 
   return (
-    <div className="rounded-xl border border-sand-300/70 bg-white px-3 py-2">
-      <p className="lamina-label">{t("结果摘要")}</p>
+    <details className="rounded-xl border border-sand-300/70 bg-white px-3 py-2">
+      <summary className="cursor-pointer text-xs text-ink-500">{t('技术详情')}</summary>
       <pre className="lamina-scroll max-h-64 overflow-auto font-mono text-[11px] leading-relaxed text-ink-500">
         {t(JSON.stringify(summary, null, 2))}
       </pre>
-    </div>
+    </details>
   )
 }
 
@@ -734,11 +739,10 @@ export default function RightPanel({
   const classesFiltered = legend.length > 0 && (visibleClasses.length !== legend.length || legend.some(item => !visibleClasses.includes(item.key)))
   const filterActive = classesFiltered || intensityRange !== null
   const items: TabItem[] = [
-    { key: 'layers', label: '图层' },
-    { key: 'stats', label: '分布统计' },
-    { key: 'roi', label: 'ROI 区域' },
-    { key: 'ai', label: 'AI 解读' },
-    { key: 'analysis', label: '分析' },
+    { key: 'layers', label: '结果' },
+    { key: 'roi', label: '选区' },
+    { key: 'ai', label: '报告' },
+    { key: 'analysis', label: '历史与导出' },
   ]
 
   const roiLabel = roi
@@ -749,10 +753,7 @@ export default function RightPanel({
     <aside className="flex h-full w-full flex-col bg-sand-50">
       <div className="flex items-center justify-between gap-2 border-b border-sand-300/70 px-3 py-2">
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-ink">{t(result?.summary?.result_name || model?.title || '结果面板')}</p>
-          <p className="truncate font-mono text-[11px] text-ink-400">
-            {modelDisplayName(result?.summary, model?.subtitle || result?.kind || '—', t)}
-          </p>
+          <p className="truncate text-sm font-semibold text-ink">{t(analysisName(result?.kind || model?.kind || '', model?.title || '结果面板'))}</p>
         </div>
         {t(onCollapse ? (
           <button
@@ -772,10 +773,13 @@ export default function RightPanel({
         <p className="mt-1 text-[11px] text-ink-500">{t('筛选只改变图层显示，不改变统计分母。')}</p>
       </div> : null}
 
-      <Tabs items={items} value={tab} onChange={(key) => onTabChange(key as PanelTab)} className="px-2 py-2" />
+      <Tabs items={items} value={tab === 'stats' ? 'layers' : tab} onChange={(key) => onTabChange(key as PanelTab)} className="px-2 py-2 [&_button]:px-2 [&_button]:text-xs" />
 
       <div className="lamina-scroll flex-1 overflow-y-auto px-3 pb-4">
-        {t(tab === 'layers' ? (
+        {t((tab === 'layers' || tab === 'stats') && result ? (
+          <details className="mb-3 rounded-lg border border-sand-300 p-2 text-xs">
+          <summary className="cursor-pointer font-medium text-ink-500">{t('图层显示设置')}</summary>
+          <div className="pt-3">
           <LayersTab
             result={result}
             overlay={overlay}
@@ -789,9 +793,11 @@ export default function RightPanel({
             hasAnalysisTab={true}
             onGoAnalysis={() => { const controls = document.getElementById('model-analysis-controls'); if (controls) controls.scrollIntoView({behavior: 'smooth', block: 'center'}); else onTabChange('analysis') }}
           />
+          </div>
+          </details>
         ) : null)}
 
-        {t(tab === 'stats' ? <div className="space-y-3" aria-live="polite">
+        {t(tab === 'layers' || tab === 'stats' ? <div className="space-y-3" aria-live="polite">
           <p className="text-xs font-medium">{t("统计范围：")}{t(roi ? '当前 ROI' : '整张切片')}</p>
           {t(statsLoading ? <Spinner label={t("正在重算选区统计…")} /> : statsError ? <ErrorNotice error={statsError} /> : <>
             {t(result?.summary?.sampling ? <div className="rounded-lg border border-sand-300 p-2 text-xs">
@@ -821,6 +827,10 @@ export default function RightPanel({
 
         {t(tab === 'ai' ? (
           <>
+          {t(source ? <ReportPanel source={source} roi={roi} results={results} onLocateEvidence={onLocateEvidence} /> : null)}
+          <details open={Boolean(interpretation || interpreting || interpretationError)} className="mt-4 rounded-lg border border-sand-300 p-3 text-xs">
+          <summary className="cursor-pointer font-medium">{t('快速解读')}</summary>
+          <div className="pt-3">
           <InterpretationPanel
             data={interpretation}
             loading={interpreting}
@@ -828,13 +838,12 @@ export default function RightPanel({
             scopeLabel={roiLabel}
             onInterpret={onInterpret}
           />
-          {t(source ? <ReportPanel source={source} roi={roi} results={results} onLocateEvidence={onLocateEvidence} /> : null)}
+          </div>
+          </details>
           </>
         ) : null)}
 
         {tab === 'analysis' ? <div className="space-y-3">
-          <button className="w-full rounded-lg border border-pine-600 p-2 text-sm text-pine-700" onClick={() => document.getElementById('model-analysis-controls')?.scrollIntoView({behavior: 'smooth', block: 'center'})}>{t('前往图像上方的识别控制栏')}</button>
-          {!isProject ? <p className="rounded-lg border border-pine-600/30 bg-pine-50 p-3 text-xs leading-relaxed">{t('真实切片可调用已接入模型。先框选ROI，再发起分析；任务、结果及坐标会保存，完成后自动加载，不改变当前缩放。')}</p> : null}
             <label className="block text-xs">{t('已保存结果历史')}
               <select aria-label={t('已保存结果历史')} className="mt-1 w-full rounded-lg border border-sand-300 bg-white p-2" value={result?.job_id || ''} onChange={event => onSelectResult(event.target.value || null)}>
                 <option value="">{t('使用默认结果')}</option>

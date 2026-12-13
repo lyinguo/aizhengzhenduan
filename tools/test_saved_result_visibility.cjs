@@ -33,7 +33,7 @@ assert.equal(JSON.stringify(calls),JSON.stringify(['stop','clear',['filters',55]
 assert.equal(JSON.stringify(result),original)
 calls.length=0;assert.equal(showSavedResult(null,slide,controls),false);assert.equal(calls.length,0)
 const i18n={t:v=>v,useI18n:()=>({locale:'zh'})}
-const Tabs=compile('viewer/ModelTabs.tsx',{'../lib/i18n':i18n,'./modelSelection':selection,'./overlayGeometry':geometry}).default
+const Tabs=compile('viewer/ModelTabs.tsx',{'../lib/clinicalPresentation':compile('lib/clinicalPresentation.ts'),'../lib/i18n':i18n,'./modelSelection':selection,'./overlayGeometry':geometry}).default
 const catalog=compile('viewer/types.ts').ANALYSIS_MODELS
 const markup=renderToStaticMarkup(React.createElement(Tabs,{models:catalog,activeKey:'fine',results:[result],slide,source:null,onSelect:()=>assert.fail('Rendering a saved result must not navigate or run inference')}))
 assert.match(markup,/局部结果已保存/);assert.match(markup,/九类结直肠组织分类/)

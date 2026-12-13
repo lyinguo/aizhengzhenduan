@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Cpu, Database, FileStack, ListChecks, RefreshCw, Settings2, Users } from 'lucide-react'
+import { ArrowRight, Cpu, Database, FileStack, ListChecks, RefreshCw } from 'lucide-react'
 import { api } from '../../lib/api'
 import { Badge, Button, Card, EmptyState, ErrorNotice, Spinner, StatCard } from '../../components/ui'
 import type { AdminOverview, Capabilities } from '../../components/console/types'
@@ -27,12 +27,10 @@ function stateMeta(state: string): { label: string; bar: string } {
 }
 
 const QUICK_ENTRIES = [
-  { to: '/console/cms', label: '门户内容管理', description: '站点设置、区块、统计卡与演示内容', icon: Settings2 },
   { to: '/console/slides', label: '切片库', description: '上传、校验与归档全切片', icon: FileStack },
-  { to: '/console/datasets', label: '数据集', description: '图块数据集与训练划分', icon: Database },
-  { to: '/console/models', label: '模型与训练台', description: '模型版本、训练运行与部署', icon: Cpu },
+  { to: '/console/data-center', label: '数据集管理', description: '上传、校验与管理训练数据', icon: Database },
+  { to: '/console/catalog', label: '模型管理', description: '选择模型，查看版本与训练能力', icon: Cpu },
   { to: '/console/jobs', label: '任务中心', description: '分析任务排队、取消、重试与导出', icon: ListChecks },
-  { to: '/console/users', label: '用户与权限', description: '账号、密码与超级管理员权限', icon: Users },
 ]
 
 function DistributionCard({
@@ -359,7 +357,10 @@ export default function DashboardPage() {
         </div>
       </Card>
 
-      <CapabilitiesCard caps={caps} error={capsError} loading={loading} onRetry={() => void load()} />
+      <details className="rounded-xl border border-sand-300 bg-white p-4">
+        <summary className="cursor-pointer text-sm text-ink-500">{t('系统运行信息')}</summary>
+        <div className="mt-3"><CapabilitiesCard caps={caps} error={capsError} loading={loading} onRetry={() => void load()} /></div>
+      </details>
     </div>
   )
 }

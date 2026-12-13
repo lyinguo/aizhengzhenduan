@@ -58,10 +58,9 @@ export function AnnotationDistribution({
 
   return (
     <section id="annotations" className="scroll-mt-16 border-b border-sand-300/70">
-      <div className="lamina-container py-16 lg:py-24">
+      <div className="lamina-container py-8 lg:py-10">
         <div className="flex flex-wrap items-end justify-between gap-6">
           <div className="max-w-2xl">
-            <p className="font-mono text-xs tracking-[0.2em] text-ink-300">{t(index)}</p>
             <h2 className="mt-3 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
               {t(title)}
             </h2>
