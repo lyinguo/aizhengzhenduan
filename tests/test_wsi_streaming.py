@@ -49,7 +49,7 @@ def test_normal_and_streaming_queues_are_isolated():
         assert special.claim_job(db) is None
 
 
-def test_api_accepts_full_native_scope_only_with_real_worker_and_disk(tmp_path,monkeypatch):
+def test_api_queues_full_native_scope_offline_with_disk_checks(tmp_path,monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from sqlalchemy.pool import StaticPool
@@ -72,7 +72,15 @@ def test_api_accepts_full_native_scope_only_with_real_worker_and_disk(tmp_path,m
         app.dependency_overrides[get_db]=lambda:db;app.dependency_overrides[get_current_user]=lambda:user
         with TestClient(app) as client:
             endpoint=f'/projects/{project.id}/slides/{slide.id}/jobs';body={'kind':'virtual_shg','scope':{'type':'whole_slide'}}
-            assert client.post(endpoint,json=body).status_code==503
+            offline=client.post(endpoint,json=body)
+            assert offline.status_code==202 and db.get(Job,offline.json()["id"]).requested_device=="cuda"
+            old=db.get(Job,offline.json()["id"])
+            old.state="canceled"
+            old.requested_device="cpu"
+            db.commit()
+            retried=client.post(f'/projects/{project.id}/jobs/{old.id}/retry')
+            assert retried.status_code==202 and retried.json()["requested_device"]=="cuda"
+            db.get(Job,retried.json()["id"]).state="canceled"
             db.add(Worker(name='streaming',kind='analysis',device='cpu',state='ready',last_heartbeat_at=utcnow(),capabilities_json={'streaming_only':True,'kinds':['virtual_shg']}));db.commit()
             response=client.post(endpoint,json=body);assert response.status_code==202
             job=db.get(Job,response.json()['id'])

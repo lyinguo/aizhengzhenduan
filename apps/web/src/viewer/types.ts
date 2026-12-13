@@ -207,6 +207,7 @@ export interface JobKindItem {
 }
 
 export interface JobBrief {
+  requested_device?: string
   id: string
   slide_id?: string
   created_at?: string

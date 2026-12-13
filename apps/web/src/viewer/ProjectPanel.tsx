@@ -39,7 +39,6 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   useI18n()
   const [kind, setKind] = useState(defaultKind)
   const [scope, setScope] = useState<'whole_slide' | 'rect'>('whole_slide')
-  const [device, setDevice] = useState<'auto' | 'cpu' | 'cuda'>('auto')
   const [version,setVersion]=useState(()=>requestedAnalysisVersion(kinds.find(item=>item.kind===defaultKind),requestedVersion))
   useEffect(()=>setVersion(''),[kind])
   useEffect(() => { setKind(defaultKind) }, [defaultKind])
@@ -49,7 +48,6 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   useEffect(()=>{if(requestedVersion&&current?.model_versions?.some(v=>v.model_version_id===requestedVersion))setVersion(requestedVersion)},[requestedVersion,kind,current?.model_versions])
   const streaming = scope==='whole_slide' && current?.supports_whole_slide_streaming
   const gpu = Boolean((streaming ? current?.streaming_devices : current?.available_devices)?.includes('cuda'))
-  const selectedDevice = device==='cuda' && !gpu ? 'auto' : device
   const region = analysisRegion(scope, roi, slide)
   const issue = analysisIssue(current, region, slide, scope)
   const wholeSlideBlocked = scope === 'whole_slide' && Boolean(current && issue)
@@ -69,11 +67,11 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   </div>
   if (exportOnly) return exportControl
   const number = (n: number) => n.toLocaleString('en-US')
-  const submit = () => { if (!busy && !issue && region) onCreateJob({...analysisBody(kind, scope, region, gpu ? selectedDevice : 'cpu'),model_version_id:version||undefined,params:{model_environment:current?.model_environment||'production',whole_slide_streaming:scope==='whole_slide'&&Boolean(current?.supports_whole_slide_streaming)}}) }
+  const submit = () => { if (!busy && !issue && region) onCreateJob({...analysisBody(kind, scope, region, 'cuda'),model_version_id:version||undefined,params:{model_environment:current?.model_environment||'production',whole_slide_streaming:scope==='whole_slide'&&Boolean(current?.supports_whole_slide_streaming)}}) }
   return <section id="model-analysis-controls" aria-label={t('模型识别控制栏')} className="space-y-3 border-b border-sand-300 bg-pine-50/60 p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-sm font-semibold text-pine-700">{t('模型识别')}</h2>
-      {!busy && current && <span className="text-xs text-ink-500">{t('本次设备')} · {selectedDevice==='cpu'||!gpu?'CPU':'GPU'}</span>}
+      {!busy && current && <span className="text-xs text-ink-500">{t('本次设备')} · GPU</span>}
       <span role="status" aria-label={t('识别状态')} className="rounded-full border border-pine-600/30 bg-white px-3 py-1 text-xs text-pine-700">{t(status)}</span>
     </div>
     <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto]">
@@ -91,7 +89,6 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       <Field label={t('选择模型')}><Select aria-label={t('选择模型')} value={kind} disabled={busy} onChange={event => { setKind(event.target.value); onKindChange?.(event.target.value) }}>
         {kinds.map(item => <option key={item.kind} value={item.kind}>{t(item.label)}</option>)}
       </Select></Field>
-      <Field label={t('设备')}><Select aria-label={t('设备')} value={selectedDevice} disabled={busy} onChange={event => setDevice(event.target.value as typeof device)}><option value="auto">{t(gpu?'自动选择（优先 GPU）':'自动选择（CPU）')}</option><option value="cpu">CPU</option><option value="cuda" disabled={!gpu}>{t(gpu?'GPU 加速':'GPU（当前不可用）')}</option></Select></Field>
       <Button size="sm" variant="secondary" disabled={busy||!onRefreshModels} loading={refreshingModels} onClick={onRefreshModels}>{t('刷新可用版本')}</Button>
       <span>{t('当前演示模型')}：{current?.current_model ? current.current_model.model_name+' · '+current.current_model.version : t('原始配置')}</span>
       <Button size="sm" variant="secondary" onClick={() => { setScope('rect'); onDrawRoi?.() }} disabled={busy || current?.supports_roi === false} icon={<Scan className="h-3.5 w-3.5" />}>{t(roi ? '重新框选区域' : '框选识别区域')}</Button>
@@ -100,7 +97,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       <span>{t('本次范围')}：{region ? `${region.width} × ${region.height} px · ${number(region.width * region.height)} px` : t('尚未框选')}</span>
       {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <span>{t('整片分块识别（后台）')}</span> : current?.max_region_pixels ? <span>{t('单次上限')}：{number(current.max_region_pixels)} px</span> : null}
     </div>
-    {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <p className="text-xs text-ink-500">{t(kind==='fine_tissue' ? '自动识别整张切片的所有图块并拼接分类图层，无需手动框选。完成后自动加载新结果，视野保持不变；关闭页面不会中断任务。' : '按原始分辨率处理全部像素，后台逐块计算并输出完整 TIFF。大切片在 CPU 上可能耗时数小时；关闭页面不会中断任务，可在历史任务查看进度或取消。')}</p> : null}
+    {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <p className="text-xs text-ink-500">{t(kind==='fine_tissue' ? '自动识别整张切片的所有图块并拼接分类图层，无需手动框选。完成后自动加载新结果，视野保持不变；关闭页面不会中断任务。' : '按原始分辨率分块识别，输出完整 TIFF。可离开页面，在任务中心查看进度或取消。')}</p> : null}
     <details className="text-xs text-ink-500"><summary className="cursor-pointer font-medium text-pine-700">{t('如何切换自己训练的模型？')}</summary>
       <p className="mt-2">{t('同一功能类别的模型训练完成后，需独立评估通过并发布到当前环境，才会出现在上方模型版本列表。选择版本后，点击开始或重新识别；已保存的旧结果不会自动重算。')}</p>
       <p className="mt-1">{t('在新页面完成发布后，回到这里点击刷新可用版本，再选择需要的模型。')}</p>
@@ -117,6 +114,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
     {issue ? <p role="status" className="text-xs text-coral-600">{t(issue)}</p> : null}
     {error ? <p role="alert" className="rounded-lg border border-coral-600/30 bg-white p-2 text-xs text-coral-600">{t(error)}</p> : null}
     {!result && !pendingJob && !checkingJob ? <p className="text-xs text-pine-700">{t('本片尚无保存结果，点击开始识别后运行。')}</p> : null}
+    {!busy && current && !gpu && <p role="status" className="text-xs text-ink-500">{t('GPU 暂未上线，提交后将排队等待。')}</p>}
     {pendingJob ? <div aria-label={t('当前任务进度')} className="rounded-lg border border-sand-300 bg-white p-2 text-xs">
       <p className="mb-2 text-pine-700">{t('任务在后台继续，可在顶部通知查看进度。')}</p>
       <div className="flex flex-wrap justify-between gap-2"><span>{t(pendingJob.kind_label || pendingJob.kind)} · {pendingJob.id.slice(0, 8)}</span><span>{t(analysisStatus(pendingJob, pendingJob.kind, null, false))}{progress !== null ? ` · ${progress}% (${pendingJob.done_units || 0}/${pendingJob.total_units})` : ''}</span></div>
@@ -128,7 +126,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
         </dl>
         {disk.blocking_jobs.map((job,index) => <p key={job.job_id || index}>{t(kinds.find(item=>item.kind===job.kind)?.label || job.kind)} · {job.job_id?.slice(0,8)} · {job.total_units ? `${Math.floor(job.done_units/job.total_units*100)}%` : t('排队中')}</p>)}
       </div> : null}
-      {isAnalysisBusy(pendingJob) ? <Spinner label={t(pendingJob.state === 'waiting_resources' ? '等待空间，不会重复提交或截取局部代替整片。' : '正在处理，请勿重复提交；可继续浏览切片。')} /> : null}
+      {isAnalysisBusy(pendingJob) ? <Spinner label={t(pendingJob.state === 'queued' && pendingJob.requested_device === 'cuda' ? '正在等待可用 GPU，空闲后自动开始，可离开本页。' : pendingJob.state === 'waiting_resources' ? '等待空间，不会重复提交或截取局部代替整片。' : '正在处理，请勿重复提交；可继续浏览切片。')} /> : null}
       {isAnalysisBusy(pendingJob) && onCancelJob ? <Button size="sm" variant="secondary" onClick={onCancelJob} loading={cancellingJob} disabled={pendingJob.state==='cancel_requested'}>{t('取消当前任务')}</Button> : null}
       {pendingJob.error_message ? <p role="alert" className="mt-2 text-coral-600">{t(pendingJob.error_message)}</p> : null}
       {busy && result ? <p className="mt-2 text-ink-500">{t('正在显示旧结果；新任务完成后才会替换。')}</p> : null}

@@ -39,6 +39,8 @@ async function test(){
  const {renderToStaticMarkup}=require(path.join(modules,'react-dom/server'))
  const {StaticRouter}=require(path.join(modules,'react-router-dom/server'))
  const {taskStateLabel}=scope.exports
+ assert.equal(taskStateLabel('queued','cuda'),'GPU 排队中')
+ assert.equal(taskStateLabel('running','cuda'),'GPU 识别中')
  let hook=0
  const uiFeed=feed([row('completed'),{...row('failed','failed'),error_message:'GDC_UNAVAILABLE: real upstream error'}])
  uiFeed.active_count=1;uiFeed.active=[{...row('running','running'),done_units:12,total_units:100}]

@@ -41,7 +41,6 @@ from app.services.slide_io import dzi_max_level
 from app.services.slide_io import get_reader
 from app.services.scoped_results import normalize_scope, scoped_summaries
 from app.services.analysis import virtual_stain, lung, shg, fine_tissue, hovernext
-from app.services.wsi_streaming import worker_available
 from app.services.wsi_storage import WAITING, capacity, public_status
 
 settings = get_settings()
@@ -215,8 +214,7 @@ def create_job(
         elif requested > maximum:
             raise AppError("SCOPE_TOO_LARGE", f"模型分析区域 {requested:,} 像素，超过单次上限 {maximum:,} 像素；请缩小 ROI。没有启动新任务，也没有截取部分区域代替分析。", 422,
                            {"requested_pixels": requested, "max_region_pixels": maximum})
-    device = choose_device(payload.device, payload.kind, bool(streaming_plan),
-                           gpu_routes(db) if payload.device!="cpu" else set())
+    device = choose_device(payload.kind, bool(streaming_plan))
     input_json = {
         "scope": scope,
         "roi": None if scope.get("type") == "whole_slide" else {
@@ -436,12 +434,11 @@ def retry_job(
     if job.state not in {"failed", "canceled"}:
         raise AppError("INVALID_STATE", "只有失败或已取消的任务可以重试", 409)
     admission_state='queued'
-    if job.requested_device=="cuda":
-        choose_device("cuda",job.kind,bool((job.input_json or {}).get("streaming_plan")),gpu_routes(db))
+    device = choose_device(job.kind, bool((job.input_json or {}).get("streaming_plan")))
     if (job.input_json or {}).get('streaming_plan'):
         from app.services.wsi_streaming import preflight
         size=job.input_json['streaming_plan']
-        checked=preflight(db,settings,job.kind,size['width'],size['height'],job.requested_device,patch_size=size.get('patch_size'),allow_wait=True)
+        checked=preflight(db,settings,job.kind,size['width'],size['height'],device,patch_size=size.get('patch_size'),allow_wait=True)
         admission_state=checked.pop('_admission_state')
     retry = Job(
         project_id=project_id,
@@ -451,7 +448,7 @@ def retry_job(
         algorithm_version=job.algorithm_version,
         model_version_id=job.model_version_id,
         input_json=job.input_json,
-        requested_device=job.requested_device,
+        requested_device=device,
         state=admission_state,
         phase=admission_state,
         retry_of=job.id,
@@ -715,10 +712,10 @@ def list_kinds(
                 "label": label,
                 "needs_classifier": kind in NEEDS_CLASSIFIER,
                 "supports_roi": kind in ROI_KINDS,
-                "available_devices": ["cpu","cuda"] if (kind,False) in routes else ["cpu"],
-                "streaming_devices": ["cpu","cuda"] if (kind,True) in routes else ["cpu"],
+                "available_devices": ["cuda"] if (kind,False) in routes else [],
+                "streaming_devices": ["cuda"] if (kind,True) in routes else [],
                 "scope_note": scope_notes.get(kind),
-                "supports_whole_slide_streaming": (settings.wsi_streaming_enabled and kind in {'virtual_shg','virtual_her2','fine_tissue'} and (worker_available(db,kind) or (kind, True) in routes)),
+                "supports_whole_slide_streaming": (settings.wsi_streaming_enabled and kind in {'virtual_shg','virtual_her2','fine_tissue'}),
                 "max_region_pixels": {
                     "virtual_shg": settings.shg_max_pixels,
                     "virtual_her2": settings.virtual_stain_max_pixels,

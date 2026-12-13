@@ -167,7 +167,7 @@ class Job(Base):
     algorithm_version: Mapped[str] = mapped_column(String(64), default="1.0.0")
     model_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     input_json: Mapped[dict] = mapped_column(JSON, default=dict)
-    requested_device: Mapped[str] = mapped_column(String(16), default="cpu")
+    requested_device: Mapped[str] = mapped_column(String(16), default="cuda")
     actual_device_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     state: Mapped[str] = mapped_column(String(32), default="queued", index=True)
     phase: Mapped[str | None] = mapped_column(String(32), nullable=True)

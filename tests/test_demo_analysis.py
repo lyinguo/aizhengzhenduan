@@ -54,6 +54,7 @@ def test_public_analysis_context_preserves_project_permissions_and_persists_real
             response = client.post(endpoint, json=body, headers={"Idempotency-Key": "one-public-entry"})
             assert response.status_code == 202
             saved = db.get(Job, response.json()["id"])
+            assert saved.requested_device == "cuda"
             assert saved.slide_id == slide.id and saved.created_by == owner.id and saved.state == "queued"
             assert saved.input_json["scope"]["geometry"] == body["scope"]["geometry"]
             assert client.post(endpoint, json=body, headers={"Idempotency-Key": "one-public-entry"}).json()["id"] == saved.id

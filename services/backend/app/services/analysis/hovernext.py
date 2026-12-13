@@ -63,8 +63,6 @@ def run(ctx):
     settings = get_settings()
     if not settings.research_models_enabled or not settings.hovernext_base_url:
         raise RuntimeError("未启用真实研究细胞模型，不使用规则替代其分型结果")
-    if ctx.device != "cpu":
-        raise RuntimeError("当前 HoVer-NeXt 服务只完成 CPU 验收")
     if ctx.roi and ctx.roi.get("type") == "polygon":
         raise RuntimeError("细胞模型目前支持矩形 ROI")
     x0, y0, x1, y1 = roi_bounds(ctx.roi, ctx.width0, ctx.height0)
@@ -79,17 +77,46 @@ def run(ctx):
         from pathlib import Path
         params["preset"] = Path(ctx.local_weights).parent.parent.name
     start = time.monotonic()
+    if ctx.device == "cuda":
+        data = gpu_predict(settings, image.getvalue(), params)
+    else:
+        data = service_predict(settings, image.getvalue(), params)
+    if ctx.cancelled():
+        raise RuntimeError("CANCELLED")
+    return save_prediction(ctx, data, params, width, height, x0, y0, settings, start)
+
+
+def gpu_predict(settings, png, params):
+    # Keep the private research engine in a separate process under this GPU's lease.
+    import subprocess
+    import sys
+    import json
+    folder = params.get("preset", "nuclei_segmentation")
+    weights = settings.models_path / "presets" / folder / "pretrained/model.pth"
+    if not weights.is_file():
+        raise RuntimeError("未找到本地 GPU 细胞核权重，请检查预置模型目录")
+    args = [sys.executable, "/opt/hovernext/gpu_predict.py", str(weights),
+            settings.hovernext_profile, json.dumps(params)]
+    proc = subprocess.run(args, input=png, capture_output=True, timeout=300)
+    if proc.returncode:
+        error = proc.stderr.decode(errors="replace").strip().splitlines()
+        raise RuntimeError("GPU 细胞核推理失败 " + (error[-1][:250] if error else str(proc.returncode)))
+    return json.loads(proc.stdout)
+
+
+def service_predict(settings, png, params):
     try:
-        response = httpx.post(settings.hovernext_base_url.rstrip("/") + "/infer", content=image.getvalue(),
+        response = httpx.post(settings.hovernext_base_url.rstrip("/") + "/infer", content=png,
                               params=params, headers={"Content-Type": "application/octet-stream"}, timeout=180)
         response.raise_for_status()
-        data = response.json()
+        return response.json()
     except httpx.HTTPStatusError as exc:
         raise RuntimeError("真实细胞模型请求失败：" + exc.response.text[:300]) from exc
     except (httpx.HTTPError, ValueError) as exc:
         raise RuntimeError("真实细胞模型服务不可用；不会回退为规则分型") from exc
-    if ctx.cancelled():
-        raise RuntimeError("CANCELLED")
+
+
+def save_prediction(ctx, data, params, width, height, x0, y0, settings, start):
     if "preset" in params and data.get("preset") != params["preset"]:
         raise RuntimeError("本地细胞服务未确认选定的模型目录")
     instances = validate_prediction(data, width, height)
@@ -103,14 +130,14 @@ def run(ctx):
     counts = {key: sum(row["type"] == key for row in instances) for key in type_keys}
     total = len(instances)
     area_mm2 = width * height * ctx.mpp_x * ctx.mpp_y / 1e6 if ctx.mpp_x and ctx.mpp_y else None
-    summary = {"kind": "nuclei_segmentation", "algorithm_version": f"hovernext-{profile_name}@cpu256-center224-v1",
+    summary = {"kind": "nuclei_segmentation", "algorithm_version": f"hovernext-{profile_name}@{ctx.device}256-center224-v1",
         "result_name": "七类细胞核分割与分型" if len(type_keys) == 7 else "五类细胞核分割与分型", "model": data["model"], "scope": ctx.roi or {"type": "whole_slide"},
         "region": {"x": x0, "y": y0, "width": width, "height": height}, "total_nuclei": total,
         "counts": [{**row, "count": counts[row["key"]], "percent": round(counts[row["key"]]*100/total, 4) if total else 0}
                    for row in data["types"]], "density_per_mm2": round(total/area_mm2, 3) if area_mm2 else None,
         "region_area_mm2": area_mm2, "warnings": data.get("warnings", []), "truncated": False,
         "note": ("真实HoVer-NeXt Lizard-Mitosis分类头判断七类；结直肠训练域之外的效果未验收。" if len(type_keys) == 7 else "真实HoVer-NeXt分类头判断五类细胞；炎性细胞不等于淋巴细胞。") + "分型准确率未验收。",
-        "device": {"type": "cpu"}, "elapsed_seconds": round(time.monotonic()-start, 3)}
+        "device": {"type": ctx.device}, "elapsed_seconds": round(time.monotonic()-start, 3)}
     summary.update(nuclear_area_statistics(instances, data["types"]))
     write_json(ctx.artifact_dir / "nuclei.json", {"coordinate_space": "level0_px", "slide_id": ctx.slide_id,
         "types": data["types"], "instances": instances})
@@ -118,4 +145,4 @@ def run(ctx):
     write_json(ctx.artifact_dir / "manifest.json", {"schema_version": 1, "summary": "summary.json", "vector": "nuclei.json",
         "overlay": None, "coordinate_space": "level0_px", "slide": {"id": ctx.slide_id, "width": ctx.width0, "height": ctx.height0}})
     ctx.report("compute", 1, 1)
-    return AnalysisResult(summary=summary, device_info={"type": "cpu"})
+    return AnalysisResult(summary=summary, device_info={"type": ctx.device})

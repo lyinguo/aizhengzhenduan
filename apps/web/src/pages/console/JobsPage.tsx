@@ -319,6 +319,8 @@ export default function JobsPage() {
                   render: (row) => (
                     <div className="space-y-1">
                       <StateBadge state={row.state} />
+                      {row.state === 'queued' && row.requested_device === 'cuda' &&
+                        <p role="status" className="text-xs text-ink-500">{t('等待 GPU 空闲后自动开始')}</p>}
                       {t(row.error_message ? (
                         <p className="max-w-[220px] text-xs leading-relaxed text-coral-600">{t(row.error_message)}</p>
                       ) : null)}

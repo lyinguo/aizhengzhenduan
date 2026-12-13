@@ -16,11 +16,11 @@ function storedSeen(user: string): string[] | null {
 }
 
 function announce(item: TaskNotice) {
-  const message = `${t(taskStateLabel(item.state))} · ${t(item.kind)} · ${item.id.slice(0, 8)}`
+  const message = `${t(taskStateLabel(item.state, item.requested_device))} · ${t(item.kind)} · ${item.id.slice(0, 8)}`
   pushToast(message, item.state === 'succeeded' ? 'success' : item.state === 'failed' ? 'error' : 'info')
   if (document.hidden && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
     try {
-      const notice = new Notification(t(taskStateLabel(item.state)), {body: `${t(item.kind)} · ${item.id.slice(0,8)}`, tag: 'lamina-job-' + item.id})
+      const notice = new Notification(t(taskStateLabel(item.state, item.requested_device)), {body: `${t(item.kind)} · ${item.id.slice(0,8)}`, tag: 'lamina-job-' + item.id})
       notice.onclick = () => { window.focus(); window.location.assign(taskDestination(item)); notice.close() }
     } catch { /* The persistent inbox remains available if desktop delivery fails. */ }
   }
@@ -118,13 +118,13 @@ export default function TaskNotifications() {
         {!feed && !error ? <p className="text-xs text-ink-400">{t('正在加载任务通知')}</p> : null}
         {active > 0 ? <h3 className="mb-2 text-xs font-semibold text-pine-700">{t('后台处理中')} · {active}</h3> : null}
         {(feed?.active || []).map(item => <Link key={item.id} to={taskDestination(item)} onClick={() => setOpen(false)} className="mb-2 block rounded-xl bg-pine-50 p-3 text-xs">
-          <span className="font-medium">{t(item.kind)} · {item.id.slice(0,8)}</span><span className="float-right">{t(taskStateLabel(item.state))}</span>
+          <span className="font-medium">{t(item.kind)} · {item.id.slice(0,8)}</span><span className="float-right">{t(taskStateLabel(item.state, item.requested_device))}</span>
           <p className="mt-1 truncate text-ink-500">{item.slide_name}</p>
           {item.total_units > 0 ? <p className="mt-1 tabular-nums">{item.done_units}/{item.total_units} · {Math.min(100, Math.floor(item.done_units/item.total_units*100))}%</p> : null}
         </Link>)}
         <h3 className="my-2 text-xs font-semibold">{t('最近任务结果')}</h3>
         {(feed?.items || []).map(item => <Link key={item.id} to={taskDestination(item)} onClick={() => void read(item)} className={`mb-2 block rounded-xl border p-3 text-xs ${item.read_at ? 'border-sand-200' : 'border-pine-600/30 bg-sand-50'}`}>
-          <div className="flex items-center justify-between gap-2"><span className="font-medium">{t(item.kind)} · {item.id.slice(0,8)}</span><span className={item.state==='failed' ? 'text-coral-600' : 'text-pine-700'}>{t(taskStateLabel(item.state))}</span></div>
+          <div className="flex items-center justify-between gap-2"><span className="font-medium">{t(item.kind)} · {item.id.slice(0,8)}</span><span className={item.state==='failed' ? 'text-coral-600' : 'text-pine-700'}>{t(taskStateLabel(item.state, item.requested_device))}</span></div>
           <p className="mt-1 truncate text-ink-500">{item.slide_name}</p>
           {item.error_message ? <p className="mt-1 break-words text-coral-600">{t(item.error_message)}</p> : null}
           <p className="mt-1 text-ink-400">{item.finished_at ? new Date(item.finished_at).toLocaleString() : ''}{!item.read_at ? ' · '+t('未读') : ''}</p>

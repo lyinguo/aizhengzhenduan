@@ -5,6 +5,7 @@ export interface TaskNotice {
   slide_name?: string | null
   kind: string
   state: string
+  requested_device?: string
   done_units: number
   total_units: number
   error_code?: string | null
@@ -40,7 +41,9 @@ export function notificationDelta(feed: TaskFeed, previouslySeen: string[] | nul
 }
 
 export function taskDestination(item: TaskNotice) { return item.viewer_url || item.tasks_url }
-export function taskStateLabel(state: string) {
+export function taskStateLabel(state: string, device?: string) {
+  if (device === 'cuda' && state === 'queued') return 'GPU 排队中'
+  if (device === 'cuda' && state === 'running') return 'GPU 识别中'
   return ({ succeeded: '分析完成', failed: '分析失败', canceled: '分析已取消',
     running: '识别中', queued: '排队中', waiting_resources: '等待磁盘空间', cancel_requested: '取消中' } as Record<string, string>)[state] || state
 }

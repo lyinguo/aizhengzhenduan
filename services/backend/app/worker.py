@@ -95,12 +95,15 @@ class LeaseKeeper(threading.Thread):
 
 
 class WorkerLoop:
-    def __init__(self, name: str, device: str, kinds: list[str] | None = None, poll: float = 2.0, streaming_only: bool = False, max_region_pixels: int | None = None):
+    def __init__(self, name: str, device: str, kinds: list[str] | None = None, poll: float = 2.0, streaming_only: bool = False, max_region_pixels: int | None = None, mixed_scopes: bool = False):
         self.name = name
         self.device = device
         self.kinds = kinds or list(ANALYSIS_KINDS.keys())
         self.poll = poll
         self.stop = False
+        if mixed_scopes and (streaming_only or device != "cuda" or max_region_pixels is not None):
+            raise ValueError("mixed scopes require a dedicated GPU worker")
+        self.mixed_scopes = mixed_scopes
         self.streaming_only = streaming_only
         self.max_region_pixels = max_region_pixels
 
@@ -114,6 +117,7 @@ class WorkerLoop:
             "accelerator":getattr(self, "accelerator", None),
             "kinds": self.kinds,
             "streaming_only": self.streaming_only,
+            "mixed_scopes": self.mixed_scopes,
             "max_region_pixels": self.max_region_pixels,
             "models": model_status(),
             "python": platform.python_version(),
@@ -146,18 +150,24 @@ class WorkerLoop:
 
     # ------------------------------------------------------------ 领取
     def claim_job(self, db: Session) -> Job | None:
+        if self.device == "cuda":
+            from app.services.analysis_devices import gpu_ready
+            if not gpu_ready():
+                return None
         stmt = (
             select(Job)
             .where(
                 Job.state == "queued",
                 Job.kind.in_(self.kinds),
                 Job.requested_device == self.device,
-                func.coalesce(Job.input_json['streaming_plan']['mode'].as_string(),'') == 'native-streaming-v1' if self.streaming_only else func.coalesce(Job.input_json['streaming_plan']['mode'].as_string(),'') != 'native-streaming-v1',
             )
             .order_by(Job.created_at, Job.id)
             .limit(1)
             .with_for_update(skip_locked=True)
         )
+        if not self.mixed_scopes:
+            mode = func.coalesce(Job.input_json["streaming_plan"]["mode"].as_string(), "")
+            stmt = stmt.where(mode == "native-streaming-v1" if self.streaming_only else mode != "native-streaming-v1")
         if self.max_region_pixels is not None:
             whole=Job.input_json['slide']['width'].as_integer()*Job.input_json['slide']['height'].as_integer()
             geometry=Job.input_json['roi']['geometry']
@@ -337,6 +347,8 @@ class WorkerLoop:
                 raise RuntimeError(f"UNSUPPORTED_KIND:{kind}")
 
             if self.device=="cuda":
+                if (result.device_info or {}).get("type") != "cuda":
+                    raise RuntimeError("GPU_RESULT_DEVICE_MISMATCH")
                 info = {**(result.device_info or {}), **self.accelerator, "worker":self.name}
                 result.device_info = info
                 result.summary["device"] = info
@@ -625,6 +637,7 @@ def main() -> None:
     parser.add_argument("--name", default=f"worker-{os.getpid()}")
     parser.add_argument("--kinds", default=",".join(ANALYSIS_KINDS.keys()))
     parser.add_argument("--poll", type=float, default=2.0)
+    parser.add_argument("--mixed-scopes", action="store_true")
     parser.add_argument("--streaming-only", action="store_true")
     parser.add_argument("--max-region-pixels", type=int, default=None, help="Dedicated bounded analysis queue; no training or reports")
     args = parser.parse_args()
@@ -634,6 +647,7 @@ def main() -> None:
         kinds=[k for k in args.kinds.split(",") if k],
         poll=args.poll,
         streaming_only=args.streaming_only,
+        mixed_scopes=args.mixed_scopes,
         max_region_pixels=args.max_region_pixels,
     )
     loop.serve()

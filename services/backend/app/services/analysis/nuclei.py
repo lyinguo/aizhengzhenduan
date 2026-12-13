@@ -162,8 +162,10 @@ def run(ctx: AnalysisContext) -> AnalysisResult:
     use_sam = True
     predictor = None
     try:
-        predictor = get_sam_predictor()
+        predictor = get_sam_predictor(ctx.device)
     except ModelNotAvailable:
+        if ctx.device == "cuda":
+            raise
         use_sam = False
     ctx.write_log(f"细胞核分割模型：{'SAM ViT-B' if use_sam else '经典分水岭（未下载 SAM 权重）'}")
 

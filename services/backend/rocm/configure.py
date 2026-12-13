@@ -3,27 +3,21 @@ from copy import deepcopy
 
 
 # A process can only see its assigned render node. PyTorch indexes it as cuda:0.
-GROUPS = (
-    (128, False, "tissue_semantic,tumor_heatmap"),
-    (129, True, "virtual_shg"),
-    (130, True, "fine_tissue,virtual_her2"),
-    (131, False, "lung_segmentation,virtual_her2,virtual_shg,fine_tissue,tissue_semantic,tumor_heatmap"),
-)
+KINDS = ("tissue_semantic,tumor_heatmap,lung_segmentation,virtual_her2,virtual_shg,"
+         "fine_tissue,nuclei_segmentation,tissue_mask,patch_index,similar_patches")
 
 
 def configure(services, image):
     names = []
-    for index, (node, streaming, kinds) in enumerate(GROUPS):
+    for index, node in enumerate(range(128, 132)):
         name = f"worker-gpu{index}"
         base = services["worker-native"]
         worker = {k:deepcopy(base[k]) for k in ("networks","volumes","environment","depends_on") if k in base}
         render = f"/dev/dri/renderD{node}"
-        cmd = ["--device","cuda","--name",name,"--kinds",kinds]
-        if streaming:
-            cmd.append("--streaming-only")
+        cmd = ["--device","cuda","--name",name,"--kinds",KINDS,"--mixed-scopes"]
         worker.update(image=image, entrypoint=["python3","-m","app.worker"], command=cmd,
                       devices=["/dev/kfd:/dev/kfd", f"{render}:{render}"], group_add=["video"],
-                      security_opt=["no-new-privileges"], cpus=4, mem_limit="5g" if streaming else "4g",
+                      security_opt=["no-new-privileges"], cpus=4, mem_limit="5g",
                       restart="unless-stopped")
         worker["environment"].update(OMP_NUM_THREADS="2", MKL_NUM_THREADS="2", HIP_VISIBLE_DEVICES="0")
         services[name] = worker

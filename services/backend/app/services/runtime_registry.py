@@ -65,7 +65,7 @@ def sync_runtime_registry(db):
         evidence=None
         for job in db.scalars(select(Job).where(Job.kind==item["kind"],Job.state=="succeeded").order_by(Job.created_at.desc()).limit(64)):
             summary=job.result_json or {}
-            if summary.get("algorithm_version")==item["algorithm"] and (summary.get("model") or {}).get("weights_sha256")==item["sha"]:
+            if matches_version(job.kind, summary, item["algorithm"]) and (summary.get("model") or {}).get("weights_sha256")==item["sha"]:
                 evidence=job.id;break
         runtime={"managed_by":"runtime-registry-v1","kind":item["kind"],"algorithm_version":item["algorithm"],"available":available,"verification":verification,"expected_weights_sha256":item["sha"],"last_inference_job":evidence,"backend":"http-service" if item.get("service") else "worker-python","clinical_validation":False}
         version.weights_path=item.get("path");version.weights_sha256=item["sha"] if available else None
@@ -77,13 +77,23 @@ def sync_runtime_registry(db):
     return registered
 
 
+def matches_version(kind, summary, algorithm):
+    actual = summary.get("algorithm_version")
+    # HoVer-NeXt uses the same verified checkpoint, patch size and crop on both devices.
+    if kind == "nuclei_segmentation" and isinstance(actual, str) and isinstance(algorithm, str):
+        return actual == algorithm or actual == algorithm.replace("@cpu256-", "@cuda256-")
+    return actual == algorithm
+
+
 def bind_result_version(db, job, summary):
     model=summary.get("model") or {}
+    if not isinstance(model, dict):  # patch index/search store an embedder name
+        return
     if model.get("version_id") and db.get(ModelVersion,model["version_id"]):
         job.model_version_id=model["version_id"];return
     digest=model.get("weights_sha256")
     if not digest:return
     for version in db.scalars(select(ModelVersion).where(ModelVersion.weights_sha256==digest)):
         runtime=(version.params_json or {}).get("runtime") or {}
-        if runtime.get("kind")==job.kind and runtime.get("algorithm_version")==summary.get("algorithm_version"):
+        if runtime.get("kind")==job.kind and matches_version(job.kind, summary, runtime.get("algorithm_version")):
             job.model_version_id=version.id;return

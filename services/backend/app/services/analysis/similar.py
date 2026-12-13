@@ -111,7 +111,8 @@ def query_similar(ctx: AnalysisContext) -> AnalysisResult:
     query_patch = reader.read_region(qx, qy, q_size, q_size, 0)
     query_vec = embedder.encode([query_patch])[0]
 
-    sims = matrix @ query_vec
+    import torch
+    sims = (torch.as_tensor(matrix, device=ctx.device) @ torch.as_tensor(query_vec, device=ctx.device)).cpu().numpy()
     order = np.argsort(-sims)
     results: list[dict] = []
     for idx in order:

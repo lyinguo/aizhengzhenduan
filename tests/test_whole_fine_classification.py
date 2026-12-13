@@ -107,7 +107,6 @@ def test_default_api_whole_fine_uses_its_own_queue_without_roi(tmp_path,monkeypa
         app.dependency_overrides[get_db]=lambda:db;app.dependency_overrides[get_current_user]=lambda:user
         with TestClient(app) as client:
             endpoint=f'/projects/{project.id}/slides/{slide.id}/jobs'
-            assert client.post(endpoint,json={'kind':'fine_tissue'}).status_code==503
             db.add(Worker(name='fine-wsi',kind='analysis',device='cpu',state='ready',last_heartbeat_at=utcnow(),capabilities_json={'streaming_only':True,'kinds':['fine_tissue']}));db.commit()
             response=client.post(endpoint,json={'kind':'fine_tissue'});assert response.status_code==202
             job=db.get(Job,response.json()['id']);plan=job.input_json['streaming_plan']
@@ -117,7 +116,10 @@ def test_default_api_whole_fine_uses_its_own_queue_without_roi(tmp_path,monkeypa
             kinds=client.get(f'/projects/{project.id}/kinds').json()['items'];assert next(x for x in kinds if x['kind']=='fine_tissue')['supports_whole_slide_streaming']
             assert WorkerLoop('normal','cpu').claim_job(db) is None
             assert WorkerLoop('stains','cpu',kinds=['virtual_shg','virtual_her2'],streaming_only=True).claim_job(db) is None
-            assert WorkerLoop('fine','cpu',kinds=['fine_tissue'],streaming_only=True).claim_job(db).id==job.id
+            assert WorkerLoop('fine','cpu',kinds=['fine_tissue'],streaming_only=True).claim_job(db) is None
+            assert job.requested_device=='cuda'
+            monkeypatch.setattr('app.services.analysis_devices.gpu_ready',lambda:True)
+            assert WorkerLoop('gpu','cuda',mixed_scopes=True).claim_job(db).id==job.id
             monkeypatch.setattr(settings,'fine_tissue_max_grid_cells',100)
             with pytest.raises(AppError) as error:wsi_streaming.preflight(db,settings,'fine_tissue',95615,74462,patch_size=443)
             assert error.value.code=='WSI_GRID_CAPACITY'

@@ -40,7 +40,7 @@ export function requestedAnalysisVersion(kind: JobKindItem | undefined, requeste
 
 export function analysisStatus(job: JobBrief | null, kind: string, result: JobResult | null, creating: boolean): string {
   if (creating) return '正在提交识别任务'
-  if (job?.kind === kind) return ({ waiting_resources: '等待磁盘空间', queued: '排队中', running: '识别中', succeeded: '识别完成', failed: '识别失败', canceled: '识别已取消', cancel_requested: '取消中' } as Record<string, string>)[job.state] || job.state
+  if (job?.kind === kind) return ({ waiting_resources: '等待磁盘空间', queued: job.requested_device === 'cuda' ? 'GPU 排队中' : '排队中', running: job.requested_device === 'cuda' ? 'GPU 识别中' : '识别中', succeeded: '识别完成', failed: '识别失败', canceled: '识别已取消', cancel_requested: '取消中' } as Record<string, string>)[job.state] || job.state
   return result?.kind === kind ? '已有保存结果' : '尚未开始识别'
 }
 

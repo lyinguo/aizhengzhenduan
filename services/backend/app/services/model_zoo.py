@@ -98,11 +98,12 @@ def model_status() -> dict:
 # ------------------------------------------------------------------ SAM
 
 
-def get_sam_predictor():
+def get_sam_predictor(device="cpu"):
     """返回 SAM 预测器；权重缺失时抛出 ModelNotAvailable。"""
     with _LOCK:
-        if "sam" in _CACHE:
-            return _CACHE["sam"]
+        key = f"sam:{device}"
+        if key in _CACHE:
+            return _CACHE[key]
         path = sam_weights_path()
         if not path.exists():
             raise ModelNotAvailable("SAM 缺少本地权重，请检查模型目录")
@@ -110,9 +111,9 @@ def get_sam_predictor():
 
         torch.set_num_threads(max(1, (os.cpu_count() or 4) // 2))
         model = sam_model_registry["vit_b"](checkpoint=str(path))
-        model.eval()
+        model.eval().to(device)
         predictor = SamPredictor(model)
-        _CACHE["sam"] = predictor
+        _CACHE[key] = predictor
         return predictor
 
 

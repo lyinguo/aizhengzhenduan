@@ -44,7 +44,7 @@ def payload(job, read_at, slides, models):
     params["model"] = models.get(job.kind, job.kind)
     return {"id": job.id, "project_id": job.project_id, "slide_id": job.slide_id,
             "slide_name": slides.get(job.slide_id), "kind": job.kind, "state": job.state,
-            "done_units": job.done_units, "total_units": job.total_units,
+            "requested_device": job.requested_device, "done_units": job.done_units, "total_units": job.total_units,
             "error_code": job.error_code, "error_message": job.error_message,
             "created_at": timestamp(job.created_at), "finished_at": timestamp(job.finished_at),
             "read_at": timestamp(read_at), "viewer_url": "/viewer?" + urlencode(params) if job.slide_id else None,

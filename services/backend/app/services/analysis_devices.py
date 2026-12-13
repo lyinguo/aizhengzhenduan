@@ -1,12 +1,15 @@
 """Route inference by live worker capabilities, independently of API host hardware."""
 from datetime import timedelta
+from pathlib import Path
 from sqlalchemy import select
 
 from app.core.errors import AppError
 from app.models.entities import Worker, utcnow
 
 GPU_KINDS = {"tissue_semantic", "tumor_heatmap", "virtual_shg", "virtual_her2",
-             "fine_tissue", "lung_segmentation"}
+             "fine_tissue", "lung_segmentation", "tissue_mask", "nuclei_segmentation",
+             "patch_index", "similar_patches"}
+STREAM_KINDS = {"fine_tissue", "virtual_her2", "virtual_shg"}
 
 
 def probe():
@@ -32,14 +35,32 @@ def gpu_routes(db):
             continue
         for kind in GPU_KINDS.intersection(caps.get("kinds",[])):
             routes.add((kind,bool(caps.get("streaming_only"))))
+            if caps.get("mixed_scopes") and kind in STREAM_KINDS:
+                routes.add((kind, True))
     return routes
 
 
-def choose_device(requested, kind, streaming, routes):
-    if requested=="cpu":
-        return "cpu"
-    if (kind,streaming) in routes:
-        return "cuda"
-    if requested=="cuda":
-        raise AppError("GPU_UNAVAILABLE","当前模型和识别范围没有在线 GPU 进程，请改用自动选择或 CPU",503)
-    return "cpu"
+def choose_device(kind, streaming):
+    # Requested devices in older clients are hints only. Worker liveness
+    # controls scheduling, never the device persisted on a job.
+    if kind not in GPU_KINDS or (streaming and kind not in STREAM_KINDS):
+        raise AppError("UNSUPPORTED_GPU_TASK", "任务或识别范围不支持 GPU", 422)
+    return "cuda"
+
+
+def gpu_ready():
+    """One serial worker per GPU. Also respect pressure from other processes."""
+    import torch
+    free, total = torch.cuda.mem_get_info()
+    floor = min(4 * 1024**3, total // 2)
+    if free < floor:
+        torch.cuda.empty_cache()
+        free, _ = torch.cuda.mem_get_info()
+        if free < floor:
+            return False
+    nodes = list(Path("/dev/dri").glob("renderD*"))
+    if len(nodes) == 1:
+        busy = Path("/sys/class/drm") / nodes[0].name / "device/gpu_busy_percent"
+        if busy.is_file() and int(busy.read_text().strip()) >= 95:
+            return False
+    return True

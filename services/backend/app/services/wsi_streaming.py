@@ -11,7 +11,7 @@ KINDS={'virtual_shg','virtual_her2','fine_tissue'}
 
 def worker_available(db,kind,device='cpu'):
     workers=db.scalars(select(Worker).where(Worker.device==device,Worker.state=='ready',Worker.last_heartbeat_at>=utcnow()-timedelta(seconds=90)))
-    return any((w.capabilities_json or {}).get('streaming_only') and kind in (w.capabilities_json or {}).get('kinds',[]) for w in workers)
+    return any(((w.capabilities_json or {}).get('streaming_only') or (w.capabilities_json or {}).get('mixed_scopes')) and kind in (w.capabilities_json or {}).get('kinds',[]) for w in workers)
 
 
 def plan(kind,width,height,patch_size=None):
@@ -33,7 +33,7 @@ def plan(kind,width,height,patch_size=None):
 
 
 def preflight(db,settings,kind,width,height,device='cpu',exclude_job=None,patch_size=None,allow_wait=False):
-    if not settings.wsi_streaming_enabled or kind not in KINDS or not worker_available(db,kind,device):
+    if not settings.wsi_streaming_enabled or kind not in KINDS or (not (allow_wait and device == "cuda") and not worker_available(db,kind,device)):
         raise AppError('WSI_WORKER_UNAVAILABLE','整片分块工作进程尚未就绪，请稍后重试；没有截取局部代替整片。',503)
     if width*height>settings.wsi_streaming_max_pixels:
         raise AppError('WSI_TOO_LARGE','切片超过已配置的整片处理容量',422)

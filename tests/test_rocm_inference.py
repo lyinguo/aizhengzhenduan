@@ -49,7 +49,7 @@ def test_offline_gpu_api_worker():
      db.add(Deployment(name="base",device="cpu",endpoint="cpu",state="healthy",model_version_id=v.id))
      sync_catalog(db)
      db.commit()
-     loop=WorkerLoop('gpu-qa','cuda',tasks,streaming_only=stream)
+     loop=WorkerLoop('gpu-qa','cuda',tasks,mixed_scopes=True)
      loop.register(db)
      print('routes',gpu_routes(db))
      app.dependency_overrides[get_current_user]=lambda:u
@@ -68,15 +68,22 @@ def test_offline_gpu_api_worker():
       assert np.allclose(a,b,atol=1e-4)
      for kind in tasks:
       loop.heartbeat(db)
-      scope={'type':'whole_slide'} if stream or kind in ['tissue_semantic','tumor_heatmap'] else dict(type='rect',geometry=dict(min_x=0,min_y=0,max_x=384,max_y=384))
-      res=client.post(f"/projects/{project.id}/slides/{s.id}/jobs",json={"kind":kind,"scope":scope,"device":"auto","params":{"whole_slide_streaming":stream}})
+      scope={'type':'whole_slide'} if stream or kind in ['tissue_semantic','tumor_heatmap','patch_index'] else dict(type='rect',geometry=dict(min_x=0,min_y=0,max_x=384,max_y=384))
+      res=client.post(f"/projects/{project.id}/slides/{s.id}/jobs",json={"kind":kind,"scope":scope,"device":"cpu","params":{"whole_slide_streaming":stream, "patch_size":128}})
       assert res.status_code==202,(kind,res.status_code,res.text[:400])
       key=res.json()['id']
       db.expire_all()
       j=db.get(Job,key)
       assert j.requested_device=='cuda',(kind,j.requested_device)
       db.commit()
-      assert loop.claim_job(db).id==key
+      import time
+      assert WorkerLoop("cpu-probe","cpu",tasks,streaming_only=stream).claim_job(db) is None
+      for _ in range(20):
+       claimed=loop.claim_job(db)
+       if claimed:
+        break
+       time.sleep(1)
+      assert claimed and claimed.id==key
       assert db.get(Job,key).actual_device_json["backend"]=="rocm"
       db.commit()
       loop.run_job(key)
@@ -84,7 +91,12 @@ def test_offline_gpu_api_worker():
       j=db.get(Job,key)
       print(kind,j.state,j.actual_device_json,j.error_message)
       assert j.state=='succeeded' and j.actual_device_json['backend']=='rocm'
-      assert (Path(j.artifact_dir)/'manifest.json').is_file()
+      assert (Path(j.artifact_dir)/'summary.json').is_file()
+      if kind != 'patch_index':
+       assert (Path(j.artifact_dir)/'manifest.json').is_file()
+      if kind=='nuclei_segmentation':
+       assert '@cuda' in j.algorithm_version
+       print('verified nuclei',j.result_json['total_nuclei'])
       if stream and kind=='virtual_shg':
        from app.services.analysis.streaming_stain import run
        from app.services.analysis.base import AnalysisContext

@@ -126,7 +126,7 @@ def dispatch_waiting(db,settings):
         plan=(job.input_json or {}).get('streaming_plan') or {}
         if not plan.get('estimated_disk_bytes'):db.rollback();continue
         from app.services.wsi_streaming import worker_available
-        if not worker_available(db,job.kind,job.requested_device):db.commit();continue
+        if job.requested_device != "cuda" and not worker_available(db,job.kind,job.requested_device):db.commit();continue
         snapshot=capacity(db,settings,plan,exclude_job=job.id,lock=True)
         if snapshot['can_start']:
             job.state='queued';job.phase='queued';dispatched.append(job.id)

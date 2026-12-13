@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""CPU adapter to the real HoVer-NeXt PanNuke learned instance and class heads."""
+"""Device-aware adapter to the real HoVer-NeXt PanNuke learned instance and class heads."""
 from functools import lru_cache
 import hashlib
 import os
@@ -22,7 +22,7 @@ MAX_PIXELS = PANNUKE['source_pixels']
 
 
 @lru_cache(maxsize=2)
-def load_model(path, profile_name="pannuke"):
+def load_model(path, profile_name="pannuke", device="cpu"):
     profile = get_profile(profile_name)
     from upstream_model import get_model
     digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -32,7 +32,7 @@ def load_model(path, profile_name="pannuke"):
     model = get_model(out_channels_cls=len(profile["types"])+1, out_channels_inst=5, pretrained=False)
     checkpoint = torch.load(path, map_location="cpu", weights_only=True)
     model.load_state_dict(checkpoint["model_state_dict"], strict=True)
-    return model.eval()
+    return model.eval().to(device)
 
 
 def resize_for_scale(image, mpp_x=None, mpp_y=None, profile=None):
@@ -47,7 +47,7 @@ def resize_for_scale(image, mpp_x=None, mpp_y=None, profile=None):
     return image.resize(size, Image.Resampling.BILINEAR), size[0] / image.width, size[1] / image.height, True
 
 
-def probabilities(model, rgb, profile=None):
+def probabilities(model, rgb, profile=None, device="cpu"):
     profile = profile or PANNUKE
     count = len(profile["types"])
     height, width = rgb.shape[:2]
@@ -58,13 +58,15 @@ def probabilities(model, rgb, profile=None):
             for x in range(0, width, 224):
                 patch = padded[y:y + 256, x:x + 256]
                 tensor = torch.from_numpy(patch.copy()).permute(2, 0, 1).float()[None] / 255
-                logits = model(tensor)
+                logits = model(tensor.to(device))
+                if logits.device.type != device:
+                    raise RuntimeError("HOVERNEXT_DEVICE_MISMATCH")
                 if logits.shape != (1, count+6, 256, 256) or not torch.isfinite(logits).all():
                     raise RuntimeError("HOVERNEXT_INVALID_MODEL_OUTPUT")
                 h, w = min(224, height - y), min(224, width - x)
                 # Instance channels 2,3,4 are background, interior, boundary.
-                inst = logits[:, 2:5].softmax(1)[0, :2, 16:16+h, 16:16+w].numpy()
-                classes = logits[:, 5:].softmax(1)[0, :, 16:16+h, 16:16+w].numpy()
+                inst = logits[:, 2:5].softmax(1)[0, :2, 16:16+h, 16:16+w].cpu().numpy()
+                classes = logits[:, 5:].softmax(1)[0, :, 16:16+h, 16:16+w].cpu().numpy()
                 result[:, y:y+h, x:x+w] = np.concatenate((inst, classes), axis=0)
     return result
 
@@ -113,14 +115,14 @@ def instances_from_probabilities(values, sx=1., sy=1., calibrated=False, profile
     return instances
 
 
-def infer(image, path, mpp_x=None, mpp_y=None, profile_name="pannuke"):
+def infer(image, path, mpp_x=None, mpp_y=None, profile_name="pannuke", device="cpu"):
     profile = get_profile(profile_name)
     if image.width * image.height > profile["source_pixels"]:
         raise ValueError("HOVERNEXT_REGION_TOO_LARGE")
     working, sx, sy, calibrated = resize_for_scale(image, mpp_x, mpp_y, profile)
     if working.width * working.height > profile["inference_pixels"]:
         raise ValueError("HOVERNEXT_UNCALIBRATED_REGION_TOO_LARGE")
-    predictions = probabilities(load_model(path, profile_name), np.asarray(working.convert("RGB")), profile)
+    predictions = probabilities(load_model(path, profile_name, device), np.asarray(working.convert("RGB")), profile, device)
     instances = instances_from_probabilities(predictions, sx, sy, calibrated, profile)
     return {"types": profile["types"], "instances": instances, "model": {"name": profile["model_name"], "profile": profile_name,
         "weights_sha256": profile["sha256"], "source": "https://zenodo.org/records/10635618", "weights_license": "CC BY-NC-SA 4.0",
