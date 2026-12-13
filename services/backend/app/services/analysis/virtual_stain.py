@@ -36,7 +36,7 @@ def load_generator(path: str, device: str):
     if digest.hexdigest() != WEIGHTS_SHA256:
         raise RuntimeError("BCI 权重校验失败，未执行推理")
     model = Attention_UnetGenerator(3, 3, 5)
-    model.load_state_dict(torch.load(path, map_location="cpu", weights_only=True), strict=True)
+    model.load_state_dict(torch.load(path, map_location="cpu", weights_only=True, mmap=True), strict=True)
     return model.to(device).eval()
 
 
@@ -46,8 +46,11 @@ def predict(model, rgb: np.ndarray, device: str) -> np.ndarray:
     # Author's no-resize preprocessing rounds dimensions to the network divisor.
     # Padding preserves level-0 coordinates; crop only the padding after inference.
     ph, pw = max(32, math.ceil(h / 32) * 32), max(32, math.ceil(w / 32) * 32)
-    padded = np.pad(rgb, ((0, ph - h), (0, pw - w), (0, 0)), mode="edge")
-    tensor = torch.from_numpy(padded.copy()).permute(2, 0, 1).float().unsqueeze(0).to(device) / 127.5 - 1
+    padded = np.pad(rgb, ((0, ph - h), (0, pw - w), (0, 0)), mode="edge") if (ph, pw) != (h, w) else rgb
+    if not padded.flags.writeable or not padded.flags.c_contiguous:
+        padded = padded.copy()
+    tensor = torch.from_numpy(padded).to(device).permute(2, 0, 1).float().unsqueeze(0)
+    tensor.div_(127.5).sub_(1)
     with torch.inference_mode():
         output = model(tensor)
     if output.shape != tensor.shape or not torch.isfinite(output).all():

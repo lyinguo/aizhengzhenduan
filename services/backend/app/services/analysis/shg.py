@@ -36,12 +36,14 @@ def load_generator(path, device):
     model = SHGGenerator()
     state = torch.load(path, map_location="cpu", weights_only=True)
     model.load_state_dict(translate_checkpoint(state), strict=True)
+    del state
     return model.to(device).eval()
 
 
-def predict(model, rgb, device="cpu", progress=None, cancelled=None):
+def predict(model, rgb, device="cpu", progress=None, cancelled=None, *, extent=None):
     import torch
-    height, width = rgb.shape[:2]
+    # Input may include trailing context. Only blend windows touching the requested output.
+    height, width = extent or rgb.shape[:2]
     size, stride = 128, 96
     result, weights = np.zeros((height, width), np.float32), np.zeros((height, width), np.float32)
     ramp = np.minimum(np.arange(1, size + 1), np.arange(size, 0, -1)).astype(np.float32) / (size / 2)
@@ -61,8 +63,12 @@ def predict(model, rgb, device="cpu", progress=None, cancelled=None):
                     patch = np.pad(patch, ((0, size-h), (0, size-w), (0, 0)),
                                    mode="reflect" if min(h,w)>1 else "edge")
                 patches.append(patch)
-            tensor = torch.from_numpy(np.stack(patches)).to(device).permute(0,3,1,2).float() / 255
-            output = model(tensor).cpu().numpy()
+            # Avoid creating a separate GPU convolution plan for every WSI edge
+            # batch size. Only real patches are transferred back and blended.
+            if extent and device == "cuda" and len(positions) >= batch_size:
+                patches.extend([patches[-1]] * (batch_size - len(batch)))
+            tensor = torch.from_numpy(np.stack(patches)).to(device).permute(0,3,1,2).float().div_(255)
+            output = model(tensor)[:len(batch)].cpu().numpy()
             if output.shape != (len(batch),1,size,size) or not np.isfinite(output).all():
                 raise RuntimeError("SHG 模型返回无效图像")
             for (x, y), tile in zip(batch,output):
@@ -76,12 +82,14 @@ def predict(model, rgb, device="cpu", progress=None, cancelled=None):
                 progress("compute", start+len(batch), len(positions))
     if not (weights > 0).all():
         raise RuntimeError("SHG 结果存在未覆盖像素")
-    return result / weights
+    np.divide(result, weights, out=result)
+    return result
 
 
-def display_image(raw):
+def display_image(raw, *, grayscale=False):
     # Author's published display interval; applied only after real inference.
-    return Image.fromarray(np.clip((raw * 255 - 20) * 255 / 160, 0, 255).astype(np.uint8)).convert("RGB")
+    image = Image.fromarray(np.clip((raw * 255 - 20) * 255 / 160, 0, 255).astype(np.uint8))
+    return image if grayscale else image.convert("RGB")
 
 
 def run(ctx: AnalysisContext):

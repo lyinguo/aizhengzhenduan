@@ -26,12 +26,69 @@ def test_native_plan_storage_and_worker_admission(tmp_path,monkeypatch):
         with pytest.raises(AppError) as e:queue.preflight(db,settings,'virtual_shg',95615,74462)
         assert e.value.code=='WSI_WORKER_UNAVAILABLE'
         db.add(Worker(name='streaming',kind='analysis',device='cpu',state='ready',last_heartbeat_at=utcnow(),capabilities_json={'streaming_only':True,'kinds':['virtual_shg']}));db.commit()
-        monkeypatch.setattr(queue.shutil,'disk_usage',lambda _:SimpleNamespace(free=200*1024**3))
+        monkeypatch.setattr(queue.shutil,'disk_usage',lambda _:SimpleNamespace(free=100*1024**3))
         plan=queue.preflight(db,settings,'virtual_shg',95615,74462)
         assert plan['output_pixels']==95615*74462 and plan['downsample']==1 and not plan['skips_background']
         db.add(Job(project_id='unit',kind='virtual_shg',state='queued',input_json={'streaming_plan':plan}));db.commit()
         with pytest.raises(AppError) as e:queue.preflight(db,settings,'virtual_shg',95615,74462)
         assert e.value.code=='WSI_DISK_CAPACITY'
+
+
+@pytest.mark.parametrize("kind,raw_bytes,display_bytes", [("virtual_shg",4,1), ("virtual_her2",3,3)])
+def test_stain_disk_bound_and_near_limit_admission(kind, raw_bytes, display_bytes, tmp_path, monkeypatch):
+    width, height = 129479, 70141
+    p = queue.plan(kind, width, height)
+    needed = p["estimated_disk_bytes"]
+    # Count even the almost-empty padded edge blocks twice; do not assume compressibility.
+    assert needed > 2 * p["chunks"] * p["chunk_size"]**2 * raw_bytes + width * height * display_bytes * 4 / 3
+    reserve = 10 * 1024**3
+    assert needed + reserve < 131 * 1024**3
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    settings = SimpleNamespace(wsi_streaming_enabled=True, results_path=tmp_path,
+                               wsi_streaming_max_pixels=10**10, wsi_streaming_disk_reserve_bytes=reserve)
+    usage = SimpleNamespace(free=needed + reserve - 1)
+    monkeypatch.setattr(queue.shutil, "disk_usage", lambda _: usage)
+    with Session(engine) as db:
+        with pytest.raises(AppError, match="磁盘") as error:
+            queue.preflight(db, settings, kind, width, height, device="cuda", allow_wait=True)
+        assert error.value.code == "WSI_DISK_CAPACITY"
+        usage.free += 1
+        assert queue.preflight(db, settings, kind, width, height, device="cuda", allow_wait=True)["_admission_state"] == "queued"
+
+
+@pytest.mark.parametrize("kind,step", [("virtual_shg",2032), ("virtual_her2",1024)])
+def test_lossless_compressed_checkpoints_and_disk_guard(kind, step, tmp_path, monkeypatch):
+    rng = np.random.default_rng(42)
+    raw = (rng.random((step+1, step+3), dtype=np.float32) if kind == "virtual_shg"
+           else rng.integers(0, 256, (step+1, step+3, 3), dtype=np.uint8))
+    height, width = raw.shape[:2]
+    ctx = AnalysisContext('job', 'slide', tmp_path/'unused', width, height, 12, None, None, tmp_path)
+    cache = tmp_path / 'cache'
+    cache.mkdir()
+    for y in (0,step):
+        for x in (0,step):
+            tile = raw[y:y+step, x:x+step]
+            path = cache / f'{x}_{y}.deflate'
+            stream.save_chunk(path, tile, step)
+            assert np.array_equal(stream.restore_chunk(path, kind, step, *tile.shape[:2]), tile)
+    tiff = tmp_path / 'raw.tiff'
+    stream.write_tiff(tiff, cache, width, height, step, kind, ctx)
+    assert np.array_equal(tifffile.imread(tiff), raw)
+    overlay, stats = stream.build_pyramid(tmp_path, tiff, width, height, kind, ctx)
+    from app.services.analysis.shg import display_image
+    expected = display_image(raw) if kind == 'virtual_shg' else Image.fromarray(raw)
+    assert stats['intensity_histogram']['counts'] == expected.convert('L').histogram()
+    for tile in (tmp_path/'overlay'/str(overlay['max_level'])).glob('*.png'):
+        x, y = [int(i)*254 for i in tile.stem.split('_')]
+        with Image.open(tile) as im:
+            assert im.mode == ('L' if kind == 'virtual_shg' else 'RGB')
+            assert np.array_equal(im.convert('RGB'), expected.crop((x,y,x+im.width,y+im.height)))
+    monkeypatch.setattr(stream.shutil, 'disk_usage', lambda _: SimpleNamespace(free=0))
+    with pytest.raises(RuntimeError, match="WSI_DISK_CAPACITY"):
+        stream.write_tiff(tmp_path/'low.tiff', cache, width, height, step, kind, ctx)
+    with pytest.raises(RuntimeError, match="WSI_DISK_CAPACITY"):
+        stream.build_pyramid(tmp_path, tiff, width, height, kind, ctx)
 
 
 def test_normal_and_streaming_queues_are_isolated(monkeypatch):
@@ -97,7 +154,7 @@ def test_bigtiff_and_every_pyramid_tile_preserve_odd_native_edges(tmp_path):
     raw=(np.arange(width*height,dtype=np.float32).reshape(height,width)%1000)/1000
     cache=tmp_path/'cache';cache.mkdir();ctx=AnalysisContext('j','s',tmp_path/'unused',width,height,12,None,None,tmp_path)
     for y in range(0,height,step):
-        for x in range(0,width,step):np.save(cache/f'{x}_{y}.npy',raw[y:y+step,x:x+step])
+        for x in range(0,width,step):stream.save_chunk(cache/f'{x}_{y}.deflate',raw[y:y+step,x:x+step],step)
     path=tmp_path/'raw.tiff';stream.write_tiff(path,cache,width,height,step,'virtual_shg',ctx)
     with tifffile.TiffFile(path) as tiff:
         assert tiff.is_bigtiff and np.array_equal(tiff.asarray(),raw)
@@ -163,7 +220,7 @@ def test_real_checkpoint_streamed_coverage_matches_original_inference(tmp_path,m
     ctx.artifact_dir=tmp_path/'attempt-2';ctx.artifact_dir.mkdir()
     second=stream.run(ctx,kind)
     assert second.summary['streaming']['reused_chunks']==second.summary['streaming']['completed_chunks']
-    next((tmp_path/'stream-cache').rglob('*.npy')).write_bytes(b'corrupt')
+    next((tmp_path/'stream-cache').rglob('*.deflate')).write_bytes(b'corrupt')
     ctx.artifact_dir=tmp_path/'attempt-3';ctx.artifact_dir.mkdir()
     third=stream.run(ctx,kind)
     assert third.summary['streaming']['reused_chunks']==third.summary['streaming']['completed_chunks']-1

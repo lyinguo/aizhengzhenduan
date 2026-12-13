@@ -14,6 +14,30 @@ def worker_available(db,kind,device='cpu'):
     return any(((w.capabilities_json or {}).get('streaming_only') or (w.capabilities_json or {}).get('mixed_scopes')) and kind in (w.capabilities_json or {}).get('kinds',[]) for w in workers)
 
 
+def stain_budget(kind, width, height, chunk):
+    """Budget padded DEFLATE blocks twice (checkpoint + BigTIFF) and all PNGs.
+
+    No compression savings assumed. Include scanline filter bytes, per-file
+    allocation, headers, checksum sidecars and transient writes. The configured
+    free-space floor is separate and still enforced during all three phases.
+    """
+    shg = kind == 'virtual_shg'
+    blocks = math.ceil(width / chunk) * math.ceil(height / chunk)
+    block_bytes = chunk * chunk * (4 if shg else 3)
+    # Conservative zlib bound including padding for edge tiles.
+    encoded = blocks * (math.ceil(block_bytes * 1.01) + 16384)
+    pyramid = 0
+    w, h = width, height
+    while True:
+        cols, rows = math.ceil(w / 254), math.ceil(h / 254)
+        pixels = (w * (1 if shg else 3) + cols) * h
+        pyramid += math.ceil(pixels * 1.01) + cols * rows * 8192
+        if w == h == 1:
+            break
+        w, h = (w + 1) // 2, (h + 1) // 2
+    return 2 * encoded + pyramid + 512 * 1024**2
+
+
 def plan(kind,width,height,patch_size=None):
     if kind == 'nuclei_segmentation':
         # Gzipped vector blocks and a sparse viewport index, no dense WSI output.
@@ -32,8 +56,7 @@ def plan(kind,width,height,patch_size=None):
     chunk=2032 if kind=='virtual_shg' else 1024
     return {'schema_version':1,'kind':kind,'width':width,'height':height,'source_level':0,'downsample':1,
             'output_pixels':width*height,'chunk_size':chunk,'chunks':math.ceil(width/chunk)*math.ceil(height/chunk),
-            # Raw cache + BigTIFF + RGB pyramid + TIFF/PNG overhead; no optimistic compression ratio.
-            'estimated_disk_bytes':width*height*(16 if kind=='virtual_shg' else 14)+2*1024**3,
+            'estimated_disk_bytes':stain_budget(kind,width,height,chunk),
             'mode':'native-streaming-v1','skips_background':False}
 
 

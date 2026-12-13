@@ -205,4 +205,12 @@ class Attention_UnetSkipConnectionBlock(nn.Module):
             sigm_psi_f = F.interpolate(sigm_psif, size=input_size[2:], mode='bilinear')
             y = sigm_psi_f.expand_as(x) * x
             W_y = self.W(y)
-            return torch.cat([W_y, self.model(x)], 1)
+            if self.training or torch.is_grad_enabled():
+                return torch.cat([W_y, self.model(x)], 1)
+            # In eval the encoder and nested U-Net are the exact same module
+            # instances in both paths. Reuse their output, run only the decoder.
+            del theta_x, phi_g, frelu, sigm_psif, sigm_psi_f, y
+            decoded = g
+            for i in range(len(self.gating), len(self.model)):
+                decoded = self.model[i](decoded)
+            return torch.cat([W_y, decoded], 1)

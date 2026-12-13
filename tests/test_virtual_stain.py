@@ -67,6 +67,24 @@ def test_real_bci_checkpoint_and_prediction_contract():
     output = virtual_stain.predict(model, rgb, "cpu")
     assert output.shape == rgb.shape and output.dtype == np.uint8
     assert not np.array_equal(output, rgb)
+    # The gradient-enabled path retains the original two passes. Inference
+    # must use the exact same checkpoint tensors and skip the duplicate pass.
+    tensor = torch.rand(1, 3, 64, 96)
+    from app.services.bci_network import Attention_UnetSkipConnectionBlock
+    block = next(layer for layer in model.modules() if isinstance(layer, Attention_UnetSkipConnectionBlock))
+    counts = []
+    handle = block.gating[1].register_forward_hook(lambda *_: counts.append(1))
+    try:
+        with torch.enable_grad():
+            reference = model(tensor).detach()
+        assert len(counts) == 2
+        counts.clear()
+        with torch.inference_mode():
+            fast = model(tensor)
+        assert len(counts) == 1
+        torch.testing.assert_close(fast, reference, rtol=0, atol=0)
+    finally:
+        handle.remove()
 
 
 @pytest.mark.parametrize("kind", ["virtual_her2", "lung_segmentation", "virtual_shg", "fine_tissue"])

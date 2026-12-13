@@ -1,4 +1,4 @@
-"""Real native WSI inference, durable chunks, BigTIFF and bounded RGB tile pyramid.
+"""Real native WSI inference, durable chunks, BigTIFF and bounded lossless display pyramid.
 
 No overview inference, synthetic output, tissue skipping or whole-WSI numpy allocation.
 SHG reads a globally stride-aligned halo so chunk seams preserve the original blend.
@@ -8,7 +8,8 @@ import json
 import math
 import time
 import shutil
-from pathlib import Path
+import zlib
+from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from PIL import Image
 import tifffile
@@ -33,17 +34,75 @@ def check_cancel(ctx):
 
 def shg_core(reader,model,x,y,w,h,width,height,device,cancelled,progress=None):
     from app.services.analysis.shg import predict
-    # Every global patch touching the core, including overlap from the previous stride.
-    left=max(0,(x//96-1)*96);top=max(0,(y//96-1)*96)
-    right=min(width,math.ceil((x+w)/96)*96+128)
-    bottom=min(height,math.ceil((y+h)/96)*96+128)
-    rgb=reader.read_region(left,top,right-left,bottom-top,0)[...,:3]
-    output=predict(model,rgb,device,progress,cancelled)
-    return output[y-top:y-top+h,x-left:x-left+w].copy()
+    # Global window origins are multiples of 96. A 128px window intersects
+    # [x, x+w) iff its origin is strictly greater than x-128 and below x+w.
+    left = max(0, ((x - 128) // 96 + 1) * 96)
+    top = max(0, ((y - 128) // 96 + 1) * 96)
+    right = min(width, ((x + w - 1) // 96) * 96 + 128)
+    bottom = min(height, ((y + h - 1) // 96) * 96 + 128)
+    rgb = reader.read_region(left, top, right-left, bottom-top, 0)[..., :3]
+    output = predict(model, rgb, device, progress, cancelled, extent=(y+h-top, x+w-left))
+    return output[y-top:, x-left:]
+
+
+def ensure_space(ctx, needed):
+    if shutil.disk_usage(ctx.artifact_dir).free < get_settings().wsi_streaming_disk_reserve_bytes + needed:
+        raise RuntimeError('WSI_DISK_CAPACITY: 可用磁盘低于保留空间，已停止整片任务；未发布不完整结果')
+
+
+def save_chunk(path, output, step):
+    """Stream edge-padded strips to disk without a padded tile or compressed copy in RAM."""
+    h, w = output.shape[:2]
+    temporary = path.with_suffix('.tmp')
+    checksum = hashlib.sha256()
+    encoder = zlib.compressobj(level=1)
+    with temporary.open('wb') as stream:
+        for y in range(0, step, 64):
+            rows = min(64, step-y)
+            strip = output[min(y, h-1):y+rows]
+            if strip.shape[0] != rows or w != step:
+                pad = ((0, rows-strip.shape[0]), (0, step-w)) + (((0, 0),) if strip.ndim == 3 else ())
+                strip = np.pad(strip, pad, mode='edge')
+            data = encoder.compress(np.ascontiguousarray(strip))
+            checksum.update(data)
+            stream.write(data)
+        data = encoder.flush()
+        checksum.update(data)
+        stream.write(data)
+    temporary.replace(path)
+    path.with_suffix('.sha256').write_text(checksum.hexdigest())
+
+
+def checked_block(path):
+    block = path.read_bytes()
+    if hashlib.sha256(block).hexdigest() != path.with_suffix('.sha256').read_text():
+        raise ValueError('整片分块校验失败')
+    return block
+
+
+def restore_chunk(path, kind, step, h, w):
+    if not path.is_file():
+        return None
+    shg = kind == 'virtual_shg'
+    nbytes = step * step * (4 if shg else 3)
+    try:
+        if path.stat().st_size > nbytes * 1.01 + 16384:
+            return None
+        decoder = zlib.decompressobj()
+        raw = decoder.decompress(checked_block(path), nbytes + 1)
+        if len(raw) != nbytes or not decoder.eof or decoder.unused_data:
+            return None
+        shape = (step, step) if shg else (step, step, 3)
+        tile = np.frombuffer(raw, np.float32 if shg else np.uint8).reshape(shape)[:h, :w]
+        if shg and not np.isfinite(tile).all():
+            return None
+        return tile
+    except (ValueError, OSError, zlib.error):
+        return None
 
 
 def write_tiff(path,cache,width,height,step,kind,ctx):
-    """Iterator writes one compressed TIFF tile at a time, including cropped edges."""
+    """Forward verified, already deflated checkpoints to BigTIFF without a second encoder."""
     shape=(height,width) if kind=='virtual_shg' else (height,width,3)
     dtype=np.float32 if kind=='virtual_shg' else np.uint8
     def tiles():
@@ -51,47 +110,68 @@ def write_tiff(path,cache,width,height,step,kind,ctx):
         for y in range(0,height,step):
             for x in range(0,width,step):
                 check_cancel(ctx)
-                tile=np.load(cache/f'{x}_{y}.npy',allow_pickle=False)
-                pad=((0,step-tile.shape[0]),(0,step-tile.shape[1]))+(((0,0),) if tile.ndim==3 else ())
+                block = checked_block(cache/f'{x}_{y}.deflate')
+                ensure_space(ctx, len(block) + 1024**2)
+                yield block
                 done+=1;ctx.report('assemble',done,total)
-                yield np.pad(tile,pad,mode='edge')
     with tifffile.TiffWriter(path,bigtiff=True) as writer:
         writer.write(tiles(),shape=shape,dtype=dtype,tile=(step,step),photometric='minisblack' if kind=='virtual_shg' else 'rgb',compression='deflate',metadata={'axes':'YX' if kind=='virtual_shg' else 'YXS'})
 
 
 def build_pyramid(root,raw_path,width,height,kind,ctx):
-    """Read TIFF via zarr slices; lower levels merge at most four child tiles."""
+    """Read native pixels in bounded groups instead of inflating a TIFF block per PNG."""
     from app.services.analysis.shg import display_image
     zmax=dzi_max_level(width,height);tile_size=254;hist=np.zeros(256,np.int64)
-    total=sum(math.ceil(math.ceil(width/2**(zmax-z))/tile_size)*math.ceil(math.ceil(height/2**(zmax-z))/tile_size) for z in range(zmax+1));done=0
+    total=sum(math.ceil(math.ceil(width/2**(zmax-z))/tile_size)*math.ceil(math.ceil(height/2**(zmax-z))/tile_size) for z in range(zmax+1))
+    shg = kind == 'virtual_shg'
+    mode = 'L' if shg else 'RGB'
+    done = 0
+
+    def save(image, level, tx, ty):
+        nonlocal done
+        check_cancel(ctx)
+        if done % 64 == 0:
+            ensure_space(ctx, 16 * 1024**2)
+        image.save(root/'overlay'/str(level)/f'{tx}_{ty}.png', compress_level=1)
+        done += 1
+        ctx.report('pyramid', done, total)
+
+    (root/'overlay'/str(zmax)).mkdir(parents=True,exist_ok=True)
     with tifffile.TiffFile(raw_path) as tiff:
         store=tiff.series[0].aszarr()
         try:
             data=zarr.open(store,mode='r')
-            for level in range(zmax,-1,-1):
-                w=math.ceil(width/2**(zmax-level));h=math.ceil(height/2**(zmax-level))
-                directory=root/'overlay'/str(level);directory.mkdir(parents=True,exist_ok=True)
-                for y in range(0,h,tile_size):
-                    for x in range(0,w,tile_size):
-                        check_cancel(ctx)
-                        tw,th=min(tile_size,w-x),min(tile_size,h-y)
-                        if level==zmax:
-                            arr=np.asarray(data[y:y+th,x:x+tw])
-                            image=display_image(arr) if kind=='virtual_shg' else Image.fromarray(arr)
-                            hist+=np.bincount(np.asarray(image.convert('L')).ravel(),minlength=256)
-                        else:
-                            child_w=math.ceil(width/2**(zmax-level-1));child_h=math.ceil(height/2**(zmax-level-1))
-                            cw,ch=min(tile_size*2,child_w-x*2),min(tile_size*2,child_h-y*2)
-                            canvas=Image.new('RGB',(cw,ch))
-                            for dy in range(2):
-                                for dx in range(2):
-                                    child=root/'overlay'/str(level+1)/f'{x//tile_size*2+dx}_{y//tile_size*2+dy}.png'
-                                    if child.is_file():
-                                        with Image.open(child) as im:canvas.paste(im,(dx*tile_size,dy*tile_size))
-                            image=canvas.resize((tw,th),Image.Resampling.BOX)
-                        image.save(directory/f'{x//tile_size}_{y//tile_size}.png')
-                        done+=1;ctx.report('pyramid',done,total)
-        finally:store.close()
+            # The SHG block is exactly 8 x 8 viewer tiles. Bound even unusual
+            # TIFF geometries, and slice individual PNGs from the in-memory group.
+            group = tile_size * max(1, min(8, tiff.pages[0].tilewidth // tile_size))
+            for by in range(0, height, group):
+                for bx in range(0, width, group):
+                    check_cancel(ctx)
+                    block = np.asarray(data[by:by+group, bx:bx+group])
+                    for dy in range(0, block.shape[0], tile_size):
+                        for dx in range(0, block.shape[1], tile_size):
+                            arr = block[dy:dy+tile_size, dx:dx+tile_size]
+                            image = display_image(arr, grayscale=True) if shg else Image.fromarray(arr)
+                            hist += (image if shg else image.convert('L')).histogram()
+                            save(image, zmax, (bx+dx)//tile_size, (by+dy)//tile_size)
+                    del block, arr
+        finally:
+            store.close()
+
+    for level in range(zmax-1, -1, -1):
+        child_dir = root/'overlay'/str(level+1)
+        (root/'overlay'/str(level)).mkdir(parents=True,exist_ok=True)
+        child_w=math.ceil(width/2**(zmax-level-1));child_h=math.ceil(height/2**(zmax-level-1))
+        for y in range(0,child_h,tile_size*2):
+            for x in range(0,child_w,tile_size*2):
+                cw,ch=min(tile_size*2,child_w-x),min(tile_size*2,child_h-y)
+                canvas=Image.new(mode,(cw,ch))
+                for dy in range(0,ch,tile_size):
+                    for dx in range(0,cw,tile_size):
+                        with Image.open(child_dir/f'{(x+dx)//tile_size}_{(y+dy)//tile_size}.png') as im:
+                            canvas.paste(im,(dx,dy))
+                image=canvas.resize(((cw+1)//2,(ch+1)//2),Image.Resampling.BOX)
+                save(image, level, x//(tile_size*2), y//(tile_size*2))
     # A clearly identified overview for reports; all native pixels remain in TIFF + tiles.
     preview_level=min(zmax,10);pw=math.ceil(width/2**(zmax-preview_level));ph=math.ceil(height/2**(zmax-preview_level))
     preview=Image.new('RGB',(pw,ph))
@@ -110,33 +190,38 @@ def run(ctx,kind):
     resource=settings.shg_weights_path if kind=='virtual_shg' else settings.her2_weights_path
     model=provider.load_generator(getattr(ctx, "local_weights", None) or resource,ctx.device);reader=get_reader(str(ctx.slide_path))
     width,height=ctx.width0,ctx.height0;p=plan(kind,width,height);step=p['chunk_size']
-    identity={'plan':p,'weights_sha256':provider.WEIGHTS_SHA256,'slide':ctx.slide_id,'source':str(ctx.slide_path),'source_size':ctx.slide_path.stat().st_size,'source_mtime_ns':ctx.slide_path.stat().st_mtime_ns,'algorithm':'native-streaming-v1'}
+    identity={'plan':p,'weights_sha256':provider.WEIGHTS_SHA256,'slide':ctx.slide_id,'source':str(ctx.slide_path),'source_size':ctx.slide_path.stat().st_size,'source_mtime_ns':ctx.slide_path.stat().st_mtime_ns,'algorithm':'native-deflate-v2'}
     key=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()
     cache=ctx.artifact_dir.parent/'stream-cache'/key;cache.mkdir(parents=True,exist_ok=True)
     write_json(cache/'plan.json',identity)
     start=time.monotonic();done=0;reused=0;raw_sum=0.;raw_min=float('inf');raw_max=float('-inf')
-    for y in range(0,height,step):
-        for x in range(0,width,step):
-            check_cancel(ctx)
-            if shutil.disk_usage(ctx.artifact_dir).free<settings.wsi_streaming_disk_reserve_bytes+step*step*16:
-                raise RuntimeError('WSI_DISK_CAPACITY: 可用磁盘低于保留空间，已停止整片任务；未发布不完整结果')
-            w,h=min(step,width-x),min(step,height-y);path=cache/f'{x}_{y}.npy';check=path.with_suffix('.sha256')
-            valid=path.is_file() and check.is_file() and digest(path)==check.read_text()
-            if valid:
-                try:
-                    output=np.load(path,allow_pickle=False)
-                    valid=output.shape==((h,w) if kind=='virtual_shg' else (h,w,3)) and output.dtype==(np.float32 if kind=='virtual_shg' else np.uint8) and np.isfinite(output).all()
-                except (ValueError,OSError):valid=False
-            if valid:reused+=1
-            else:
-                # Progress covers all patches, while the completed chunk itself is durable.
-                progress=lambda phase,n,total:ctx.report('compute',done*1000+int(n/total*1000),p['chunks']*1000)
-                output=shg_core(reader,model,x,y,w,h,width,height,ctx.device,ctx.cancelled,progress) if kind=='virtual_shg' else provider.predict(model,reader.read_region(x,y,w,h,0)[...,:3],ctx.device)
-                temporary=path.with_suffix('.tmp')
-                with temporary.open('wb') as stream:np.save(stream,output,allow_pickle=False)
-                temporary.replace(path);check.write_text(digest(path))
-            if kind=='virtual_shg':raw_sum+=float(output.sum(dtype=np.float64));raw_min=min(raw_min,float(output.min()));raw_max=max(raw_max,float(output.max()))
-            done+=1;ctx.report('compute',done*1000,p['chunks']*1000)
+    # One outstanding compression at most. Never accumulate slide-sized futures.
+    with ThreadPoolExecutor(max_workers=1) as encoder:
+        pending = None
+        for y in range(0,height,step):
+            for x in range(0,width,step):
+                check_cancel(ctx)
+                ensure_space(ctx, step*step*16)
+                w,h=min(step,width-x),min(step,height-y)
+                path=cache/f'{x}_{y}.deflate'
+                output=restore_chunk(path,kind,step,h,w)
+                if output is not None:
+                    reused+=1
+                else:
+                    progress=lambda phase,n,total:ctx.report('compute',done*1000+int(n/total*1000),p['chunks']*1000)
+                    output=shg_core(reader,model,x,y,w,h,width,height,ctx.device,ctx.cancelled,progress) if kind=='virtual_shg' else provider.predict(model,reader.read_region(x,y,w,h,0)[...,:3],ctx.device)
+                    if pending is not None:
+                        pending.result()
+                    pending = encoder.submit(save_chunk,path,output,step)
+                if kind=='virtual_shg':
+                    raw_sum+=float(output.sum(dtype=np.float64))
+                    raw_min=min(raw_min,float(output.min()))
+                    raw_max=max(raw_max,float(output.max()))
+                done+=1;ctx.report('compute',done*1000,p['chunks']*1000)
+                del output
+        if pending is not None:
+            pending.result()
+    check_cancel(ctx)
     raw_name='virtual-shg-raw.tiff' if kind=='virtual_shg' else 'virtual-her2.tiff'
     raw_path=ctx.artifact_dir/raw_name
     write_tiff(raw_path,cache,width,height,step,kind,ctx)
