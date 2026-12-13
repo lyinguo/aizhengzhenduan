@@ -2,8 +2,8 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict')
 const root=path.resolve(__dirname,'..'),modules=path.join(root,'apps/web/node_modules')
 const ts=require(path.join(modules,'typescript')),React=require(path.join(modules,'react'))
-function compile(file,imports={}){
- const scope={exports:{},require:n=>Object.hasOwn(imports,n)?imports[n]:require(path.join(modules,n))}
+function compile(file,imports={},globals={}){
+ const scope={...globals,exports:{},require:n=>Object.hasOwn(imports,n)?imports[n]:require(path.join(modules,n))}
  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,'apps/web/src',file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText,scope)
  return scope.exports
 }
@@ -62,6 +62,9 @@ const busy=walk(render({pendingJob:{id:'busy',kind:kind.kind,state:'running',don
 assert.equal(busy.find(row=>row.type===ui.Button).props.disabled,true)
 assert.ok(busy.some(row=>row.props.role==='progressbar'&&row.props['aria-valuenow']===20))
 assert.ok(busy.some(row=>row.type===ui.Button&&row.props.children==='取消当前任务'))
+const stale=walk(render({pendingJob:{id:'old',kind:kind.kind,state:'cancel_requested',lease_expired:true}}))
+assert.ok(stale.some(row=>row.type===ui.Button&&row.props.children==='重新识别'&&!row.props.disabled))
+assert.ok(!stale.some(row=>row.props.children==='取消当前任务'))
 const source=fs.readFileSync(path.join(root,'apps/web/src/viewer/RightPanel.tsx'),'utf8')
 assert.match(source,/tab === 'layers' \|\| tab === 'stats'/,'legacy statistics navigation shares the result tab')
 assert.match(source,/key: 'analysis', label: isProject \? '历史与导出' : '结果历史'/)
@@ -93,3 +96,95 @@ if(process.env.LIVE_MODEL_BINDINGS){
  console.log('PASS: five production bindings each have one distinct option in their own field')
 }
 console.log('PASS: five fixed primary tabs, version-only selection, explicit whole-slide/version submission, busy progress and cancellation')
+
+// Follow asynchronous requests through the actual viewer hook and panel.
+// No inference is performed. Requests and timers are controlled by this fixture.
+async function checkIndependentTasks(){
+ slots=[]
+ let pendingEffects=[],timers=new Set(),finished=[],navigated=[],cancelled=[],records=[],defer
+ const fakeWindow={setTimeout:fn=>{timers.add(fn);return fn},clearTimeout:fn=>timers.delete(fn)}
+ const stateHooks={...hooks,
+  useRef:value=>hooks.useState(()=>({current:value}))[0],
+  useMemo(factory,deps){
+   const i=cursor++
+   if(!slots[i]||deps.some((v,j)=>v!==slots[i].deps[j]))slots[i]={deps,value:factory()}
+   return slots[i].value
+  },
+  useEffect(fn,deps){
+   const i=cursor++,prev=slots[i]
+   if(!prev||deps.some((v,j)=>v!==prev.deps[j]))pendingEffects.push(()=>{prev?.cleanup?.();slots[i]={deps,cleanup:fn()}})
+  }
+ }
+ const api={post:async path=>{
+  const id=path.split('/').at(-2)
+  cancelled.push(id)
+  return {...records.find(r=>r.id===id),state:'cancel_requested'}
+ }}
+ const {useModelJobs}=compile('viewer/useModelJobs.ts',{
+  react:stateHooks,'../lib/api':{api,ApiError:Error},'../components/ui':{pushToast(){}},
+  '../lib/taskNotifications':{refreshTaskNotifications(){}},'./analysisRequest':logic
+ },{window:fakeWindow})
+ const slide={projectId:'project',getActiveJob:async kind=>records.find(r=>r.kind===kind&&logic.isAnalysisBusy(r))||null,
+  getJob:async id=>({...records.find(r=>r.id===id)}),
+  createJob:async body=>{
+   const job={id:String(records.length),kind:body.kind,state:'queued'}
+   records.push(job)
+   if(records.length===1)await new Promise(resolve=>{defer=resolve})
+   return {...job}
+  }}
+ const kinds=types.DEFAULT_MODELS.map(m=>m.kind)
+ assert.equal(kinds.length,5)
+ function show(k,requested=null){
+  cursor=0
+  const value=useModelJobs(slide,k,true,requested,id=>navigated.push(id),id=>finished.push(id))
+  pendingEffects.splice(0).forEach(run=>run())
+  return value
+ }
+ async function visit(k,requested=null){
+  show(k,requested)
+  await new Promise(resolve=>setImmediate(resolve))
+  return show(k,requested)
+ }
+ const first=await visit(kinds[0])
+ const late=first.submit({kind:kinds[0]})
+ await first.submit({kind:kinds[0]})
+ assert.equal(records.length,1,'double click cannot submit twice')
+ show(kinds[0])
+ for(const kind of kinds.slice(1)){
+  const ready=await visit(kind)
+  assert.equal(ready.checking,false)
+  assert.equal(ready.creating,false)
+  assert.equal(ready.job,null)
+  await ready.submit({kind})
+  assert.equal(show(kind).job.kind,kind)
+ }
+ defer()
+ await late
+ assert.deepEqual(navigated,['1','2','3','4'],'late submission must not change tabs')
+ assert.equal(show(kinds[4]).job.id,'4')
+ records[0].state='running'
+ const tissue=await visit(kinds[0])
+ assert.equal(tissue.job.id,'0')
+ await tissue.submit({kind:kinds[0]})
+ assert.equal(records.length,5)
+ await (await visit(kinds[1])).cancel()
+ assert.deepEqual(cancelled,['1'])
+ assert.equal((await visit(kinds[0])).job.state,'running')
+ await visit(kinds[3])
+ records[0].state='succeeded'
+ const again=await visit(kinds[0])
+ assert.deepEqual(finished,['0'],'recover a result completed on another tab')
+ await again.submit({kind:kinds[0]})
+ assert.equal(records.length,6)
+ assert.equal(show(kinds[0]).job.id,'5')
+ records[2].state='cancel_requested'
+ records[2].lease_expired=true
+ const expired=await visit(kinds[2])
+ assert.equal(logic.isAnalysisBusy(expired.job),false)
+ await expired.submit({kind:kinds[2]})
+ assert.equal(records.length,7)
+ assert.equal((await visit(kinds[4])).job.id,'4')
+ assert.equal(timers.size,1)
+ console.log('PASS: one slide, five independent tabs, late replies, scoped cancellation, resume, retry and repeat')
+}
+checkIndependentTasks().catch(err=>{console.error(err);process.exitCode=1})

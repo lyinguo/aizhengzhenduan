@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
+from datetime import timedelta
 from app.services.classifier_provenance import annotate_summary
 from pathlib import Path
 
-from app.models.entities import Job
+from app.models.entities import Job, utcnow
 from app.services.nuclear_area import nuclear_area_statistics
 
 
@@ -26,6 +27,10 @@ def job_brief(job: Job) -> dict:
         "slide_id": job.slide_id,
         "kind": job.kind,
         "state": job.state,
+        # Keep the persisted state intact. Allow for brief heartbeat delays
+        # before offering a separate retry of a stranded worker's job.
+        "lease_expired": bool(job.state in {"running", "cancel_requested"}
+                              and job.lease_until and job.lease_until + timedelta(minutes=1) <= utcnow()),
         "phase": job.phase,
         "attempt": job.attempt,
         "done_units": job.done_units,

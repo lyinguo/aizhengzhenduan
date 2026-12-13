@@ -1,0 +1,127 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { api, ApiError } from '../lib/api'
+import { refreshTaskNotifications } from '../lib/taskNotifications'
+import { pushToast } from '../components/ui'
+import { isAnalysisBusy } from './analysisRequest'
+import type { JobBrief, JobCreate, ViewerSource } from './types'
+
+interface Run {
+  job?: JobBrief | null
+  creating?: boolean
+  cancelling?: boolean
+  error?: string | null
+  queryError?: string | null
+}
+
+const message = (error: unknown) => error instanceof Error ? error.message : String(error)
+
+// Each source represents one slide and environment. Two kinds may share the same weights.
+export function useModelJobs(source: ViewerSource | null, kind: string, enabled: boolean,
+  requestedId: string | null, onSubmitted: (id: string) => void, onCompleted: (id: string) => void) {
+  // SlideViewer is keyed by project, slide and model environment.
+  const [runs, setRuns] = useState<Partial<Record<string, Run>>>({})
+  const requests = useMemo(() => new Set<string>(), [source])
+  const current = useRef({ source, kind, requestedId, onSubmitted, onCompleted })
+  current.current = { source, kind, requestedId, onSubmitted, onCompleted }
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [source])
+
+  const run = runs[kind]
+  const job = run?.job ?? null
+  const creating = Boolean(run?.creating)
+  const cancelling = Boolean(run?.cancelling)
+  const checking = enabled && run?.job === undefined && !run?.queryError && !creating
+  const update = (patch: Run) => {
+    if (!mounted.current || current.current.source !== source) return
+    setRuns(previous => ({ ...previous, [kind]: { ...previous[kind], ...patch } }))
+  }
+
+  // Only poll the visible tab. On return, follow its last job even if it finished
+  // while hidden and therefore no longer appears in the active-only API.
+  useEffect(() => {
+    if (!enabled || !source?.getActiveJob || !source.getJob || creating || cancelling) return
+    let stopped = false
+    let timer = 0
+    let id = job && isAnalysisBusy(job) ? job.id : null
+    const stale = () => stopped || current.current.source !== source || current.current.kind !== kind ||
+      current.current.requestedId !== requestedId || requests.has(kind)
+    const poll = async () => {
+      try {
+        let next = id ? await source.getJob!(id) : await source.getActiveJob!(kind)
+        if (stale()) return
+        // History links can refer to a different model, or a completed/failed run.
+        if (!next && requestedId) {
+          const linked = await source.getJob!(requestedId)
+          if (stale()) return
+          if (linked.kind === kind) next = linked
+        }
+        if (next && next.kind !== kind) throw new Error('任务与当前模型不匹配')
+        update({ job: next, queryError: null })
+        if (next && isAnalysisBusy(next)) {
+          id = next.id
+          timer = window.setTimeout(poll, 2000)
+        } else if (next && (id || (next.id === requestedId && !job))) {
+          refreshTaskNotifications()
+          if (next.state === 'succeeded') {
+            // Viewing a previous result is an explicit choice. Do not replace it.
+            if (!requestedId || requestedId === next.id) current.current.onCompleted(next.id)
+          }
+        }
+      } catch (err) {
+        if (stale()) return
+        if (err instanceof ApiError && [401, 403, 404].includes(err.status)) {
+          update({ job: null, queryError: '查询任务状态失败：' + message(err) })
+          return
+        }
+        update({ queryError: '查询任务状态失败，将自动重试：' + message(err) })
+        timer = window.setTimeout(poll, 5000)
+      }
+    }
+    void poll()
+    return () => { stopped = true; window.clearTimeout(timer) }
+  }, [source, kind, requestedId, enabled, creating, cancelling, requests])
+
+  const submit = async (body: JobCreate) => {
+    if (!enabled || body.kind !== kind || !source?.createJob || checking || requests.has(kind) || isAnalysisBusy(job)) return
+    requests.add(kind)
+    update({ creating: true, error: null, queryError: null })
+    try {
+      const created = await source.createJob(body)
+      refreshTaskNotifications()
+      pushToast('任务已提交，可切换其他模型继续识别。', 'info')
+      update({ job: created })
+      const active = current.current
+      if (mounted.current && active.source === source && active.kind === kind && active.requestedId === requestedId) {
+        active.onSubmitted(created.id)
+      }
+    } catch (err) {
+      const error = '发起分析失败：' + message(err)
+      update({ error })
+      pushToast(error, 'error')
+    } finally {
+      requests.delete(kind)
+      update({ creating: false })
+    }
+  }
+
+  const cancel = async () => {
+    if (!source?.projectId || !job || !isAnalysisBusy(job) || requests.has(kind)) return
+    requests.add(kind)
+    update({ cancelling: true })
+    try {
+      const response = await api.post<JobBrief>(`/projects/${source.projectId}/jobs/${job.id}/cancel`)
+      update({ job: response, error: null })
+      refreshTaskNotifications()
+    } catch (err) {
+      update({ error: '取消任务失败：' + message(err) })
+    } finally {
+      requests.delete(kind)
+      update({ cancelling: false })
+    }
+  }
+
+  return { job, creating, cancelling, checking, submit, cancel, error: run?.error || run?.queryError }
+}

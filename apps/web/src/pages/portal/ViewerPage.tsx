@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { PanelRightOpen } from 'lucide-react'
 import { api, ApiError } from '../../lib/api'
-import { refreshTaskNotifications } from '../../lib/taskNotifications'
+import { useModelJobs } from '../../viewer/useModelJobs'
 import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
 import InfoBar from '../../viewer/InfoBar'
 import ModelTabs from '../../viewer/ModelTabs'
@@ -17,7 +17,6 @@ import { savedResultCoverage, showSavedResult } from '../../viewer/overlayGeomet
 import { resultClassKeys, toggleIntensityRange, toggleSingleClass } from '../../viewer/layerSelection'
 import RightPanel from '../../viewer/RightPanel'
 import ProjectPanel from '../../viewer/ProjectPanel'
-import { isAnalysisBusy } from '../../viewer/analysisRequest'
 import Toolbar from '../../viewer/Toolbar'
 import ViewerCanvas from '../../viewer/ViewerCanvas'
 import { createDemoSource, createProjectSource } from '../../viewer/sources'
@@ -31,7 +30,6 @@ import { useViewerGuide } from '../../viewer/useViewerGuide'
 import SlidePicker from '../../viewer/SlidePicker'
 import type {
   Interpretation,
-  JobBrief,
   JobCreate,
   JobKindItem,
   IntensityRange,
@@ -59,7 +57,7 @@ export default function ViewerPage({ workbench = false }: { workbench?: boolean 
   if (!workbench && hasProject && location.pathname === '/viewer') {
     return <Navigate replace to={'/console/viewer' + location.search} />
   }
-  const slideKey = workbench ? [query.get('project'), query.get('slide')].join('/') : slideId
+  const slideKey = workbench ? [query.get('project'), query.get('slide'), query.get('model_environment')].join('/') : slideId
   return <SlideViewer key={slideKey} isProject={workbench} />
 }
 
@@ -214,13 +212,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     setViewMode('overlay')
     setInterpretation(null)
     setInterpretationError(null)
-    setPendingJob(null)
-    setPendingJobId(null)
     setJobError(null)
-    setJobQueryError(null)
-    setCreatingJob(false)
-    submittedJobId.current = null
-    submittingSource.current = null
   }, [source])
 
   // ---------------------------------------------------------------- AI 解读
@@ -296,19 +288,9 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     }catch(err){if(currentSource.current===source)setJobError('刷新模型版本失败：'+errorMessage(err))}
     finally{if(currentSource.current===source)setRefreshingModels(false)}
   }
-  const [creatingJob, setCreatingJob] = useState(false)
-  const [pendingJob, setPendingJob] = useState<JobBrief | null>(null)
-  const [pendingJobId, setPendingJobId] = useState<string | null>(null)
-  const [cancellingJob,setCancellingJob] = useState(false)
-  const [checkingJob,setCheckingJob] = useState(false)
   const [jobError, setJobError] = useState<string | null>(null)
-  const [jobQueryError, setJobQueryError] = useState<string | null>(null)
-  const submittedJobId = useRef<string | null>(null)
-  const submittingSource = useRef<typeof source>(null)
   const currentSource = useRef(source)
   currentSource.current = source
-  const mounted = useRef(true)
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const [savingAnnotation, setSavingAnnotation] = useState(false)
   const [exporting, setExporting] = useState(false)
 
@@ -336,34 +318,26 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     }
   }, [source])
 
-  useEffect(() => {
-    if (source?.projectId && kinds.length && searchParams.get('analysis_job')) {
-      setPendingJobId(searchParams.get('analysis_job'))
-    }
-    // Resume a persisted run once authorization has loaded, not on every poll.
-  }, [source, kinds])
-
-  useEffect(() => {
-    if (!source?.getActiveJob || !kinds.length || !activeModel || searchParams.get('analysis_job') || pendingJobId || creatingJob || pendingJob?.kind === activeModel.kind) return
-    let canceled = false
-    setCheckingJob(true)
-    source.getActiveJob(activeModel.kind).then(job => {
-      if (canceled || !job) return
-      setPendingJob(job)
-      setPendingJobId(job.id)
-      setJobQueryError(null)
-    }).catch(err => {
-      if (!canceled) setJobQueryError(`查询任务状态失败：${errorMessage(err)}`)
-    }).finally(() => { if (!canceled) setCheckingJob(false) })
-    return () => { canceled = true; setCheckingJob(false) }
-  }, [source, kinds, activeModel?.kind, pendingJobId, creatingJob, pendingJob?.kind])
+  const { job: pendingJob, creating: creatingJob, cancelling: cancellingJob, checking: checkingJob,
+    error: jobQueryError, submit, cancel: handleCancelJob } = useModelJobs(
+    source, activeModel?.kind || '', Boolean(isProject && activeModel && !historicalOnly && kinds.length),
+    requestedJob,
+    id => {
+      const next = new URLSearchParams(searchParams)
+      next.set('analysis_job', id)
+      if (activeModel) next.set('model', activeModel.key)
+      navigate({ search: '?' + next.toString(), hash: location.hash }, { replace: true })
+    },
+    id => {
+      source?.selectResult?.(id)
+      setViewMode('overlay')
+      setRoiTool(false)
+      reload()
+    },
+  )
 
   const handleSelectResult = (id: string | null) => {
-    setPendingJobId(null)
-    setPendingJob(null)
     setJobError(null)
-    setJobQueryError(null)
-    submittedJobId.current = null
     source?.selectResult?.(id)
     const next = new URLSearchParams(searchParams)
     const selected = history.find(item => item.job_id === id)
@@ -380,97 +354,11 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     reload()
   }
 
-  const handleCreateJob = useCallback(
-    async (body: JobCreate) => {
-      if (!isBaseKind(body.kind) || !source?.createJob || submittingSource.current === source || isAnalysisBusy(pendingJob)) return
-      submittingSource.current = source
-      setCreatingJob(true)
-      setJobError(null)
-      setJobQueryError(null)
-      stopPlayback()
-      try {
-        const job = await source.createJob(body)
-        refreshTaskNotifications()
-        pushToast('任务已提交，可离开页面；进度和结果可在任务与通知中查看。', 'info')
-        if (!mounted.current || currentSource.current !== source) return
-        submittedJobId.current = job.id
-        setPendingJob(job)
-        setPendingJobId(job.id)
-        const next = new URLSearchParams(searchParams)
-        next.set('analysis_job', job.id)
-        navigate({ search: '?' + next.toString(), hash: location.hash }, { replace: true })
-      } catch (err) {
-        pushToast(`发起分析失败：${errorMessage(err)}`, 'error')
-        if (!mounted.current || currentSource.current !== source) return
-        setJobError(`发起分析失败：${errorMessage(err)}`)
-      } finally {
-        if (mounted.current && currentSource.current === source) { setCreatingJob(false); submittingSource.current = null }
-      }
-    },
-    [source, searchParams, navigate, location.hash, pendingJob, stopPlayback],
-  )
-
-  useEffect(() => {
-    if (!pendingJobId || !source?.getJob) return
-    let cancelled = false
-    let timer = 0
-    const poll = async () => {
-      try {
-        const job = await source.getJob!(pendingJobId)
-        if (cancelled) return
-        setPendingJob(job)
-        setJobQueryError(null)
-        if (job.state === 'succeeded' || job.state === 'failed' || job.state === 'canceled') {
-          refreshTaskNotifications()
-          setPendingJobId(null)
-          if (job.state === 'succeeded') {
-            source.selectResult?.(job.id)
-            const target = models.find((model) => model.kind === job.kind)
-            // A persisted history ID must not override a different model tab
-            // selected by the user before refreshing the page.
-            if (submittedJobId.current === job.id) {
-              if (target) handleModelSelect(target.key)
-              setViewMode('overlay')
-              setRoiTool(false)
-            }
-            submittedJobId.current = null
-            reload()
-          }
-          return
-        }
-        timer = window.setTimeout(poll, 2000)
-      } catch (err) {
-        if (cancelled) return
-        if (err instanceof ApiError && [401, 403, 404].includes(err.status)) {
-          setPendingJobId(null)
-          setJobQueryError(`查询任务状态失败：${errorMessage(err)}`)
-          return
-        }
-        // A network hiccup is not an inference failure; keep polling the same ID.
-        setJobQueryError(`查询任务状态失败，将自动重试：${errorMessage(err)}`)
-        pushToast(`查询任务状态失败：${errorMessage(err)}`, 'error')
-        timer = window.setTimeout(poll, 5000)
-      }
-    }
-    timer = window.setTimeout(poll, 2000)
-    return () => {
-      cancelled = true
-      window.clearTimeout(timer)
-    }
-  }, [pendingJobId, source, models, handleModelSelect, reload])
-
-  const handleCancelJob = async () => {
-    if (!source?.projectId || !pendingJob || !isAnalysisBusy(pendingJob) || cancellingJob) return
-    setCancellingJob(true)
-    try {
-      const job = await api.post<JobBrief>(`/projects/${source.projectId}/jobs/${pendingJob.id}/cancel`)
-      if (currentSource.current !== source) return
-      setPendingJob(job)
-      if (job.state === 'canceled') setPendingJobId(null)
-      setJobError(null)
-    } catch (err) {
-      if (currentSource.current === source) setJobError(`取消任务失败：${errorMessage(err)}`)
-    } finally { setCancellingJob(false) }
+  const handleCreateJob = (body: JobCreate) => {
+    if (!isBaseKind(body.kind)) return
+    setJobError(null)
+    stopPlayback()
+    void submit(body)
   }
 
   const handleSaveAnnotation = useCallback(
@@ -744,7 +632,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
       {historicalOnly ? <p role="status" className="border-b border-sand-300 px-3 py-2 text-sm text-ink-600">
         {t('专项历史结果')} · {t(activeModel?.title || '')}
       </p> : isProject && slide ? kindsLoading ? <div className="p-3"><Spinner label={t('正在检查模型与分析权限…')} /></div> : kinds.length ? <ProjectPanel
-        key={`${source?.mode}:${source?.slideId}`}
+        key={`${source?.mode}:${source?.slideId}:${activeModel?.kind}`}
         kinds={kinds} defaultKind={activeModel?.kind || ''} roi={roi} slide={slide}
         creating={creatingJob} pendingJob={pendingJob} result={result} error={jobError || jobQueryError}
         onRefreshModels={()=>void handleRefreshModels()} refreshingModels={refreshingModels}
