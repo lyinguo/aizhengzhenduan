@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ModelShowcase } from '../../components/portal/ModelShowcase'
 import { lifecycleState } from '../../lib/lifecycleState'
+import { evaluationUrl } from '../../lib/evaluationSelection'
 import { api } from '../../lib/api'
 import { Button, Card, ErrorNotice, SectionTitle } from '../../components/ui'
 import { t, useI18n } from '../../lib/i18n'
@@ -24,13 +25,13 @@ export default function ModelCatalogPage() {
       </div>
     )
   }
-  return <CatalogRecords key={modelId || requestedKind} modelId={modelId} requestedKind={requestedKind} />
+  return <CatalogRecords key={modelId} modelId={modelId} requestedKind={requestedKind} />
 }
 
 function CatalogRecords({ modelId, requestedKind }: { modelId?: string; requestedKind: string }) {
+  const [, setSearch] = useSearchParams()
   const [items, setItems] = useState<any[]>([]),
     [categories, setCategories] = useState<any[]>([]),
-    [filter, setFilter] = useState(requestedKind),
     [error, setError] = useState<unknown>(null),
     [checks, setChecks] = useState<Record<string, any>>({}),
     [busy, setBusy] = useState(false)
@@ -45,7 +46,6 @@ function CatalogRecords({ modelId, requestedKind }: { modelId?: string; requeste
   useEffect(() => {
     void load().catch(setError)
   }, [])
-  useEffect(() => setFilter(requestedKind), [requestedKind])
   const task = categories.find((c) => c.kind === kind)?.task
   const adapters =
     kind === 'fine_tissue'
@@ -128,9 +128,9 @@ function CatalogRecords({ modelId, requestedKind }: { modelId?: string; requeste
         <select
           className={input}
           aria-label={t('筛选功能类别')}
-          value={filter}
+          value={requestedKind}
           onChange={(e) => {
-            setFilter(e.target.value)
+            setSearch(e.target.value ? { kind: e.target.value } : { view: 'all' }, { replace: true })
             setKind(e.target.value || 'tissue_semantic')
           }}
         >
@@ -143,7 +143,7 @@ function CatalogRecords({ modelId, requestedKind }: { modelId?: string; requeste
         </select>
       ) : null}
       {items
-        .filter((m) => (!modelId || m.id === modelId) && (!filter || m.kind === filter))
+        .filter((m) => (!modelId || m.id === modelId) && (!requestedKind || m.kind === requestedKind))
         .map((model) => (
           <Card className="space-y-3" key={model.id}>
             <h2 className="font-semibold">
@@ -234,7 +234,7 @@ function CatalogRecords({ modelId, requestedKind }: { modelId?: string; requeste
                     {v.training_run_id ? (
                       <Link to={'/console/training/' + v.training_run_id}>{t('查看训练记录')}</Link>
                     ) : null}
-                    <Link to={'/console/evaluations?version=' + v.id}>{t('独立模型评估')}</Link>
+                    <Link to={evaluationUrl({ version: v.id })}>{t('独立模型评估')}</Link>
                     {v.status === 'evaluated' && (
                       <Link to={'/console/releases?version=' + v.id}>{t('申请上架')}</Link>
                     )}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useMatch } from 'react-router-dom'
+import { evaluationUrl } from '../lib/evaluationSelection'
 import {
   Database,
   FileStack,
@@ -47,6 +48,13 @@ const NAV = [...daily, ...models, ...other]
 export default function ConsoleLayout() {
   useI18n()
   const location = useLocation()
+  const catalog = useMatch('/console/catalog/:modelId?')
+  const history = useMatch('/console/model-versions')
+  const query = new URLSearchParams(location.search)
+  const evaluation = evaluationUrl({
+    modelId: catalog?.params.modelId || (history ? query.get('model_id') || '' : ''),
+    kind: catalog ? query.get('kind') || '' : '',
+  })
   const viewing = location.pathname === '/console/viewer'
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
@@ -75,7 +83,7 @@ export default function ConsoleLayout() {
       return (
         <NavLink
           key={item.to}
-          to={item.to}
+          to={item.to === '/console/evaluations' ? evaluation : item.to}
           end={item.to === '/console'}
           onClick={() => setSidebarOpen(false)}
           className={({ isActive }) =>

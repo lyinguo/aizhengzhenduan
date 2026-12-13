@@ -1,4 +1,6 @@
 import { latestResults } from '../../lib/releaseSteps'
+import { evaluationChoices } from '../../lib/evaluationSelection'
+import { analysisName } from '../../lib/clinicalPresentation'
 import { formatDateTime } from '../../components/console/data-format'
 import { Comparison } from '../../components/console/FineTuneReport'
 import { lifecycleState } from '../../lib/lifecycleState'
@@ -9,17 +11,25 @@ import { Button, Card, ErrorNotice, SectionTitle } from '../../components/ui'
 import { t, useI18n } from '../../lib/i18n'
 const input = 'w-full rounded-lg border border-sand-300 bg-white p-2 text-sm'
 export default function EvaluationCenter() {
+  const [search] = useSearchParams()
+  return <EvaluationWorkspace key={search.toString()} search={search} />
+}
+
+function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
   useI18n()
   const navigate = useNavigate()
   const { evaluationId } = useParams()
-  const [search] = useSearchParams()
+  const kind = search.get('kind') || ''
+  const modelId = search.get('model_id') || ''
+  const [catalogReady, setCatalogReady] = useState(false)
+  const [datasetsReady, setDatasetsReady] = useState(false)
   const [models, setModels] = useState<any[]>([]),
     [datasets, setDatasets] = useState<any[]>([]),
     [rows, setRows] = useState<any[]>([]),
     [error, setError] = useState<unknown>(null),
     [busy, setBusy] = useState(false)
-  const [version, setVersion] = useState(search.get('version') || ''),
-    [revision, setRevision] = useState(search.get('dataset_revision_id') || '')
+  const [selected, setSelected] = useState<string>()
+  const [selectedRevision, setSelectedRevision] = useState<string>()
   const [policy, setPolicy] = useState<any>({
     psnr: 20,
     max_mae: 0.15,
@@ -35,18 +45,18 @@ export default function EvaluationCenter() {
   const load = async () => setRows((await api.get<any>('/lifecycle/evaluations')).items)
   const [creating, setCreating] = useState(false)
   const [loaded, setLoaded] = useState(false)
-  const form = !evaluationId && (creating || !!search.get('version'))
+  const form = !evaluationId && (creating || !!search.get('version') || !!kind || !!modelId)
   useEffect(() => {
     void api
       .get<any>('/lifecycle/catalog')
-      .then((r) => setModels(r.items))
+      .then((r) => { setModels(r.items); setCatalogReady(true) })
       .catch(setError)
   }, [])
   useEffect(() => {
     if (form)
       void api
         .get<any>('/lifecycle/datasets')
-        .then((r) => setDatasets(r.items))
+        .then((r) => { setDatasets(r.items); setDatasetsReady(true) })
         .catch(setError)
   }, [form])
   useEffect(() => {
@@ -71,20 +81,13 @@ export default function EvaluationCenter() {
     models.flatMap((m) => m.versions.map((v: any) => [v.id, m.name + ' · ' + (v.number || v.version)] as const)),
   )
   const nameFor = (id: string) => String(labels.get(id) || t('模型版本') + ' ' + id.slice(0, 8))
-  const versions = models
-    .filter((m) => m.contract.training_modes.length)
-    .flatMap((m) =>
-      m.versions
-        .filter(
-          (v: any) =>
-            v.weights_state === 'verified-local' &&
-            v.status !== 'archived' &&
-            (!['shg_generator', 'bci_generator', 'hovernext'].includes(m.adapter) || v.source === 'trained'),
-        )
-        .map((v: any) => ({ ...v, model: m })),
-    )
+  const { choices: versions, initial, reason } = evaluationChoices(models, search)
+  const version = selected ?? initial?.id ?? ''
+  const unavailable = catalogReady && selected === undefined && reason
   const target = versions.find((v) => v.id === version),
     detail = rows.find((r) => r.id === evaluationId)
+  const requestedRevision = selected === undefined ? search.get('dataset_revision_id') : null
+  const revision = selectedRevision ?? (requestedRevision || target?.params?.dataset_revision_id || '')
   const revisions = datasets.flatMap((d) =>
     ['archived', 'deleted'].includes(d.state)
       ? []
@@ -164,24 +167,26 @@ export default function EvaluationCenter() {
             ‹ {t('全部评估记录')}
           </Link>
         ) : (
-          <Button onClick={() => setCreating(true)}>{t('新建评估')}</Button>
+          <Button onClick={() => { setSelected(undefined); setSelectedRevision(undefined); setCreating(true) }}>{t('新建评估')}</Button>
         )}
       </div>
       {error ? <ErrorNotice error={error} /> : null}
       {form ? (
         <Card className="space-y-4">
-          <label>
-            {t('模型版本')}
+          <label className="block">
+            {t('模型版本')}{kind && ' · ' + t(analysisName(kind, kind))}
             <select
               aria-label={t('模型版本')}
               className={input}
+              disabled={!catalogReady || busy}
               value={version}
               onChange={(e) => {
-                setVersion(e.target.value)
-                setRevision('')
+                setSelected(e.target.value)
+                setSelectedRevision(undefined)
               }}
             >
-              <option value="">选择待评估的版本</option>
+              <option value="">{t(catalogReady ? '选择待评估的版本' : '正在读取模型版本…')}</option>
+              {unavailable && initial && <option value={initial.id} disabled>{nameFor(initial.id)}</option>}
               {versions.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.model.name} · {v.number || v.version} · {t(lifecycleState(v.status))}
@@ -189,14 +194,16 @@ export default function EvaluationCenter() {
               ))}
             </select>
           </label>
-          <label>
+          {unavailable && <p role="status" className="text-sm text-ink-500">{t(unavailable)}</p>}
+          {catalogReady && !unavailable && !versions.length && <p role="status" className="text-sm">{t('暂无可评估的模型版本。')}</p>}
+          <label className="block">
             {t('测试数据版本')}
             <select
               aria-label={t('测试数据版本')}
               className={input}
-              disabled={!target}
+              disabled={!target || !datasetsReady || busy}
               value={revisions.some((r) => r.id === revision) ? revision : ''}
-              onChange={(e) => setRevision(e.target.value)}
+              onChange={(e) => setSelectedRevision(e.target.value)}
             >
               <option value="">选择数据版本</option>
               {revisions.map((r) => (
@@ -206,7 +213,7 @@ export default function EvaluationCenter() {
               ))}
             </select>
           </label>
-          {target && !revisions.length && (
+          {target && datasetsReady && !revisions.length && (
             <p className="text-sm">
               {t('暂无匹配的测试数据。')}{' '}
               <Link className="text-pine-700" to="/console/data-center">

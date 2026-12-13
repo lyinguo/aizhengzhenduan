@@ -4,6 +4,7 @@ import { Button, Card, ErrorNotice, SectionTitle } from '../../components/ui'
 import { api } from '../../lib/api'
 import { t, useI18n } from '../../lib/i18n'
 import { lifecycleState } from '../../lib/lifecycleState'
+import { evaluationUrl } from '../../lib/evaluationSelection'
 
 type Edition = {
   id: string
@@ -188,8 +189,8 @@ function Scores({ row }: { row: Edition }) {
 
 export default function VersionHistory() {
   useI18n()
-  const [query] = useSearchParams()
-  const [model, setModel] = useState(query.get('model_id') || '')
+  const [query, setQuery] = useSearchParams()
+  const model = query.get('model_id') || ''
   const [tag, setTag] = useState('')
   const [rows, setRows] = useState<Edition[] | null>(null)
   const [error, setError] = useState<unknown>()
@@ -250,7 +251,7 @@ export default function VersionHistory() {
           aria-label={t('筛选模型')}
           className={input + ' max-w-full'}
           value={model}
-          onChange={(e) => setModel(e.target.value)}
+          onChange={(e) => setQuery(e.target.value ? { model_id: e.target.value } : {}, { replace: true })}
         >
           <option value="">{t('全部模型')}</option>
           {models.map(([id, name]) => (
@@ -336,14 +337,7 @@ export default function VersionHistory() {
                     </Link>
                   )}
                   {row.version_id && row.revision_id && row.status !== 'archived' && (
-                    <Link
-                      to={
-                        '/console/evaluations?version=' +
-                        row.version_id +
-                        '&dataset_revision_id=' +
-                        row.revision_id
-                      }
-                    >
+                    <Link to={evaluationUrl({ version: row.version_id, revision: row.revision_id })}>
                       {t('独立模型评估')}
                     </Link>
                   )}

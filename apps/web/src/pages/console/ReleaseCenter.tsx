@@ -6,6 +6,7 @@ import { formatDateTime } from '../../components/console/data-format'
 import { t, useI18n } from '../../lib/i18n'
 import { lifecycleState } from '../../lib/lifecycleState'
 import { analysisName, slideLabel } from '../../lib/clinicalPresentation'
+import { evaluationUrl } from '../../lib/evaluationSelection'
 import {
   actionBody,
   actionName,
@@ -115,6 +116,10 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
   const slides: any[] = data?.slides || []
   const choices = options.filter(visible)
   const target = choices.find((v) => v.id === version)
+  const evaluate = evaluationUrl({
+    version: version || (filter && current(filter)?.current?.model_version_id),
+    kind: filter,
+  })
   const existing =
     target &&
     allRows.find(
@@ -336,12 +341,15 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
               <h2 className="text-base font-semibold">
                 {t('申请上架')} · {filter ? label(filter) : envName}
               </h2>
-              {version && !target && <p role="status">{t('所选版本暂不符合此环境的上架条件。')}</p>}
+              {version && !target && <p role="status">
+                {t('所选版本暂不符合此环境的上架条件。')}
+                {!!choices.length && <Link className="text-pine-700" to={evaluate}>{t('去评估')} →</Link>}
+              </p>}
               {!choices.length ? (
                 <div className="space-y-3">
                   <p>{t('暂无可申请的版本。请确认本地权重有效，并通过最新独立评估。')}</p>
                   <div className="flex flex-wrap gap-4 text-pine-700">
-                    <Link to="/console/evaluations">{t('去评估')} →</Link>
+                    <Link to={evaluate}>{t('去评估')} →</Link>
                     <Link to="/console/model-versions">{t('查看模型版本')}</Link>
                   </div>
                 </div>

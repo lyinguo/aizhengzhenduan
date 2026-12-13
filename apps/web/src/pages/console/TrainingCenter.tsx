@@ -1,4 +1,5 @@
 import { trainingChoices } from '../../lib/trainingData'
+import { evaluationUrl } from '../../lib/evaluationSelection'
 import { analysisName } from '../../lib/clinicalPresentation'
 import { datasetValidationMessage } from '../../lib/datasetInput'
 import FineTuneReport from '../../components/console/FineTuneReport'
@@ -741,12 +742,7 @@ export default function TrainingCenter() {
           {detail.model_version_id ? (
             <Link
               className="inline-block rounded-xl bg-pine-600 px-4 py-2 text-sm text-white"
-              to={
-                '/console/evaluations?version=' +
-                detail.model_version_id +
-                '&dataset_revision_id=' +
-                detail.config.dataset_revision_id
-              }
+              to={evaluationUrl({ version: detail.model_version_id, revision: detail.config.dataset_revision_id })}
             >
               {t('前往模型评估')}
             </Link>
