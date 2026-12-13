@@ -64,6 +64,7 @@ ROI_KINDS = {"tissue_mask", "tissue_semantic", "tumor_heatmap", "nuclei_segmenta
 
 class JobCreate(BaseModel):
     kind: str
+    reuse_existing: bool = False
     scope: dict = Field(default_factory=lambda: {"type": "whole_slide"})
     device: str | None = Field(default=None, pattern="^(auto|cpu|cuda)$")
     params: dict = Field(default_factory=dict)
@@ -311,6 +312,12 @@ def create_job(
             job = db.get(Job, existing.resource_id)
             if job:
                 return {**_brief_with_storage(db,job,user), "idempotent": True}
+
+    if payload.reuse_existing and not idempotency_key:
+        from app.services.analysis_reuse import reusable_job
+        saved = reusable_job(db, project_id, slide_id, payload.kind, payload.model_version_id, input_json)
+        if saved:
+            return {**job_brief(saved), "kind_label": KIND_LABELS.get(saved.kind, saved.kind), "reused": True}
 
     if streaming_plan:
         # A repeated accepted request returns its existing job even if free space

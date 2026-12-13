@@ -68,7 +68,12 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   </div>
   if (exportOnly) return exportControl
   const number = (n: number) => n.toLocaleString('en-US')
-  const submit = () => { if (!busy && !issue && region) onCreateJob({...analysisBody(kind, scope, region),model_version_id:version||undefined,params:{model_environment:current?.model_environment||'production',whole_slide_streaming:scope==='whole_slide'&&Boolean(current?.supports_whole_slide_streaming)}}) }
+  const submit = (reuse = true) => {
+    if (busy || issue || !region) return
+    if (!reuse && !window.confirm(t('重新识别将新建任务，已有结果会保留。确认继续？'))) return
+    onCreateJob({...analysisBody(kind, scope, region), reuse_existing:reuse, model_version_id:version||undefined,
+      params:{model_environment:current?.model_environment||'production',whole_slide_streaming:scope==='whole_slide'&&Boolean(current?.supports_whole_slide_streaming)}})
+  }
   return <section id="model-analysis-controls" aria-label={t('模型识别控制栏')} className="space-y-3 border-b border-sand-300 bg-pine-50/60 p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-sm font-semibold text-pine-700">{t('模型识别')}</h2>
@@ -91,14 +96,16 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
           </option>)}
         </Select>
       </Field>
-      <Button size="sm" variant="primary" onClick={submit} loading={creating} disabled={busy || Boolean(issue) || (scope === 'rect' && current?.supports_roi === false)}
+      <Button size="sm" variant="primary" onClick={() => submit()} loading={creating} disabled={busy || Boolean(issue) || (scope === 'rect' && current?.supports_roi === false)}
         icon={result?.kind === kind ? <RefreshCw className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}>
-        {t(creating ? '正在提交' : checkingJob ? '正在查询任务' : pendingJob?.state === 'cancel_requested' ? '取消中' : isAnalysisBusy(pendingJob) ? '任务处理中' : wholeSlideBlocked ? '整片暂不可运行' : result?.kind === kind || pendingJob?.lease_expired || pendingJob?.state === 'canceled' ? '重新识别' : '开始识别')}
+        {t(creating ? '正在提交' : checkingJob ? '正在查询任务' : pendingJob?.state === 'cancel_requested' ? '取消中' : isAnalysisBusy(pendingJob) ? '任务处理中' : wholeSlideBlocked ? '整片暂不可运行' : result?.kind === kind ? '识别（优先复用）' : pendingJob?.lease_expired || pendingJob?.state === 'canceled' ? '重新识别' : '开始识别')}
       </Button>
     </div>
     {scope === 'whole_slide' && !issue && kinds.some(item => item.kind === 'nuclei_segmentation' && item.supports_whole_slide_streaming) && ['nuclei_segmentation', 'tissue_semantic', 'tumor_heatmap'].includes(kind) ? <p className="text-xs text-ink-500">{t('后台自动分块，空闲 GPU 可协同处理大切片。')}</p> : null}
     <details className="text-xs text-ink-500"><summary className="cursor-pointer font-medium text-pine-700">{t('更多设置与模型信息')}</summary>
     <div className="mt-3 flex flex-wrap items-end gap-2 text-xs">
+      {result && <Button size="sm" variant="secondary" disabled={busy || Boolean(issue)}
+        onClick={() => submit(false)}>{t('强制重新识别')}</Button>}
       <Button size="sm" variant="secondary" disabled={busy||!onRefreshModels} loading={refreshingModels} onClick={onRefreshModels}>{t('刷新可用版本')}</Button>
       <Button size="sm" variant="secondary" onClick={() => { setScope('rect'); onDrawRoi?.() }} disabled={busy || current?.supports_roi === false} icon={<Scan className="h-3.5 w-3.5" />}>{t(roi ? '重新框选区域' : '框选识别区域')}</Button>
       {saved && onUseSavedRegion ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => { setScope('rect'); onUseSavedRegion(saved) }}>{t('沿用上次范围')}</Button> : null}

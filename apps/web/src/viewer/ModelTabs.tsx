@@ -38,7 +38,7 @@ export default function ModelTabs({ models, activeKey, results, source, slide=nu
         </button>
         {!active && action?.start ? <button type="button" onClick={action.start}
           className="block w-full border-t border-sand-200 px-2 py-1.5 text-left text-xs font-medium text-pine-700 hover:bg-pine-50"
-          title={t('默认版本整片识别')} aria-label={title + ' · ' + t('默认版本整片识别')}>{t(result ? '重新识别整片' : '开始整片识别')}</button> : null}
+          title={t('默认版本整片识别')} aria-label={title + ' · ' + t('默认版本整片识别')}>{t(result ? '整片识别（优先复用）' : '开始整片识别')}</button> : null}
       </div>
     })}
   </div>

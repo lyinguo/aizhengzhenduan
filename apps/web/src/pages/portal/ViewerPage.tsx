@@ -334,10 +334,16 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     error: jobQueryError, submit, cardRun, cancel: handleCancelJob } = useModelJobs(
     source, activeModel?.kind || '', Boolean(isProject && activeModel && !historicalOnly),
     requestedJob,
-    id => { // Follow a submission only while the same model is still open.
+    (id, reusedKind) => { // Follow a submission only while the same model is still open.
       const next = new URLSearchParams(searchParams)
       next.set('analysis_job', id)
-      if (activeModel) next.set('model', activeModel.key)
+      const target = reusedKind ? models.find(item => item.kind === reusedKind) : activeModel
+      if (target) next.set('model', target.key)
+      if (reusedKind) {
+        if (reusedKind !== activeModel?.kind) next.delete('model_version_id')
+        setViewMode('overlay')
+        setRoiTool(false)
+      }
       navigate({ search: '?' + next.toString(), hash: location.hash }, { replace: true })
     },
     id => {

@@ -17,7 +17,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 
 // Each source represents one slide and environment. Two kinds may share the same weights.
 export function useModelJobs(source: ViewerSource | null, kind: string, enabled: boolean,
-  requestedId: string | null, onSubmitted: (id: string) => void, onCompleted: (id: string) => void, navigationKey?: string) {
+  requestedId: string | null, onSubmitted: (id: string, reusedKind?: string) => void, onCompleted: (id: string) => void, navigationKey?: string) {
   // SlideViewer is keyed by project, slide and model environment.
   const [runs, setRuns] = useState<Partial<Record<string, Run>>>({})
   const requests = useMemo(() => new Set<string>(), [source])
@@ -137,6 +137,14 @@ export function useModelJobs(source: ViewerSource | null, kind: string, enabled:
         }
       }
       const created = await source.createJob(body)
+      if (created.reused && created.state === 'succeeded' && created.kind === target) {
+        const active = current.current
+        if (!mounted.current || active.source !== source) return
+        update({ job: created }, target)
+        pushToast('已复用保存结果，未重复识别。', 'success')
+        if (active.kind === kind && active.requestedId === requestedId) active.onSubmitted(created.id, target)
+        return
+      }
       refreshTaskNotifications()
       pushToast('任务已提交，可切换其他模型继续识别。', 'info')
       update({ job: created }, target)

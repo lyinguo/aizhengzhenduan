@@ -285,7 +285,7 @@ export function createProjectSource(projectId: string, slideId: string, selected
       return withPublishedModels(data.items || [],environment)
     },
     async createJob(body: JobCreate) {
-      return api.post<JobBrief>(`${slideBase}/jobs`, {...body,params:{model_environment:environment,...body.params}})
+      return api.post<JobBrief>(`${slideBase}/jobs`, {reuse_existing:true,...body,params:{model_environment:environment,...body.params}})
     },
     async getJob(jobId) {
       const job = await apiFetch<JobBrief>(`/projects/${projectId}/jobs/${jobId}`, {

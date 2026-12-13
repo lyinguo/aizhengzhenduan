@@ -60,6 +60,7 @@ assert.deepEqual(starts,Array.from(types.DEFAULT_MODELS.slice(1),m=>m.kind))
 visible.find(row=>row.type===ui.Select&&row.props['aria-label']==='模型版本').props.onChange({target:{value:'installed-1'}})
 tree=render();walk(tree).find(row=>row.type===ui.Button).props.onClick()
 assert.equal(submissions.length,1)
+assert.equal(submissions[0].reuse_existing,true,'normal analysis prefers a matching saved result')
 assert.equal(submissions[0].model_version_id,'installed-1');assert.equal(submissions[0].scope.type,'whole_slide')
 assert.equal(submissions[0].device,'cuda');assert.equal(submissions[0].params.whole_slide_streaming,true)
 kind.streaming_devices=['cpu','cuda']

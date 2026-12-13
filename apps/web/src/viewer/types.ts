@@ -209,6 +209,7 @@ export interface JobKindItem {
 }
 
 export interface JobBrief {
+  reused?: boolean
   lease_expired?: boolean
   requested_device?: string
   id: string
@@ -234,6 +235,7 @@ export interface JobBrief {
 }
 
 export interface JobCreate {
+  reuse_existing?: boolean
   kind: string
   scope: { type: 'whole_slide' } | { type: 'rect'; geometry: Record<string, number> }
   device?: 'auto' | 'cpu' | 'cuda'
