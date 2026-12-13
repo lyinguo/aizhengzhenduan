@@ -4,6 +4,7 @@ import english from './locales/en.json'
 import terms from '../../../../services/backend/app/services/translation_terms.json'
 import phrases from '../../../../services/backend/app/services/translation_phrases.json'
 import { api } from './api'
+import { PLATFORM_NAME } from './branding'
 import { bilingualPairs, chineseInlineTerms } from './content-lexicon'
 import { isTechnicalDisplayValue } from './technicalText'
 
@@ -40,7 +41,7 @@ export function registerContentTranslations(payload: unknown) {
 
 function needsTranslation(text: string): boolean {
   if (isTechnicalDisplayValue(text)) return false
-  if (!text.trim() || /^(?:© \d{4} Lamina Workbench|llm:[\w.-]+|Lamina Workbench|PathMNIST(?: ResNet18)?|HoVer-NeXt(?: PanNuke(?: tiny fold 1)?)?|Qwen[\w.-]*|Lamina Lung U-Net|UW-LOCI SHG generator|BCI attention_unet_32|MedMNIST PathMNIST ResNet18 28 seed1)$/i.test(text)) return false
+  if (text === PLATFORM_NAME || !text.trim() || /^(?:llm:[\w.-]+|PathMNIST(?: ResNet18)?|HoVer-NeXt(?: PanNuke(?: tiny fold 1)?)?|Qwen[\w.-]*|Lamina Lung U-Net|UW-LOCI SHG generator|BCI attention_unet_32|MedMNIST PathMNIST ResNet18 28 seed1)$/i.test(text)) return false
   if (/^[A-Za-z0-9_./:@-]+$/.test(text) && /(?:[_/@]|-v?\d)/i.test(text)) return false
   if (/^(?:SAM ViT-[BLH]|Phikon(?:-v2)?|DINOv2)$/i.test(text)) return false
   if (activeLocale === 'en') return /[\u3400-\u9fff]/.test(text)
@@ -79,9 +80,13 @@ async function flush() {
 export function t<T>(value: T): T {
   if (typeof value !== 'string') return value
   const source = kindNames[value] || value
+  if (source === PLATFORM_NAME) return source as T
+  if (source.includes(PLATFORM_NAME)) {
+    return source.split(PLATFORM_NAME).map(part => !part.trim() ? part :
+      (part.match(/^\s*/)?.[0] || '') + t(part.trim()) + (part.match(/\s*$/)?.[0] || '')).join(PLATFORM_NAME) as T
+  }
   if (/^[^\n]+\.(?:tiff?|svs|png|jpe?g|pdf|npy|json)$/i.test(source)) return source as T
   if (activeLocale === 'zh' && /[\u3400-\u9fff]/.test(source)) return chineseInlineTerms(source, terms) as T
-  if (source === 'Lamina Workbench') return source as T
   const explicit = reviewed.get(keyFor(source, activeLocale))
   if (explicit !== undefined) return explicit as T
   if (activeLocale === 'en') {
@@ -89,7 +94,7 @@ export function t<T>(value: T): T {
     if (known !== undefined) return known as T
   } else {
     if (kindNames[value]) return source as T
-    if (source !== 'Lamina Workbench' && reverse[source.toLowerCase()]) return reverse[source.toLowerCase()] as T
+    if (reverse[source.toLowerCase()]) return reverse[source.toLowerCase()] as T
   }
   if (!needsTranslation(source)) return source as T
   const key = keyFor(source, activeLocale)

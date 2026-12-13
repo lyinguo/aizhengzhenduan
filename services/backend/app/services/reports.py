@@ -270,7 +270,7 @@ def export_html(report) -> str:
     translation = ("<p>" + label(data, "机器翻译须人工复核；原始报告 SHA-256：", "Machine translation requires review; original report SHA-256: ") + data["translation"]["source_report_sha256"] + "</p>") if data.get("translation") else ""
     return f"""<!doctype html><html lang="{label(data, 'zh-CN', 'en')}"><head><meta charset="utf-8"><title>{escape(data['title'])}</title>
 <style>body{{font:16px/1.7 sans-serif;max-width:900px;margin:40px auto;padding:24px;color:#172033}}img{{max-width:100%}}figure{{break-inside:avoid}}p{{white-space:pre-wrap}}footer{{border-top:1px solid #ccc}}@media print{{body{{margin:0}}}}</style></head>
-<body><h1>{escape(data['title'])}</h1><p>Lamina Workbench · {escape(data['slide']['name'])}</p><p>{label(data, '范围：', 'Scope: ')}{escape(json.dumps(data['scope'], ensure_ascii=False))}</p>
+<body><h1>{escape(data['title'])}</h1><p>{escape(get_settings().app_name)} · {escape(data['slide']['name'])}</p><p>{label(data, '范围：', 'Scope: ')}{escape(json.dumps(data['scope'], ensure_ascii=False))}</p>
 <p>{label(data, '引擎：', 'Engine: ')}{escape(data['engine'])} · {escape(data['generated_at'])}</p>{text}{clinical}{trace}{''.join(images)}{translation}<footer>{escape(data['disclaimer'])}</footer></body></html>"""
 
 
@@ -296,7 +296,7 @@ def export_pdf(report) -> bytes:
         return re.sub(r"[^\x00-\xff]+", lambda match: '<font name="STSong-Light">' + match.group() + '</font>', text)
     stream = BytesIO()
     story = [Paragraph(pdf_text(data["title"]), styles["Title"]),
-             Paragraph(pdf_text(f"Lamina Workbench · {data['slide']['name']}"), styles["Normal"]),
+             Paragraph(pdf_text(f"{get_settings().app_name} · {data['slide']['name']}"), styles["Normal"]),
              Paragraph(pdf_text(label(data, "引擎：", "Engine: ") + f"{data['engine']} · {data['generated_at']}"), styles["Normal"]),
              Paragraph(pdf_text(label(data, "范围：", "Scope: ") + json.dumps(data["scope"], ensure_ascii=False)), styles["Normal"])]
     lines = data["narrative"].splitlines()
@@ -314,5 +314,5 @@ def export_pdf(report) -> bytes:
     story.extend([Spacer(1, 12), Paragraph(pdf_text(data["disclaimer"]), styles["Normal"])])
     if data.get("translation"):
         story.append(Paragraph(pdf_text(label(data, "机器翻译须人工复核；原始报告 SHA-256：", "Machine translation requires review; original report SHA-256: ") + data["translation"]["source_report_sha256"]), styles["Normal"]))
-    SimpleDocTemplate(stream, title=data["title"], author="Lamina Workbench").build(story)
+    SimpleDocTemplate(stream, title=data["title"], author=get_settings().app_name).build(story)
     return stream.getvalue()

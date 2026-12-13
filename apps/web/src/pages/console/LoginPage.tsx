@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronDown, ChevronUp, Lock } from 'lucide-react'
 import { login } from '../../lib/api'
+import { PLATFORM_NAME } from '../../lib/branding'
 import { Button, ErrorNotice, Field, Input } from '../../components/ui'
 import { errorMessage } from '../../components/console/utils'
 // localized-interface-v1
@@ -54,11 +55,11 @@ export default function LoginPage() {
         <div className="lamina-card p-6 sm:p-8">
           <div className="flex items-center gap-3">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-pine-600 text-base font-semibold text-white">
-              L
+              AI
             </span>
             <div>
-              <h1 className="text-xl font-semibold tracking-tight text-ink">{t("层析阅片台")}</h1>
-              <p className="text-xs uppercase tracking-[0.18em] text-ink-400">Lamina Workbench</p>
+              <h1 className="text-xl font-semibold tracking-tight text-ink">{PLATFORM_NAME}</h1>
+              <p className="text-xs uppercase tracking-[0.18em] text-ink-400">{t("管理后台")}</p>
             </div>
           </div>
 

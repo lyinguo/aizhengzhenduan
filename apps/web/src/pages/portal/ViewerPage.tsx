@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { PanelRightOpen } from 'lucide-react'
 import { api, ApiError } from '../../lib/api'
+import { PLATFORM_NAME } from '../../lib/branding'
 import { refreshTaskNotifications } from '../../lib/taskNotifications'
 import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
 import InfoBar from '../../viewer/InfoBar'
@@ -676,7 +677,7 @@ export default function ViewerPage() {
   return (
     <section ref={fullscreen.ref} id="workspace" data-fullscreen-mode={fullscreen.mode} className={`lamina-container py-7 lg:py-9 ${fullscreen.active ? 'viewer-fullscreen' : ''}`}>
       <div className="viewer-heading mb-6 flex flex-wrap items-center justify-between gap-4">
-        <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">LAMINA · PATHOLOGY EXPLORER</p>
+        <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">{PLATFORM_NAME} · {t('数字病理科研工作台')}</p>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-pine-700">{t('同一切片，五重洞察')}</h1>
           <p className="mt-2 text-sm text-ink-500">{t('选择模型，默认整图识别；也可框选局部分析，保存结果后切换对照和复核。')}</p></div>
         <div className="space-y-1 text-right">

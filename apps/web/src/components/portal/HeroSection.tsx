@@ -2,6 +2,7 @@ import { ArrowRight } from 'lucide-react'
 import { PortalLink } from './PortalLink'
 import { PortalDemoSlide, PortalHero, resolveCta } from './types'
 import { t, useI18n } from '../../lib/i18n'
+import { PLATFORM_NAME } from '../../lib/branding'
 
 /** Compact introduction, followed immediately by the data overview. */
 export function HeroSection({ hero, slide }: { hero?: PortalHero | null; slide?: PortalDemoSlide | null }) {
@@ -15,7 +16,7 @@ export function HeroSection({ hero, slide }: { hero?: PortalHero | null; slide?:
     <div className="lamina-container py-9 lg:py-12">
       <div className="flex flex-col justify-between gap-7 lg:flex-row lg:items-center">
         <div className="max-w-3xl">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">{t(hero?.eyebrow || '数字病理科研工作台')}</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">{t(hero?.eyebrow || PLATFORM_NAME)}</p>
           <h1 className="mt-4 text-3xl font-semibold leading-tight tracking-tight text-pine-700 lg:text-4xl">{t(hero?.title || '在浏览器中查看和分析全切片')}</h1>
           <p className="mt-3 text-sm leading-relaxed text-ink-500">{t(hero?.subtitle || '从多器官组织到细胞尺度，先看清数据覆盖，再亲手体验分析流程。')}</p>
         </div>

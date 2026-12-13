@@ -11,7 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    app_name: str = "层析阅片台 Lamina Workbench"
+    app_name: str = "癌症AI平台"
     app_version: str = "1.0.0"
     api_prefix: str = "/api/v1"
     app_secret: str = "change-me-in-production"

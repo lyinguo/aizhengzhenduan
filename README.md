@@ -1,4 +1,4 @@
-# 层析阅片台 · Lamina Workbench
+# 癌症AI平台
 
 2026-12-10 第二轮已部署正式站：真实SHG/HER2、研究肺癌分割、九类组织/五类细胞、本机Qwen报告、分析依据证据图及动态双语。见[完整16项验收表](docs/parity-round2/status.md)、[启动与实际测试入口](docs/parity-round2/production-deployment.md)、[未完全解决的问题及影响](docs/parity-round2/remaining-blockers.md)。肺癌漏检、跨器官覆盖与模型质量限制如实保留，不能理解为16项效果全部通过。
 

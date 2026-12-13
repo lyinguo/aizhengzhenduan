@@ -140,8 +140,8 @@ PORTAL_STEPS = [
 
 SITE_SETTINGS = {
     "brand": {
-        "name_zh": "层析阅片台",
-        "name_en": "Lamina Workbench",
+        "name_zh": settings.app_name,
+        "name_en": settings.app_name,
         "tagline": "在浏览器中查看和分析全切片",
         "status_text": "在线演示已就绪",
     },
@@ -153,7 +153,7 @@ SITE_SETTINGS = {
         {"label": "工作台", "href": "/console"},
     ],
     "hero": {
-        "eyebrow": "LAMINA · 数字病理科研工作台",
+        "eyebrow": f"{settings.app_name} · 数字病理科研工作台",
         "title": "在浏览器中查看和分析全切片",
         "subtitle": "从多器官组织到细胞尺度，先看清数据覆盖，再亲手体验分析流程。",
         "cta_primary": {"label": "打开示例切片", "href": "#workspace"},
@@ -161,8 +161,8 @@ SITE_SETTINGS = {
         "note": "真实切片 · 预计算结果 · 即刻交互",
     },
     "footer": {
-        "text": "层析阅片台 · 让病理洞察清晰可见",
-        "copyright": "© 2026 Lamina Workbench",
+        "text": f"{settings.app_name} · 让病理洞察清晰可见",
+        "copyright": f"© 2026 {settings.app_name}",
         "disclaimer": "本站输出仅供科研与教学使用，不构成诊断意见。",
         "data_note": "器官与癌种覆盖采用公开项目名称；标注实例为平台样例数据，训练数据概览与可体验的演示样本分别展示。",
     },

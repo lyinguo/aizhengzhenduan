@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { Menu, X } from 'lucide-react'
 import { api } from '../lib/api'
+import { PLATFORM_NAME } from '../lib/branding'
 import TaskNotifications from '../components/TaskNotifications'
 import { PortalLink } from '../components/portal/PortalLink'
 import { LanguageToggle, registerContentTranslations } from '../lib/i18n'
@@ -68,13 +69,10 @@ export default function PortalLayout() {
         <div className="lamina-container flex h-16 items-center justify-between gap-4">
           <Link to="/" className="flex items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-pine-600 text-sm font-semibold text-white">
-              L
+              AI
             </span>
             <span className="text-base font-semibold tracking-tight text-ink">
-              {locale === 'en' ? (brand.name_en || 'Lamina Workbench') : (brand.name_zh || '层析阅片台')}
-            </span>
-            <span className={locale === 'en' ? 'hidden' : 'hidden text-xs uppercase tracking-[0.2em] text-ink-400 sm:inline'}>
-              {t(brand.name_en || 'Lamina Workbench')}
+              {locale === 'en' ? (brand.name_en || PLATFORM_NAME) : (brand.name_zh || PLATFORM_NAME)}
             </span>
           </Link>
 
@@ -123,7 +121,7 @@ export default function PortalLayout() {
 
       <footer className="border-t border-sand-300/60 bg-sand-50">
         <div className="lamina-container flex flex-col gap-3 py-8 text-xs text-ink-400">
-          <p className="text-sm font-medium text-ink-500">{t(footer.text || '层析阅片台')}</p>
+          <p className="text-sm font-medium text-ink-500">{t(footer.text || PLATFORM_NAME)}</p>
           {t(footer.data_note ? <p className="max-w-3xl leading-relaxed">{t(footer.data_note)}</p> : null)}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>{t(footer.copyright)}</span>

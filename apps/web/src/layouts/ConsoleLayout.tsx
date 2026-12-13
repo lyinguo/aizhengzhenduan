@@ -13,6 +13,7 @@ import {
   Cpu,
 } from 'lucide-react'
 import { api, logout, tokenStore, userStore, type AuthUser } from '../lib/api'
+import { PLATFORM_NAME } from '../lib/branding'
 import { Button } from '../components/ui'
 import TaskNotifications from '../components/TaskNotifications'
 import { LanguageToggle } from '../lib/i18n'
@@ -83,9 +84,9 @@ export default function ConsoleLayout() {
         <div className="flex h-16 items-center justify-between border-b border-sand-300/60 px-5">
           <Link to="/" className="flex items-center gap-2">
             <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-pine-600 text-xs font-semibold text-white">
-              L
+              AI
             </span>
-            <span className="text-sm font-semibold text-ink">{t("管理后台")}</span>
+            <span className="text-sm font-semibold text-ink">{PLATFORM_NAME}</span>
           </Link>
           <button
             type="button"
@@ -146,7 +147,7 @@ export default function ConsoleLayout() {
           >
             <Menu className="h-5 w-5" />
           </button>
-          <span className="flex-1 text-sm font-medium text-ink">{t("管理后台")}</span>
+          <span className="flex-1 text-sm font-medium text-ink">{PLATFORM_NAME} · {t("管理后台")}</span>
           <TaskNotifications />
         </header>
 
