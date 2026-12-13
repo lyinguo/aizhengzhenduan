@@ -17,11 +17,14 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.deps import get_current_user
 from app.core.errors import AppError
+from app.services.job_cancellation import LEASE_GRACE
 from app.models.entities import Job, JobAttempt, JobNotificationRead, Membership, Project, ShowcaseModel, User, utcnow
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 ACTIVE = ("waiting_resources", "queued", "running", "cancel_requested")
 TERMINAL = ("succeeded", "failed", "canceled")
+VIEWER_KINDS = {"tissue_semantic", "tumor_heatmap", "virtual_her2", "virtual_shg", "nuclei_segmentation"}
+HISTORY_KINDS = {"fine_tissue", "lung_segmentation", "similar_patches", "tissue_mask"}
 
 
 def owned_jobs(user):
@@ -57,14 +60,17 @@ def payload(job, read_at, models):
     params = {"project": job.project_id, "slide": job.slide_id, "analysis_job": job.id,
               "model_environment": ((job.input_json or {}).get("params") or {}).get("model_environment", "production")}
     params["model"] = models.get(job.kind, job.kind)
+    supports_viewer = job.slide_id and (job.kind in VIEWER_KINDS or (
+        job.kind in HISTORY_KINDS and job.state == "succeeded"))
+    tasks_url = "/console/jobs?" + urlencode({"project": job.project_id, "job_id": job.id})
     return {"id": job.id, "project_id": job.project_id, "slide_id": job.slide_id,
             "kind": job.kind, "state": job.state,
             "requested_device": job.requested_device, "done_units": job.done_units, "total_units": job.total_units,
             "error_code": job.error_code,
             "error_message": re.sub(r"(?i)\bTCGA-[\w.-]+\.svs\b", "切片", job.error_message) if job.error_message else None,
             "created_at": timestamp(job.created_at), "finished_at": timestamp(job.finished_at),
-            "read_at": timestamp(read_at), "viewer_url": "/viewer?" + urlencode(params) if job.slide_id else None,
-            "tasks_url": "/console/jobs?" + urlencode({"project": job.project_id})}
+            "read_at": timestamp(read_at), "viewer_url": "/console/viewer?" + urlencode(params) if supports_viewer else None,
+            "tasks_url": tasks_url}
 
 
 @router.get("/jobs")
@@ -72,7 +78,12 @@ def inbox(db: Annotated[Session, Depends(get_db)], user: Annotated[User, Depends
           limit: Annotated[int, Query(ge=1, le=100)] = 30, offset: Annotated[int, Query(ge=0)] = 0):
     snapshot = utcnow()
     base = owned_jobs(user)
-    active = base.where(Job.state.in_(ACTIVE))
+    # Match job_brief's grace period. A stalled run is neither complete nor
+    # still computing. Keep it accessible without changing its persisted state.
+    stalled = (Job.state == "running") & Job.lease_until.is_not(None) & (
+        Job.lease_until <= snapshot - LEASE_GRACE)
+    active = base.where(Job.state.in_(ACTIVE), ~stalled)
+    interrupted = base.where(stalled)
     completed = base.where(Job.state.in_(TERMINAL))
     unread = completed.where(~exists(select(JobNotificationRead.job_id).where(
         JobNotificationRead.job_id == Job.id, JobNotificationRead.user_id == user.id)))
@@ -83,10 +94,12 @@ def inbox(db: Annotated[Session, Depends(get_db)], user: Annotated[User, Depends
         Job.finished_at.desc(), Job.id.desc()).limit(limit).offset(offset)))
     active_rows = db.execute(active.add_columns(JobAttempt.device_json).outerjoin(
         JobAttempt, (JobAttempt.job_id == Job.id) & (JobAttempt.attempt == Job.attempt)
-    ).order_by(Job.created_at.desc(), Job.id.desc()).limit(10)).all()
+    ).order_by(Job.created_at.desc(), Job.id.desc()).limit(100)).all()
     models = dict(db.execute(select(ShowcaseModel.kind, ShowcaseModel.key).where(ShowcaseModel.visible.is_(True))).all())
     return {"user_id": user.id, "server_time": timestamp(snapshot),
-            "active_count": count(db, active), "unread_count": count(db, unread), "total": count(db, completed),
+            "active_count": count(db, active), "unread_count": count(db, unread),
+            "interrupted": [{**payload(job, None, models), "lease_expired": True}
+                            for job in db.scalars(interrupted.order_by(Job.created_at.desc(), Job.id.desc()).limit(100))], "total": count(db, completed),
             "items": [payload(job, read_at, models) for job, read_at in rows],
             "active": [{**payload(job, None, models),
                         "phase": job.phase,

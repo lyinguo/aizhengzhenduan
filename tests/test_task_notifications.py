@@ -130,6 +130,48 @@ def test_real_queue_state_changes_are_visible_after_page_disconnect(context):
     assert failure['error_code'] == 'GDC_UNAVAILABLE' and failure['error_message'] == '真实读图错误'
 
 
+def test_expired_run_does_not_masquerade_as_live_or_hide_new_attempt(context, monkeypatch):
+    c = context
+    now = utcnow()
+    monkeypatch.setattr(notifications, 'utcnow', lambda: now)
+    c.running.lease_until = now - notifications.LEASE_GRACE
+    newer = c.job('running')
+    newer.lease_until = now - timedelta(seconds=5)
+    c.db.commit()
+    feed = c.client.get('/notifications/jobs').json()
+    assert feed['active_count'] == 1
+    assert [j['id'] for j in feed['active']] == [newer.id]
+    assert [j['id'] for j in feed['interrupted']] == [c.running.id]
+    interrupted = feed['interrupted'][0]
+    assert interrupted['lease_expired'] and 'remaining_seconds' not in interrupted
+    assert interrupted['viewer_url'] != feed['active'][0]['viewer_url']
+    c.db.expire_all()
+    assert c.running.state == 'running'
+    c.running.lease_until = now + timedelta(seconds=30)
+    c.db.commit()
+    feed = c.client.get('/notifications/jobs').json()
+    assert feed['active_count'] == 2 and feed['interrupted'] == []
+
+
+def test_notifications_route_to_exact_job_not_an_unrelated_default_tab(context):
+    c = context
+    for kind in sorted(notifications.VIEWER_KINDS):
+        c.running.kind = kind
+        c.db.commit()
+        row = c.client.get('/notifications/jobs').json()['active'][0]
+        url = urlsplit(row['viewer_url'])
+        assert url.path == '/console/viewer'
+        query = parse_qs(url.query)
+        assert query['analysis_job'] == [c.running.id]
+        assert query['project'] == [c.project.id] and query['slide'] == [c.slide.id]
+        assert query['model'] == ['semantic' if kind == 'tissue_semantic' else kind]
+    c.running.kind = 'patch_index'
+    c.db.commit()
+    row = c.client.get('/notifications/jobs').json()['active'][0]
+    assert row['viewer_url'] is None
+    assert parse_qs(urlsplit(row['tasks_url']).query) == {'project': [c.project.id], 'job_id': [c.running.id]}
+
+
 def test_read_receipt_persists_and_is_idempotent(context):
     c = context
     for _ in range(2): assert c.client.post(f'/notifications/jobs/{c.success.id}/read').status_code == 200
