@@ -1,0 +1,130 @@
+"""Version assignment, independent weights and disease scope metadata."""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+from app.core.db import Base
+from app.models.entities import MLModel, ModelVersion, TrainingRun
+from app.models.lifecycle import ModelEdition
+from app.routers import lifecycle_models as api
+from app.services.model_editions import reserve, index_existing, history
+from app.services.dataset_versions import sha
+from app.services import lifecycle_training
+from test_dataset_lifecycle import lifecycle_app
+from test_versioned_training import setup
+
+
+def make_run(db, mid):
+    run = TrainingRun(model_id=mid, dataset_id='fixture', name='test', state='queued')
+    db.add(run)
+    db.flush()
+    return run
+
+
+def test_numbering_concurrent_requests_and_failed_retry(tmp_path):
+    engine = create_engine('sqlite:///'+str(tmp_path/'test.db'), connect_args={'timeout':15})
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        model = MLModel(key='one', name='one', task='classification')
+        db.add(model)
+        db.flush()
+        mid = model.id
+        db.add(ModelVersion(model_id=mid, version='seed-1.0'))
+        db.commit()
+    def allocate(_):
+        with Session(engine) as db:
+            run = make_run(db, mid)
+            number = reserve(db, run).number
+            db.commit()
+            return number
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        assert set(pool.map(allocate,range(5))) == {'V2','V3','V4','V5','V6'}
+    with Session(engine) as db:
+        run = db.scalar(select(TrainingRun))
+        run.state = 'failed'
+        db.commit()
+        previous = run.config_json['version_number']
+        run.state = 'queued'
+        assert reserve(db,run).number == previous
+        run.state = 'canceled'
+        assert reserve(db,make_run(db,mid)).number == 'V7'
+        another = MLModel(key='two',name='two',task='classification')
+        db.add(another)
+        db.flush()
+        assert reserve(db,make_run(db,another.id)).number == 'V1'
+        assert db.query(ModelEdition).count()==8
+    engine.dispose()
+
+
+def test_historical_labels_edit_remove_conflict_and_acl(lifecycle_app):
+    client,db,user=lifecycle_app
+    client.app.include_router(api.router,prefix='/api/v1')
+    root='/api/v1/lifecycle'
+    model=MLModel(key='one',name='test',task='classification')
+    db.add(model)
+    db.flush()
+    preset=ModelVersion(model_id=model.id,version='original',source='pretrained')
+    versions=[ModelVersion(model_id=model.id,version=v,source='trained',training_run_id=make_run(db,model.id).id,
+              weights_path='unchanged',metrics_json={'accuracy':.41},params_json={'labels':['a','b']}) for v in ('trained-a','V3')]
+    db.add_all([preset,*versions])
+    db.commit()
+    def get():
+        response=client.get(root+'/version-history')
+        assert response.status_code==200,response.text
+        return {r['number']:r for r in response.json()['items']}
+    first=get()
+    assert first['V1']['original']=='original' and first['V2']['original']=='trained-a'
+    assert first==get()
+    def patch(v,tags,rev=0):
+        return client.patch(root+'/versions/'+v.id+'/disease-tags',json={'tags':tags,'expected_revision':rev})
+    assert patch(preset,['肺癌']).status_code==409
+    assert patch(versions[0],['胃癌',' 肺癌 ','胃癌']).status_code==200
+    assert patch(versions[0],['甲状腺癌']).status_code==409
+    assert patch(versions[1],['<bad>']).status_code==422
+    assert patch(versions[1],['x']*21).status_code==422
+    assert patch(versions[1],['甲状腺癌']).status_code==200
+    second=get()
+    assert second['V2']['disease_tags']==['胃癌','肺癌']
+    assert second['V3']['disease_tags']==['甲状腺癌']
+    assert second['V2']['metrics']==first['V2']['metrics']
+    assert versions[0].params_json=={'labels':['a','b']}
+    assert patch(versions[0],[],1).status_code==200
+    assert get()['V2']['disease_tags']==[]
+    user.is_superuser=False
+    assert client.get(root+'/version-history').status_code==403
+    assert patch(versions[1],[],1).status_code==403
+
+
+def test_two_training_outputs_and_replay_are_independent(tmp_path,monkeypatch):
+    sessions,(rid,revision)=setup(tmp_path,monkeypatch)
+    with sessions() as db:
+        first=db.get(TrainingRun,rid)
+        db.add(ModelVersion(model_id=first.model_id,version='pretrained-original'))
+        db.flush()
+        first.config_json={**first.config_json,'epochs':1,'pause_requested':False}
+        assert reserve(db,first).number=='V2'
+        other=TrainingRun(name='second',state='running',model_id=first.model_id,dataset_id=first.dataset_id,
+                          config_json={**first.config_json,'seed':101},total_epochs=1)
+        db.add(other)
+        db.flush()
+        assert reserve(db,other).number=='V3'
+        oid=other.id
+        db.commit()
+        assert history(db)[0]['status']=='running'
+    lifecycle_training.run_versioned_training(rid)
+    with sessions() as db:
+        v=db.scalar(select(ModelVersion).where(ModelVersion.training_run_id==rid))
+        original=sha(v.weights_path)
+        path=v.weights_path
+    lifecycle_training.run_versioned_training(oid)
+    lifecycle_training.run_versioned_training(rid)
+    with sessions() as db:
+        index_existing(db)
+        rows=history(db)
+        assert [r['number'] for r in rows]==['V3','V2','V1']
+        assert rows[0]['weights_path']!=path and rows[0]['weights_sha256']!=original
+        assert Path(rows[0]['weights_path']).is_file()
+        assert sha(path)==original==rows[1]['weights_sha256']
+        assert all(r['original']==r['number'] and r['dataset_version']=='v1'
+                   and r['revision_id']==revision and r['metrics']['validation'] for r in rows[:2])

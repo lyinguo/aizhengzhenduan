@@ -13,6 +13,7 @@ import SlidesPage from './pages/console/SlidesPage'
 import DatasetsPage from './pages/console/DatasetsPage'
 import DatasetCenter from './pages/console/DatasetCenter'
 import ModelCatalogPage from './pages/console/ModelCatalogPage'
+import VersionHistory from './pages/console/VersionHistory'
 import TrainingCenter from './pages/console/TrainingCenter'
 import EvaluationCenter from './pages/console/EvaluationCenter'
 import ReleaseCenter from './pages/console/ReleaseCenter'
@@ -44,7 +45,7 @@ export default function App() {
               <Route path="data-center/:datasetId" element={<DatasetCenter />} />
               <Route path="catalog" element={<ModelCatalogPage />} />
               <Route path="catalog/:modelId" element={<ModelCatalogPage />} />
-              <Route path="model-versions" element={<ModelCatalogPage versionsOnly />} />
+              <Route path="model-versions" element={<VersionHistory />} />
               <Route path="training" element={<TrainingCenter />} />
               <Route path="training/new" element={<TrainingCenter />} />
               <Route path="training/:runId" element={<TrainingCenter />} />

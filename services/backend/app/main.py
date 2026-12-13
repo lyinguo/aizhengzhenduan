@@ -30,6 +30,8 @@ async def lifespan(app: FastAPI):
             seed_all(db)
     with SessionLocal() as db:
         sync_runtime_registry(db)
+        from app.services.model_editions import index_existing
+        index_existing(db)
         db.commit()
     from app.services.wsi_storage import resource_loop
     maintenance=asyncio.create_task(resource_loop()) if settings.wsi_streaming_enabled else None

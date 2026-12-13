@@ -87,7 +87,10 @@ def create(body:Train,db:DB,user:Admin):
         base_weights_sha256=digest,base_version=base.version if body.base_version_id else None,
         dataset_version=revision.version,dataset_name=dataset.name,task_kind=revision.kind)
     row=TrainingRun(name=body.name,model_id=body.model_id,dataset_id=revision.dataset_id,created_by=user.id,state='queued',config_json=config,total_epochs=body.epochs)
-    db.add(row);db.flush();audit(db,user,'training.versioned.create',row.id,{'dataset_revision_id':revision.id});db.commit();return run_payload(row)
+    from app.services.model_editions import reserve
+    db.add(row);db.flush()
+    reserve(db,row)
+    audit(db,user,'training.versioned.create',row.id,{'dataset_revision_id':revision.id});db.commit();return run_payload(row)
 @router.get('/training/{id}')
 def detail(id:str,db:DB,user:Admin):
     row=db.get(TrainingRun,id)
@@ -95,8 +98,9 @@ def detail(id:str,db:DB,user:Admin):
     return run_payload(row)
 @router.post('/training/{id}/{action}')
 def control(id:str,action:str,db:DB,user:Admin):
-    row=db.get(TrainingRun,id)
+    row=db.scalar(select(TrainingRun).where(TrainingRun.id==id).with_for_update())
     if not row or not (row.config_json or {}).get('dataset_revision_id'):raise AppError('NOT_FOUND','版本化训练任务不存在',404)
+    if row.model_version_id:raise AppError('VERSION_FINALIZED','该版本已经生成，请新建训练任务',409)
     config=dict(row.config_json)
     if action=='pause' and row.state in {'queued','running'}:
         config['pause_requested']=True

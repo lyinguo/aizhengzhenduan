@@ -7,6 +7,7 @@ from app.models.lifecycle import ModelProfile
 from app.core.errors import AppError
 from app.services.model_catalog import sync_catalog,catalog_payload,check_version,CLASSIFIERS
 from app.services.dataset_versions import KINDS
+from app.services import model_editions
 router=APIRouter(prefix='/lifecycle',tags=['model-lifecycle'])
 
 class LocalLoad(BaseModel):
@@ -32,11 +33,11 @@ class ModelCreate(BaseModel):
     adapter:str
 @router.get('/catalog')
 def catalog(db:DB,user:Admin):
-    sync_catalog(db);db.commit()
+    sync_catalog(db);model_editions.index_existing(db);db.commit()
     return {'items':[catalog_payload(db,db.get(MLModel,p.model_id),p) for p in db.scalars(select(ModelProfile))]}
 @router.get('/catalog/{id}')
 def detail(id:str,db:DB,user:Admin):
-    sync_catalog(db);db.commit();model=db.get(MLModel,id);profile=db.get(ModelProfile,id)
+    sync_catalog(db);model_editions.index_existing(db);db.commit();model=db.get(MLModel,id);profile=db.get(ModelProfile,id)
     if not model or not profile:raise AppError('NOT_FOUND','预置模型不存在',404)
     return catalog_payload(db,model,profile)
 @router.post('/catalog',status_code=201)
@@ -54,3 +55,25 @@ def create(body:ModelCreate,db:DB,user:Admin):
     audit(db,user,'model.catalog.create',model.id);db.commit();return catalog_payload(db,model,p)
 @router.post('/versions/{id}/check')
 def check(id:str,db:DB,user:Admin):return check_version(db,id)
+
+
+class DiseaseTags(BaseModel):
+    tags: list[str] = Field(max_length=20)
+    expected_revision: int = Field(ge=0)
+
+
+@router.get("/version-history")
+def version_history(db: DB, user: Admin):
+    model_editions.index_existing(db)
+    db.commit()
+    return {"items": model_editions.history(db)}
+
+
+@router.patch("/versions/{id}/disease-tags")
+def update_tags(id: str, body: DiseaseTags, db: DB, user: Admin):
+    tags = model_editions.set_tags(db, id, body.tags, body.expected_revision)
+    from app.core.deps import record_audit
+    record_audit(db, actor_id=user.id, action="model.version.tags", resource_type="model_version",
+                 resource_id=id, detail={"tags": tags, "revision": body.expected_revision + 1})
+    db.commit()
+    return {"version_id": id, "disease_tags": tags, "tag_revision": body.expected_revision + 1}

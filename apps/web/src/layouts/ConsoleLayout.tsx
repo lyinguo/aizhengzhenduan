@@ -25,6 +25,7 @@ const NAV = [
   { to: '/console/datasets', label: '数据集', icon: Database },
   { to: '/console/data-center', label: '数据集管理', icon: Database },
   { to: '/console/catalog', label: '预置模型库', icon: Cpu },
+  { to: '/console/model-versions', label: '模型版本管理', icon: FileStack },
   { to: '/console/training', label: '训练中心', icon: Cpu },
   { to: '/console/evaluations', label: '独立模型评估', icon: ListChecks },
   { to: '/console/releases', label: '模型上架管理', icon: Cpu },
@@ -53,7 +54,7 @@ export default function ConsoleLayout() {
   </div>
 
   const mainPaths = new Set(['/console', '/console/slides', '/console/jobs', '/console/catalog', '/console/data-center'])
-  const trainingPaths = new Set(['/console/training', '/console/evaluations', '/console/releases'])
+  const trainingPaths = new Set(['/console/model-versions', '/console/training', '/console/evaluations', '/console/releases'])
   const renderLinks = (items: typeof NAV) => items.map(item => {
     const Icon = item.icon
     return <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setSidebarOpen(false)}

@@ -412,6 +412,7 @@ class WorkerLoop:
     def run_training(self, run_id: str) -> None:
         with SessionLocal() as db:
             versioned=db.get(TrainingRun,run_id)
+            if versioned and versioned.model_version_id:return
             if versioned and (versioned.config_json or {}).get('dataset_revision_id'):
                 from app.services.lifecycle_training import run_versioned_training
                 run_versioned_training(run_id,self.heartbeat)
@@ -501,9 +502,11 @@ class WorkerLoop:
                 row = db.get(TrainingRun, run_id)
                 if not row:
                     return
+                from app.services.model_editions import for_completion
+                edition = for_completion(db, row)
                 version = ModelVersion(
                     model_id=model_id,
-                    version=f"run-{run_id[:8]}",
+                    version=edition.number,
                     source="trained",
                     weights_path=result["weights_path"],
                     weights_sha256=sha256_file(result["weights_path"]),
@@ -523,6 +526,7 @@ class WorkerLoop:
                 )
                 db.add(version)
                 db.flush()
+                edition.version_id = version.id
                 row.model_version_id = version.id
                 row.state = "succeeded"
                 row.phase = None

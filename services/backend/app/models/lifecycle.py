@@ -87,3 +87,21 @@ class PortalModelBinding(Base):
     release_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     generation: Mapped[int] = mapped_column(Integer, default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class ModelEdition(Base):
+    """Stable per-model ordinals shared by queued jobs and their eventual artifacts."""
+    __tablename__ = "model_editions"
+    __table_args__ = (UniqueConstraint("model_id", "ordinal", name="uq_edition_number"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    model_id: Mapped[str] = mapped_column(String(36), index=True)
+    ordinal: Mapped[int] = mapped_column(Integer)
+    run_id: Mapped[str | None] = mapped_column(String(36), nullable=True, unique=True)
+    version_id: Mapped[str | None] = mapped_column(String(36), nullable=True, unique=True)
+    disease_tags: Mapped[list] = mapped_column(JSON, default=list)
+    tag_revision: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+    @property
+    def number(self):
+        return f"V{self.ordinal}"

@@ -35,7 +35,7 @@ export default function FineTuneReport({run}:{run:any}){
       <div>{t('训练步数')} · {info.steps||0} · Loss {fmt(info.loss)}</div>
       <div>{t('训练耗时')} · {info.elapsed_seconds||0} s · {cfg.device}</div>
       <div>Epoch {run.epoch}/{run.total_epochs} · {Math.round((run.progress||0)*100)}%</div>
-      <div>{t('新版本')} · {info.version||'—'}</div>
+      <div>{t('新版本')} · {info.version||cfg.version_number||'—'}</div>
       {info.weights_path&&<div className="break-all md:col-span-2">{t('最终权重')} · {info.weights_path}</div>}
     </div>
     {losses.length>0&&<figure className="rounded-xl border border-sand-300 p-3">

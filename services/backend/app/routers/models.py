@@ -172,6 +172,7 @@ def _run_payload(run: TrainingRun, dataset_name: str | None, model_name: str | N
         "epoch": run.epoch,
         "total_epochs": run.total_epochs,
         "model_version_id": run.model_version_id,
+        "version_number": (run.config_json or {}).get("version_number"),
         "cancel_requested": run.cancel_requested,
         "error_message": run.error_message,
         "created_at": _iso(run.created_at),
@@ -303,10 +304,14 @@ def create_version(
     model = db.get(MLModel, model_id)
     if not model:
         raise AppError("NOT_FOUND", "模型不存在", 404)
+    from app.services.model_editions import locked_history, ordinal
+    entries = locked_history(db, model_id)
+    if any(e.ordinal == ordinal(payload.version.strip()) for e in entries):
+        raise AppError("MODEL_VERSION_EXISTS", "此版本号已使用或已分配给训练任务", 409)
     exists = db.scalar(
         select(ModelVersion).where(
             ModelVersion.model_id == model_id, ModelVersion.version == payload.version
-        )
+        ).with_for_update()
     )
     if exists:
         raise AppError("MODEL_VERSION_EXISTS", "该版本号已存在", 409)
@@ -322,6 +327,7 @@ def create_version(
     )
     db.add(version)
     db.flush()
+    locked_history(db, model_id)
     record_audit(
         db,
         actor_id=user.id,
@@ -419,6 +425,8 @@ def create_training_run(
     )
     db.add(run)
     db.flush()
+    from app.services.model_editions import reserve
+    reserve(db,run)
     record_audit(
         db,
         actor_id=user.id,

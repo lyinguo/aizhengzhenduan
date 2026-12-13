@@ -97,7 +97,9 @@ def run_versioned_training(run_id,heartbeat=None):
 def _run_versioned_training(run_id,heartbeat=None):
     started=time.monotonic()
     with SessionLocal() as db:
-        run=db.get(TrainingRun,run_id);config=dict(run.config_json);profile=db.get(ModelProfile,run.model_id);revision=db.get(DatasetRevision,config['dataset_revision_id'])
+        run=db.get(TrainingRun,run_id)
+        if not run or run.model_version_id:return
+        config=dict(run.config_json);profile=db.get(ModelProfile,run.model_id);revision=db.get(DatasetRevision,config['dataset_revision_id'])
         manifest=verified_revision(revision);adapter=profile.adapter
         if config.get('adapter',adapter)!=adapter:raise ValueError('模型架构已变化，请重新提交')
         if config.get('dataset_manifest_sha256') and config['dataset_manifest_sha256']!=revision.manifest_sha256:raise RuntimeError('REQUESTED_DATA_VERSION_CHANGED')
@@ -200,8 +202,10 @@ def _run_versioned_training(run_id,heartbeat=None):
             params={'arch':adapter,'labels':labels,'input_size':config['input_size'],'normalization':profile.contract['normalization'],'train_config':config,
                 'dataset_revision_id':revision.id,'dataset_manifest_sha256':revision.manifest_sha256,'base_version_id':base.id if base else None,'base_weights_sha256':config.get('base_weights_sha256'),
                 'initial_checkpoint_path':str(initial),'initial_checkpoint_sha256':sha(initial),'base_head_reinitialized':base_head_changed,'training_data':manifest['validation']['source'],'lifecycle_kind':revision.kind}
-            version=ModelVersion(model_id=model_id,version='trained-'+run_id[:8],source='trained',weights_path=str(weights),weights_sha256=sha(weights),params_json=params,metrics_json=summary,dataset_id=dataset_id,training_run_id=run_id,status='pending_evaluation')
-            db.add(version);db.flush();row.model_version_id=version.id;row.state='succeeded';row.phase='awaiting_evaluation';row.progress=1.;row.finished_at=utcnow();row.metrics_json={**(row.metrics_json or {}),**summary,'version':version.version,'weights_path':str(weights),'weights_sha256':version.weights_sha256,'head_changed':base_head_changed};db.commit()
+            from app.services.model_editions import for_completion
+            edition=for_completion(db,row)
+            version=ModelVersion(model_id=model_id,version=edition.number,source='trained',weights_path=str(weights),weights_sha256=sha(weights),params_json=params,metrics_json=summary,dataset_id=dataset_id,training_run_id=run_id,status='pending_evaluation')
+            db.add(version);db.flush();edition.version_id=version.id;row.model_version_id=version.id;row.state='succeeded';row.phase='awaiting_evaluation';row.progress=1.;row.finished_at=utcnow();row.metrics_json={**(row.metrics_json or {}),**summary,'version':version.version,'weights_path':str(weights),'weights_sha256':version.weights_sha256,'head_changed':base_head_changed};db.commit()
     except Exception as exc:
         with SessionLocal() as db:
             row=db.get(TrainingRun,run_id);row.state='canceled' if str(exc)=='CANCELLED' else 'failed';row.error_message=str(exc)[:2000];row.finished_at=utcnow();db.commit()
