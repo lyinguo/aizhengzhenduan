@@ -134,7 +134,18 @@ def test_full_nuclear_slide_can_queue_but_oversized_roi_cannot(tmp_path,monkeypa
             current = directory / 'attempt-2/blocks/active'
             current.parent.mkdir(parents=True)
             current.touch()
+            monkeypatch.setattr(jobs.settings, "gpu_assist_min_host_bytes", 2**62)
+            assert idle() is None
+            monkeypatch.setattr(jobs.settings, "gpu_assist_min_host_bytes", 0)
             assert idle() == (job.id,2)
+            other = Job(project_id=project.id, slide_id=slide.id, kind='tumor_heatmap',
+                        requested_device='cuda', state='queued')
+            db.add(other)
+            db.commit()
+            assert cooperative.idle_target(db, [job.kind, other.kind], jobs.settings) is None
+            other.state = 'canceled'
+            db.commit()
+            assert cooperative.idle_target(db, [job.kind, other.kind], jobs.settings) == (job.id,2)
             job.cancel_requested_at = utcnow()
             db.commit()
             assert idle() is None

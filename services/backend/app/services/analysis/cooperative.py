@@ -93,6 +93,11 @@ def idle_target(db, kinds, settings):
     from sqlalchemy import select
     from app.models.entities import Job, utcnow
     from app.services.analysis_devices import gpu_ready
+    # Reserve capacity for independent model requests before duplicating a large
+    # worker's model and native slide buffers on another device.
+    if db.scalar(select(Job.id).where(Job.state == 'queued', Job.requested_device == 'cuda',
+                                      Job.kind.in_(kinds)).limit(1)) is not None:
+        return None
     jobs = db.scalars(select(Job).where(
         Job.state == "running", Job.requested_device == "cuda", Job.lease_until > utcnow(),
         Job.cancel_requested_at.is_(None), Job.kind.in_(kinds),
@@ -100,6 +105,9 @@ def idle_target(db, kinds, settings):
     for job in jobs:
         path = settings.results_path / job.id / f"attempt-{job.attempt}" / "blocks" / "active"
         if path.is_file() and gpu_ready():
+            import psutil
+            if psutil.virtual_memory().available < settings.gpu_assist_min_host_bytes:
+                return None
             return job.id, job.attempt
 
 
