@@ -49,6 +49,15 @@ assert.doesNotMatch(html,/本地加载|模型本地路径/)
 const Bar=compile('viewer/InfoBar.tsx',{'../components/ui':ui,'../lib/i18n':i18n,'../lib/clinicalPresentation':labels,'./format':{deviceLabel:v=>v}}).default
 const renderBar=mode=>renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},
   React.createElement(Bar,{mode,slide:{name:'preset'},slideOptions:[]})))
+for (const mode of ['demo','project']) {
+  const result={kind:'tissue_semantic',algorithm_version:'sample-v1',device:'GPU',summary:{model:{training_data:{demo_only:true}}}}
+  const bar=renderToStaticMarkup(React.createElement(StaticRouter,{},React.createElement(Bar,{
+    mode,slide:{name:'preset',tags:['合成示例']},slideOptions:[],result
+  })))
+  assert.doesNotMatch(bar,/样例训练模型|未验证真实病理能力/)
+  assert.match(bar,/合成示例/)
+  assert.match(bar,/sample-v1/)
+}
 const demoBar=renderBar('demo'), projectBar=renderBar('project')
 assert.match(demoBar,/保存当前视图/)
 assert.doesNotMatch(demoBar,/快速解读|登录并分析|开始识别/)
