@@ -12,6 +12,7 @@ export interface TaskNotice {
   total_units: number
   error_code?: string | null
   error_message?: string | null
+  created_at?: string
   finished_at: string | null
   read_at: string | null
   viewer_url: string | null
@@ -25,6 +26,7 @@ export interface TaskFeed {
   unread_count: number
   total: number
   active: TaskNotice[]
+  interrupted?: TaskNotice[]
   items: TaskNotice[]
 }
 
@@ -70,10 +72,11 @@ export function startTaskPolling(options: {
   onNotice: (item: TaskNotice) => void
   onSummary: (count: number, initial: boolean) => void
 }) {
-  let alive = true, busy = false
+  let alive = true, busy = false, pending = false
   let memorySeen: string[] | null = null
   const refresh = async () => {
-    if (!alive || busy) return
+    if (!alive) return
+    if (busy) { pending = true; return }
     busy = true
     try {
       const feed = await options.fetchFeed()
@@ -86,7 +89,13 @@ export function startTaskPolling(options: {
       options.remember(feed.user_id, delta.seen)
       options.onFeed(feed)
     } catch { if (alive && options.authorized()) options.onError() }
-    finally { busy = false }
+    finally {
+      busy = false
+      if (pending && alive && options.authorized()) {
+        pending = false
+        void refresh()
+      }
+    }
   }
   return {refresh, stop: () => { alive = false }}
 }

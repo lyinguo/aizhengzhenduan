@@ -1,4 +1,11 @@
 {
+  "提交时间": "Submitted",
+  "任务心跳已过期": "Task heartbeat expired",
+  "进度已停止更新，点击查看任务。": "Progress has stopped updating. Open the task for details.",
+  "暂时无法确认任务状态，正在重试。": "Task status unavailable. Retrying…",
+  "未找到指定任务": "Requested task not found",
+  "任务与当前模型不匹配": "Task and selected model do not match",
+  "查看全部任务": "View all tasks",
   "上传中": "Uploading",
   "文件已传输，正在校验": "Transfer complete. Validating files…",
   "上传进度": "Upload progress",

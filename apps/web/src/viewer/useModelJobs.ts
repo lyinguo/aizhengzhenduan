@@ -17,7 +17,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 
 // Each source represents one slide and environment. Two kinds may share the same weights.
 export function useModelJobs(source: ViewerSource | null, kind: string, enabled: boolean,
-  requestedId: string | null, onSubmitted: (id: string) => void, onCompleted: (id: string) => void) {
+  requestedId: string | null, onSubmitted: (id: string) => void, onCompleted: (id: string) => void, navigationKey?: string) {
   // SlideViewer is keyed by project, slide and model environment.
   const [runs, setRuns] = useState<Partial<Record<string, Run>>>({})
   const requests = useMemo(() => new Set<string>(), [source])
@@ -30,10 +30,10 @@ export function useModelJobs(source: ViewerSource | null, kind: string, enabled:
   }, [source])
 
   const run = runs[kind]
-  const job = run?.job ?? null
+  const job = requestedId && requestedId !== run?.job?.id ? null : run?.job ?? null
   const creating = Boolean(run?.creating)
   const cancelling = Boolean(run?.cancelling)
-  const checking = enabled && run?.job === undefined && !run?.queryError && !creating
+  const checking = enabled && (requestedId ? !job : run?.job === undefined) && !run?.queryError && !creating
   const update = (patch: Run, target = kind) => {
     if (!mounted.current || current.current.source !== source) return
     setRuns(previous => ({ ...previous, [target]: { ...previous[target], ...patch } }))
@@ -70,25 +70,23 @@ export function useModelJobs(source: ViewerSource | null, kind: string, enabled:
     if (!enabled || !source?.getActiveJob || !source.getJob || creating || cancelling) return
     let stopped = false
     let timer = 0
-    let id = job && isAnalysisBusy(job) ? job.id : null
+    // A deep link identifies an attempt, not simply the most recent job of that kind.
+    let id = requestedId || (job && isAnalysisBusy(job) ? job.id : null)
     const stale = () => stopped || current.current.source !== source || current.current.kind !== kind ||
       current.current.requestedId !== requestedId || requests.has(kind)
     const poll = async () => {
       try {
-        let next = id ? await source.getJob!(id) : await source.getActiveJob!(kind)
+        const next = id ? await source.getJob!(id) : await source.getActiveJob!(kind)
         if (stale()) return
-        // History links can refer to a different model, or a completed/failed run.
-        if (!next && requestedId) {
-          const linked = await source.getJob!(requestedId)
-          if (stale()) return
-          if (linked.kind === kind) next = linked
+        if ((id && next?.id !== id) || (next && next.kind !== kind)) {
+          update({ job: null, queryError: next?.id === id ? '任务与当前模型不匹配' : '未找到指定任务' })
+          return
         }
-        if (next && next.kind !== kind) throw new Error('任务与当前模型不匹配')
-        update({ job: next, queryError: null })
+        update({ job: next, queryError: null, ...(job?.id !== next?.id ? { error: null } : {}) })
         if (next && isAnalysisBusy(next)) {
           id = next.id
           timer = window.setTimeout(poll, 2000)
-        } else if (next && (id || (next.id === requestedId && !job))) {
+        } else if (next && id) {
           refreshTaskNotifications()
           if (next.state === 'succeeded') {
             // Viewing a previous result is an explicit choice. Do not replace it.
@@ -107,7 +105,7 @@ export function useModelJobs(source: ViewerSource | null, kind: string, enabled:
     }
     void poll()
     return () => { stopped = true; window.clearTimeout(timer) }
-  }, [source, kind, requestedId, enabled, creating, cancelling, requests])
+  }, [source, kind, requestedId, enabled, creating, cancelling, requests, navigationKey])
 
   const submit = async (body: JobCreate, background = false) => {
     const target = body.kind
@@ -117,11 +115,15 @@ export function useModelJobs(source: ViewerSource | null, kind: string, enabled:
     requests.add(target)
     update({ creating: true, error: null, queryError: null }, target)
     try {
-      if (other) {
+      if (other || (requestedId && !isAnalysisBusy(job) && source.getActiveJob)) {
         const existing = await source.getActiveJob!(target)
         if (!mounted.current || current.current.source !== source) return
         if (existing && isAnalysisBusy(existing)) {
           rememberJob(existing)
+          if (!other && requestedId !== existing.id && current.current.kind === target &&
+              current.current.requestedId === requestedId) {
+            current.current.onSubmitted(existing.id)
+          }
           update({ job: existing }, target)
           pushToast('此模型在后台处理，可切换其他模型继续识别。', 'info')
           return

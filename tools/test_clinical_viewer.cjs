@@ -232,6 +232,19 @@ async function checkIndependentTasks(){
  }
  assert.equal(navigated.length,unchanged)
  assert.equal(records.length,5,'do not requeue an active model')
+ records.push({id:'exact',kind:kinds[0],state:'running'})
+ assert.equal((await visit(kinds[0],'exact')).job.id,'exact','a notification overrides the cached job of the same kind')
+ assert.equal((await visit(kinds[0],'0')).job.id,'0')
+ records.at(-1).state='succeeded'
+ const historical=await visit(kinds[0],'exact')
+ assert.equal(historical.job.id,'exact')
+ assert.equal(historical.job.state,'succeeded')
+ assert.equal(finished.at(-1),'exact')
+ await historical.submit({kind:kinds[0]})
+ assert.equal(navigated.at(-1),'0','return to the active run instead of creating a duplicate')
+ assert.equal(records.length,6)
+ assert.equal((await visit(kinds[0],'missing')).job,null)
+ assert.equal((await visit(kinds[0],'1')).job,null,'a different model cannot appear as the requested run')
  console.log('PASS: one slide, five independent tabs, quick launches, late replies, scoped cancellation, resume, retry and repeat')
 }
 checkIndependentTasks().catch(err=>{console.error(err);process.exitCode=1})

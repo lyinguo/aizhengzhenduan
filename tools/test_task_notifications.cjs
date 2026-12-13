@@ -36,6 +36,15 @@ async function test(){
  // The first visit summarizes historical notices once.
  saved=null;events=[];result=feed([row('history1'),row('history2','failed')]);resolvePending=null
  const initial=startTaskPolling(options);await initial.refresh();assert.deepEqual(events,['summary:2:true','feed']);initial.stop()
+ let release, requests=0
+ const inFlight=startTaskPolling({...options,fetchFeed:()=>++requests===1?new Promise(resolve=>{release=resolve}):Promise.resolve(feed([]))})
+ const first=inFlight.refresh()
+ await inFlight.refresh()
+ await inFlight.refresh()
+ release(feed([]))
+ await first
+ assert.equal(requests,2,'coalesce refresh requests without losing the latest status')
+ inFlight.stop()
  const app=fs.readFileSync(path.join(root,'apps/web/src/App.tsx'),'utf8')
  assert.ok(app.indexOf('<TaskNotificationProvider>')<app.indexOf('<Routes>')&&app.indexOf('</TaskNotificationProvider>')>app.indexOf('</Routes>'))
  const viewer=fs.readFileSync(path.join(root,'apps/web/src/pages/portal/ViewerPage.tsx'),'utf8')
@@ -57,8 +66,11 @@ async function test(){
   {...row('in-queue','queued'),requested_device:'cuda',remaining_seconds:900},
  ]
  for(const item of [...uiFeed.active,...uiFeed.items]) item.slide_name='TCGA-EXAMPLE.svs'
+ let feedError=false
+ uiFeed.active[0].created_at='2026-12-13T12:26:08Z'
+ uiFeed.interrupted=[{...row('stalled','running'),kind:'virtual_shg',lease_expired:true}]
  uiFeed.active_count=uiFeed.active.length
- const imports={react:{...React,useContext:()=>({feed:uiFeed,error:false,authenticated:true}),useState:initial=>[hook++===0?true:initial,()=>{}],useEffect:()=>{}},
+ const imports={react:{...React,useContext:()=>({feed:uiFeed,error:feedError,authenticated:true}),useState:initial=>[hook++===0?true:initial,()=>{}],useEffect:()=>{}},
   '../lib/api':{api:{},tokenStore:{get:()=>null}},'../lib/i18n':{t:value=>value,useI18n:()=>({locale:'zh'})},'./ui':{pushToast:()=>{}},'../lib/taskNotifications':scope.exports}
  const componentScope={exports:{},window:{isSecureContext:false},require:name=>Object.hasOwn(imports,name)?imports[name]:require(path.join(modules,name))}
  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,'apps/web/src/components/TaskNotifications.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,componentScope)
@@ -74,6 +86,14 @@ async function test(){
  const visible=html.replace(/<[^>]+>/g,'')
  assert.doesNotMatch(visible,/2bf4c1c7|b245ea81|tissue_semantic ·/)
  assert.equal(visible.split('tissue_semantic').length-1,uiFeed.items.length+uiFeed.active.length)
+ assert.match(visible,/任务心跳已过期/)
+ assert.match(visible,/提交时间/)
+ assert.match(html,/analysis_job=stalled/)
+ hook=0
+ feedError=true
+ const offline=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(componentScope.exports.default)))
+ assert.match(offline,/暂时无法确认任务状态/)
+ assert.doesNotMatch(offline,/GPU 识别中|CPU 识别中|任务心跳已过期/)
  // Keep the job ID out of visible text but preserve desktop grouping and click-through.
  const toasts=[],desktop=[],opened=[]
  imports['./ui'].pushToast=(message,type)=>toasts.push([message,type])

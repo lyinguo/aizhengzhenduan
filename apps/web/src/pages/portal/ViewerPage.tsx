@@ -104,7 +104,8 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
 
   const { models, slideOptions, slide, results, history, annotations, loading, error, reload } = useViewerData(source)
 
-  const [modelKey, setModelKey] = useState(() => searchParams.get('model') || '')
+  // A notification may switch models without changing the slide or remounting this viewer.
+  const modelKey = searchParams.get('model') || ''
   const requestedJob = searchParams.get('analysis_job')
   const requestedResult = results.find(item => item.job_id === requestedJob)
   const savedKind = !modelKey && (requestedResult?.kind || (!isProject &&
@@ -115,16 +116,8 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     !results.some(item => item.kind === selectedModel.kind) ? primaryModels(models)[0] : selectedModel
   const historicalOnly = Boolean(activeModel && !isBaseKind(activeModel.kind))
 
-  useEffect(() => {
-    // The placeholder list cannot validate keys from a not-yet-loaded CMS.
-    if (!loading && slide && activeModel && modelKey !== activeModel.key) {
-      setModelKey(activeModel.key)
-    }
-  }, [loading, slide?.id, activeModel?.key, modelKey])
-
   const handleModelSelect = useCallback(
     (key: string) => {
-      setModelKey(key)
       const next = new URLSearchParams(searchParams)
       next.set('model', key)
       if (key !== activeModel?.key) {
@@ -183,7 +176,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
   const statistics = useScopedStatistics(source, results, roi)
   const panelResult = result ? { ...result, summary: statistics.summaries[result.job_id] || (roi ? null : result.summary) } : null
   const tourModels = primaryModels(models)
-  const tour = useViewerTour(tourModels, results, `${source?.mode}:${source?.projectId || ''}:${source?.slideId}`, modelKey, viewMode, handleModelSelect, setViewMode)
+  const tour = useViewerTour(tourModels, results, `${source?.mode}:${source?.projectId || ''}:${source?.slideId}`, activeModel?.key || modelKey, viewMode, handleModelSelect, setViewMode)
   const applyGuidePhase = (phase: number) => {
     if (phase === 0) { setViewMode('original'); apiRef.current?.fitWindow() }
     else if (phase === 1) {
@@ -323,7 +316,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     error: jobQueryError, submit, cardRun, cancel: handleCancelJob } = useModelJobs(
     source, activeModel?.kind || '', Boolean(isProject && activeModel && !historicalOnly && kinds.length),
     requestedJob,
-    id => {
+    id => { // Follow a submission only while the same model is still open.
       const next = new URLSearchParams(searchParams)
       next.set('analysis_job', id)
       if (activeModel) next.set('model', activeModel.key)
@@ -335,6 +328,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
       setRoiTool(false)
       reload()
     },
+    location.key,
   )
 
   const handleSelectResult = (id: string | null) => {
@@ -347,7 +341,6 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     else next.delete('analysis_job')
     if (nextModel && nextModel.key !== activeModel?.key) {
       stopPlayback()
-      setModelKey(nextModel.key)
       next.set('model', nextModel.key)
       next.delete('model_version_id')
     }

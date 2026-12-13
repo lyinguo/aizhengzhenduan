@@ -91,7 +91,9 @@ export default function TaskNotifications() {
     return () => window.removeEventListener('keydown', escape)
   }, [open])
   if (!authenticated) return null
-  const unread = feed?.unread_count || 0, active = feed?.active_count || 0
+  const unread = feed?.unread_count || 0, active = error ? 0 : feed?.active_count || 0
+  const interrupted = error ? [] : feed?.interrupted || []
+  const openTask = () => { setOpen(false); refreshTaskNotifications() }
   async function read(item: TaskNotice) {
     setOpen(false)
     if (item.read_at || !['succeeded','failed','canceled'].includes(item.state)) return
@@ -116,6 +118,7 @@ export default function TaskNotifications() {
       aria-expanded={open} className="flex items-center gap-1.5 rounded-xl border border-sand-300 bg-white px-3 py-2 text-xs text-ink-500 hover:bg-sand-100">
       <Bell className="h-4 w-4" /><span className="hidden sm:inline">{t('任务与通知')}</span>
       {active > 0 ? <span className="flex items-center gap-1 text-pine-700"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-pine-600" />{active}</span> : null}
+      {interrupted.length > 0 && <span className="text-amber-700" aria-label={t('任务心跳已过期')}>!</span>}
       {unread > 0 ? <span aria-label={t('未读任务通知')} className="rounded-full bg-coral-600 px-1.5 py-0.5 text-white">{unread > 99 ? '99+' : unread}</span> : null}
     </button>
     {open ? <>
@@ -128,13 +131,21 @@ export default function TaskNotifications() {
           <button onClick={refreshTaskNotifications} aria-label={t('刷新任务通知')}><RefreshCw className="h-3.5 w-3.5" /></button>
           {unread > 0 ? <button onClick={() => void readAll()} disabled={busy} className="ml-auto flex items-center gap-1"><CheckCheck className="h-3.5 w-3.5" />{t('全部标为已读')}</button> : null}
         </div>
-        {error ? <p role="status" className="mb-3 text-xs text-coral-600">{t('任务通知暂时无法刷新，任务仍在后台运行，将自动重试。')}</p> : null}
+        {error ? <p role="status" className="mb-3 text-xs text-coral-600">{t('暂时无法确认任务状态，正在重试。')}</p> : null}
         {!feed && !error ? <p className="text-xs text-ink-400">{t('正在加载任务通知')}</p> : null}
         {active > 0 ? <h3 className="mb-2 text-xs font-semibold text-pine-700">{t('后台处理中')} · {active}</h3> : null}
-        {(feed?.active || []).map(item => <Link key={item.id} to={taskDestination(item)} onClick={() => setOpen(false)} className="mb-2 block rounded-xl bg-pine-50 p-3 text-xs">
+        {!error && (feed?.active || []).map(item => <Link key={item.id} to={taskDestination(item)} onClick={openTask} className="mb-2 block rounded-xl bg-pine-50 p-3 text-xs">
           <span className="font-medium">{t(item.kind)}</span><span className="float-right">{t(taskStateLabel(item.state, item.state === 'running' ? item.actual_device ?? undefined : item.requested_device))}</span>
           {item.total_units > 0 ? <p className="mt-1 tabular-nums">{item.done_units}/{item.total_units} · {Math.min(100, Math.floor(item.done_units/item.total_units*100))}%</p> : null}
-          {!error && <RemainingTime item={item} />}
+          {item.created_at && <p className="mt-1 text-ink-400">{t('提交时间')} · {new Date(item.created_at).toLocaleString()}</p>}
+          <RemainingTime item={item} />
+        </Link>)}
+        {interrupted.length > 0 && <h3 className="my-2 text-xs font-semibold text-amber-700">{t('任务心跳已过期')}</h3>}
+        {interrupted.map(item => <Link key={item.id} to={taskDestination(item)} onClick={openTask}
+          className="mb-2 block rounded-xl bg-amber-50 p-3 text-xs text-amber-800">
+          <span className="font-medium">{t(item.kind)}</span>
+          {item.created_at && <p className="mt-1">{t('提交时间')} · {new Date(item.created_at).toLocaleString()}</p>}
+          <p className="mt-1">{t('进度已停止更新，点击查看任务。')}</p>
         </Link>)}
         <h3 className="my-2 text-xs font-semibold">{t('最近任务结果')}</h3>
         {(feed?.items || []).map(item => <Link key={item.id} to={taskDestination(item)} onClick={() => void read(item)} className={`mb-2 block rounded-xl border p-3 text-xs ${item.read_at ? 'border-sand-200' : 'border-pine-600/30 bg-sand-50'}`}>
@@ -142,7 +153,7 @@ export default function TaskNotifications() {
           {item.error_message ? <p className="mt-1 break-words text-coral-600">{t(item.error_message)}</p> : null}
           <p className="mt-1 text-ink-400">{item.finished_at ? new Date(item.finished_at).toLocaleString() : ''}{!item.read_at ? ' · '+t('未读') : ''}</p>
         </Link>)}
-        {feed && !feed.items.length && !active ? <p className="py-3 text-xs text-ink-400">{t('暂无任务通知')}</p> : null}
+        {feed && !error && !feed.items.length && !active && !interrupted.length ? <p className="py-3 text-xs text-ink-400">{t('暂无任务通知')}</p> : null}
         {feed && feed.total > feed.items.length ? <Link to="/console/jobs" onClick={() => setOpen(false)} className="text-xs text-pine-700 underline">{t('查看全部历史任务')}</Link> : null}
         <div className="mt-3 border-t border-sand-200 pt-3 text-[11px] text-ink-400">
           <button onClick={() => void desktop()} disabled={!desktopAvailable || permission==='granted' || permission==='denied'} className="text-pine-700 disabled:text-ink-400">{t(permission==='granted' ? '桌面提醒已开启' : '开启桌面提醒')}</button>

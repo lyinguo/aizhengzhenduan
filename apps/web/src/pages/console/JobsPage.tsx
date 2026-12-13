@@ -39,6 +39,7 @@ function StateBadge({ state }: { state: string }) {
   > = {
     waiting_resources: { label: '等待磁盘空间', tone: 'warn' },
     queued: { label: '排队中', tone: 'neutral' },
+    interrupted: { label: '任务心跳已过期', tone: 'warn' },
     running: { label: '运行中', tone: 'pine' },
     cancel_requested: { label: '取消中', tone: 'warn' },
     succeeded: { label: '已完成', tone: 'pine', className: '!bg-pine-600 !text-white' },
@@ -77,8 +78,14 @@ function ProgressBar({ job }: { job: JobBrief }) {
 }
 
 export default function JobsPage() {
+  const [params] = useSearchParams()
+  return <JobList key={params.get('job_id') || ''} />
+}
+
+function JobList() {
   useI18n()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const pinnedJob = searchParams.get('job_id')
   const [projects, setProjects] = useState<ProjectItem[]>([])
   const [projectId, setProjectId] = useState(searchParams.get('project') || '')
   const [kinds, setKinds] = useState<JobKindItem[]>([])
@@ -106,7 +113,7 @@ export default function JobsPage() {
         if (!active) return
         const items = data.items ?? []
         setProjects(items)
-        setProjectId((prev) => items.some(item => item.id === prev) ? prev : items[0]?.id || '')
+        if (!pinnedJob) setProjectId((prev) => items.some(item => item.id === prev) ? prev : items[0]?.id || '')
         if (!items.length) setLoading(false)
       })
       .catch((err) => {
@@ -117,10 +124,10 @@ export default function JobsPage() {
     return () => {
       active = false
     }
-  }, [])
+  }, [pinnedJob])
 
   useEffect(() => {
-    if (!projectId) return
+    if (!projectId || pinnedJob) return
     let active = true
     api
       .get<{ items: JobKindItem[] }>(`/projects/${projectId}/kinds`)
@@ -133,19 +140,28 @@ export default function JobsPage() {
     return () => {
       active = false
     }
-  }, [projectId])
+  }, [projectId, pinnedJob])
 
   const fetchJobs = useCallback(
     async (silent = false) => {
-      if (!projectId) return
+      if (!projectId) {
+        if (pinnedJob) {
+          setError(new Error(t('未找到指定任务')))
+          setLoading(false)
+        }
+        return
+      }
       if (!silent) setLoading(true)
       try {
-        const data = await api.get<JobListResponse>(`/projects/${projectId}/jobs`, {
-          kind: kind || undefined,
-          state: state || undefined,
-          limit: PAGE_SIZE,
-          offset,
-        })
+        const url = `/projects/${encodeURIComponent(projectId)}/jobs`
+        const data = pinnedJob
+          ? { items: [await api.get<JobBrief>(`${url}/${encodeURIComponent(pinnedJob)}`)], total: 1 }
+          : await api.get<JobListResponse>(url, {
+              kind: kind || undefined,
+              state: state || undefined,
+              limit: PAGE_SIZE,
+              offset,
+            })
         setJobs(data.items ?? [])
         setTotal(data.total ?? 0)
         setError(null)
@@ -155,7 +171,7 @@ export default function JobsPage() {
         setLoading(false)
       }
     },
-    [kind, offset, projectId, state],
+    [kind, offset, projectId, state, pinnedJob],
   )
 
   useEffect(() => {
@@ -180,10 +196,12 @@ export default function JobsPage() {
   const runAction = async (job: JobBrief, action: 'cancel' | 'retry') => {
     setBusyId(job.id)
     try {
-      await api.post(`/projects/${projectId}/jobs/${job.id}/${action}`)
+      const updated = await api.post<JobBrief>(`/projects/${projectId}/jobs/${job.id}/${action}`)
       refreshTaskNotifications()
       pushToast(action === 'cancel' ? '已请求取消任务' : '已重新提交任务', 'success')
-      await fetchJobs(true)
+      if (pinnedJob && action === 'retry' && updated?.id) {
+        setSearchParams({project: projectId, job_id: updated.id})
+      } else await fetchJobs(true)
     } catch (err) {
       pushToast(errorMessage(err), 'error')
     } finally {
@@ -234,7 +252,11 @@ export default function JobsPage() {
       </header>
 
       <Card className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {pinnedJob ? (
+          <Button variant="ghost" onClick={() => setSearchParams({project: projectId}, {replace: true})}>
+            {t('查看全部任务')}
+          </Button>
+        ) : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field label={t("项目")}>
             <Select
               value={projectId}
@@ -288,7 +310,7 @@ export default function JobsPage() {
             <Button variant="ghost" size="md" onClick={resetFilters} disabled={!kind && !state}>
               {t("重置筛选")}</Button>
           </div>
-        </div>
+        </div>}
 
         {t(error ? <ErrorNotice error={error} onRetry={() => void fetchJobs()} /> : null)}
 
@@ -318,7 +340,7 @@ export default function JobsPage() {
                   className: 'w-36',
                   render: (row) => (
                     <div className="space-y-1">
-                      <StateBadge state={row.state} />
+                      <StateBadge state={row.state === 'running' && row.lease_expired ? 'interrupted' : row.state} />
                       {row.state === 'queued' && row.requested_device === 'cuda' &&
                         <p role="status" className="text-xs text-ink-500">{t('等待 GPU 空闲后自动开始')}</p>}
                       {t(row.error_message ? (

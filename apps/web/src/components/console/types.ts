@@ -203,6 +203,7 @@ export interface JobKindItem {
 }
 
 export interface JobBrief {
+  lease_expired?: boolean
   id: string
   project_id: string
   slide_id: string | null
