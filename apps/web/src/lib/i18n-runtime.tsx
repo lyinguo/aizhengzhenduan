@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom'
 import english from './locales/en.json'
 import terms from '../../../../services/backend/app/services/translation_terms.json'
 import phrases from '../../../../services/backend/app/services/translation_phrases.json'
-import { api } from './api'
+import { api, tokenStore } from './api'
 import { PLATFORM_NAME } from './branding'
 import { bilingualPairs, chineseInlineTerms } from './content-lexicon'
 import { isTechnicalDisplayValue } from './technicalText'
@@ -96,7 +96,7 @@ export function t<T>(value: T): T {
     if (kindNames[value]) return source as T
     if (reverse[source.toLowerCase()]) return reverse[source.toLowerCase()] as T
   }
-  if (!needsTranslation(source)) return source as T
+  if (!needsTranslation(source) || !tokenStore.get()) return source as T
   const key = keyFor(source, activeLocale)
   if (cache.has(key)) return cache.get(key) as T
   if (!requested.has(key)) {

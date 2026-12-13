@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { ToastHost } from './components/ui'
 import { TaskNotificationProvider } from './components/TaskNotifications'
 import PortalLayout from './layouts/PortalLayout'
@@ -26,15 +26,17 @@ import { I18nProvider } from './lib/i18n'
 export default function App() {
   return (
     <I18nProvider>
-      <SessionGate>
-        <TaskNotificationProvider>
-          <Routes>
+      <TaskNotificationProvider>
+        <Routes>
+          <Route element={<SessionGate optional><PortalLayout /></SessionGate>}>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/viewer" element={<ViewerPage />} />
+            <Route path="/viewer/:slideId" element={<ViewerPage />} />
+          </Route>
+          <Route element={<SessionGate><Outlet /></SessionGate>}>
+            <Route path="/login" element={<Navigate to="/console" replace />} />
+            <Route path="/console/login" element={<Navigate to="/console" replace />} />
             <Route path="/report-print/:reportId" element={<ReportPrintPage />} />
-            <Route element={<PortalLayout />}>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/viewer" element={<ViewerPage />} />
-              <Route path="/viewer/:slideId" element={<ViewerPage />} />
-            </Route>
             <Route path="/console" element={<ConsoleLayout />}>
               <Route index element={<DashboardPage />} />
               <Route path="cms" element={<CmsPage />} />
@@ -57,10 +59,10 @@ export default function App() {
               <Route path="jobs" element={<JobsPage />} />
               <Route path="users" element={<UsersPage />} />
             </Route>
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </TaskNotificationProvider>
-      </SessionGate>
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </TaskNotificationProvider>
       <ToastHost />
     </I18nProvider>
   )

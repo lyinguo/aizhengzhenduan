@@ -1,4 +1,4 @@
-"""登录后门户接口：首页内容、演示切片与预计算结果、AI 辅助解读。"""
+"""公开展示已选演示切片及保存结果。解读与项目操作需要登录。"""
 from __future__ import annotations
 
 from typing import Annotated
@@ -15,7 +15,7 @@ from app.models.entities import DemoSlide, Job, Slide, User
 from app.services import tiles
 from app.services.interpretation import generate, slide_context
 from app.services.jobview import job_result, read_vector
-from app.services.portal import demo_slide_results, portal_payload
+from app.services.portal import DEMO_KINDS, portal_payload
 from app.services.scoped_results import normalize_scope, scoped_summaries
 
 router = APIRouter(prefix="/portal", tags=["portal"])
@@ -24,6 +24,22 @@ router = APIRouter(prefix="/portal", tags=["portal"])
 class InterpretRequest(BaseModel):
     job_ids: list[str] = Field(default_factory=list, max_length=64)
     scope: dict | None = None
+
+
+def _public_result(value):
+    """Keep display metrics without disclosing server paths or private training records."""
+    if isinstance(value, list):
+        return [_public_result(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    result = {}
+    for key, item in value.items():
+        if key.endswith("_path") or key in {"artifact_dir", "worker", "project_id", "created_by"}:
+            continue
+        if key == "training_data" and isinstance(item, dict):
+            item = {k: item[k] for k in ("demo_only", "synthetic", "pathology_validation") if k in item}
+        result[key] = _public_result(item)
+    return result
 
 
 def _demo_slide(db: Session, slide_id: str) -> Slide:
@@ -38,12 +54,9 @@ def _demo_slide(db: Session, slide_id: str) -> Slide:
 
 def _demo_job(db: Session, job_id: str) -> Job:
     job = db.get(Job, job_id)
-    if not job or job.state != "succeeded":
+    if not job or not job.slide_id or job.state != "succeeded" or job.kind not in DEMO_KINDS:
         raise AppError("NOT_FOUND", "结果不存在", 404)
-    demo = db.scalar(
-        select(DemoSlide).where(DemoSlide.slide_id == job.slide_id, DemoSlide.visible.is_(True))
-    )
-    if not demo:
+    if _demo_slide(db, job.slide_id).project_id != job.project_id:
         raise AppError("NOT_FOUND", "结果不属于演示切片", 404)
     return job
 
@@ -82,7 +95,7 @@ def demo_catalog(db: Annotated[Session, Depends(get_db)],
     capabilities: dict[str, set] = {slide_id: set() for slide_id in ids}
     if ids:
         for slide_id, kind in db.execute(select(Job.slide_id, Job.kind).where(Job.slide_id.in_(ids), Job.state == "succeeded")):
-            if kind != "patch_index":
+            if kind in DEMO_KINDS:
                 capabilities[slide_id].add(kind)
     items = []
     for demo, slide in rows:
@@ -111,8 +124,8 @@ def demo_slide_detail(slide_id: str, db: Annotated[Session, Depends(get_db)]) ->
             "levels": tiles.slide_levels(slide.source_path or ""),
         },
         "results": [
-            {**job_result(job, db), "artifact_dir": None, "created_at": job.created_at.isoformat() + "Z"}
-            for job in _demo_jobs(db, slide_id)
+            {**_public_result(job_result(job, db)), "created_at": job.created_at.isoformat() + "Z"}
+            for job in _demo_jobs(db, slide)
         ],
     }
 
@@ -131,11 +144,12 @@ def demo_analysis_context(
     return {"project_id": slide.project_id, **list_kinds(slide.project_id, db, user)}
 
 
-def _demo_jobs(db: Session, slide_id: str) -> list[Job]:
+def _demo_jobs(db: Session, slide: Slide) -> list[Job]:
     return list(
         db.scalars(
             select(Job)
-            .where(Job.slide_id == slide_id, Job.state == "succeeded")
+            .where(Job.slide_id == slide.id, Job.project_id == slide.project_id,
+                   Job.state == "succeeded", Job.kind.in_(DEMO_KINDS))
             .order_by(Job.created_at)
         )
     )
@@ -209,7 +223,7 @@ def demo_vector(job_id: str, db: Annotated[Session, Depends(get_db)], box: str |
     return payload
 
 
-@router.post("/demo/slides/{slide_id}/interpret")
+@router.post("/demo/slides/{slide_id}/interpret", dependencies=[Depends(get_current_user)])
 def demo_interpret(
     slide_id: str,
     payload: InterpretRequest,
@@ -217,7 +231,7 @@ def demo_interpret(
     db: Annotated[Session, Depends(get_db)],
 ) -> dict:
     slide = _demo_slide(db, slide_id)
-    jobs = _demo_jobs(db, slide_id)
+    jobs = _demo_jobs(db, slide)
     if payload.job_ids:
         wanted = set(payload.job_ids)
         jobs = [job for job in jobs if job.id in wanted]
@@ -233,11 +247,11 @@ def demo_interpret(
 @router.post("/demo/slides/{slide_id}/statistics")
 def demo_statistics(slide_id: str, payload: InterpretRequest, db: Annotated[Session, Depends(get_db)]) -> dict:
     slide = _demo_slide(db, slide_id)
-    jobs = _demo_jobs(db, slide_id)
+    jobs = _demo_jobs(db, slide)
     if payload.job_ids:
         wanted = set(payload.job_ids)
         jobs = [job for job in jobs if job.id in wanted]
         if {job.id for job in jobs} != wanted:
             raise AppError("NOT_FOUND", "所选结果不属于当前演示切片", 404)
     scope = normalize_scope(payload.scope, slide.width0, slide.height0)
-    return {"scope": scope, "items": scoped_summaries(jobs, slide, scope, db)}
+    return {"scope": scope, "items": _public_result(scoped_summaries(jobs, slide, scope, db))}

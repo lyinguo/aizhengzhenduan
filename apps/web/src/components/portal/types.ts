@@ -1,4 +1,4 @@
-import { apiUrl, withToken } from '../../lib/api'
+import { apiUrl } from '../../lib/api'
 
 /**
  * 门户首页（GET /portal）数据类型与通用工具。
@@ -182,5 +182,5 @@ export function resolveCta(
 
 /** 演示切片缩略图与阅片器瓦片使用相同的登录凭据。 */
 export function slideThumbnailUrl(slideId: string): string {
-  return withToken(apiUrl(`/portal/demo/slides/${encodeURIComponent(slideId)}/thumbnail`))
+  return apiUrl(`/portal/demo/slides/${encodeURIComponent(slideId)}/thumbnail`)
 }

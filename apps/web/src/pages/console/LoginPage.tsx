@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Lock } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { login } from '../../lib/api'
 import { PLATFORM_NAME } from '../../lib/branding'
 import { Button, ErrorNotice, Field, Input } from '../../components/ui'
@@ -49,7 +50,7 @@ export default function LoginPage() {
             </span>
             <div>
               <h1 className="text-xl font-semibold tracking-tight text-ink">{PLATFORM_NAME}</h1>
-              <p className="text-sm text-ink-500">{t("用户登录")}</p>
+              <p className="text-sm text-ink-500">{t("后台工作台")} · {t("用户登录")}</p>
             </div>
           </div>
 
@@ -93,6 +94,7 @@ export default function LoginPage() {
             >
               {t("登录")}</Button>
           </form>
+          <Link className="mt-5 block text-center text-sm text-pine-700" to="/">{t('返回首页')}</Link>
         </div>
       </div>
     </div>

@@ -11,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 from app.core.db import Base, get_db
 from app.core.security import create_access_token, hash_password
 from app.main import app
-from app.models.entities import RevokedSession, User, utcnow
+from app.models.entities import DemoSlide, Job, RevokedSession, SiteSetting, Slide, User, utcnow
 
 
 @pytest.fixture
@@ -39,14 +39,58 @@ def session_api():
 
 def test_signed_out_access(session_api):
     client, _, credentials = session_api
-    for path in ("portal", "portal/model-cards", "portal/demo/slides", "portal/demo/slides/demo/thumbnail",
-                 "portal/demo/slides/demo/tiles/0/0_0.jpg", "portal/demo/jobs/demo/vector",
-                 "portal/demo/jobs/demo/overlay/0/0_0.png", "reports/demo", "lifecycle/portal-models",
-                 "auth/me", "projects"):
+    for path in ("portal", "portal/model-cards", "portal/demo/slides"):
+        assert client.get(path).status_code == 200, path
+    for path in ("reports/demo", "lifecycle/portal-models", "lifecycle/training-options",
+                 "portal/demo/slides/demo/analysis-context", "notifications/jobs", "auth/me", "projects"):
         assert client.get(path).status_code == 401, path
-    assert client.post("portal/demo/slides/demo/statistics", json={}).status_code == 401
+    for path in ("portal/demo/slides/demo/interpret", "translations", "lifecycle/training",
+                 "projects/p/slides/demo/jobs", "lifecycle/releases"):
+        assert client.post(path, json={}).status_code == 401, path
+    assert client.post("portal/demo/slides/demo/statistics", json={}).status_code == 404
     assert client.post("auth/login", json={**credentials, "password": "incorrect"}).status_code == 401
-    assert client.get("portal", headers={"Authorization": "Bearer invalid"}).status_code == 401
+    assert client.get("portal", headers={"Authorization": "Bearer invalid"}).status_code == 200
+
+
+def test_only_visible_ready_demo_media_and_saved_results(session_api, tmp_path, monkeypatch):
+    import numpy as np
+    import tifffile
+    from app.services import tiles
+
+    client, engine, _ = session_api
+    monkeypatch.setattr(tiles.settings, "data_root", tmp_path)
+    source = tmp_path / "public.tiff"
+    tifffile.imwrite(source, np.zeros((64, 64, 3), dtype=np.uint8), photometric="rgb")
+    with Session(engine) as db:
+        db.add(SiteSetting(key="internal", value_json={"note": "not public"}))
+        for sid in ("visible", "hidden", "archived", "private"):
+            db.add(Slide(id=sid, name=sid, project_id="p", source_path=str(source),
+                         width0=64, height0=64, state="archived" if sid == "archived" else "ready"))
+            if sid != "private":
+                db.add(DemoSlide(slide_id=sid, title=sid, visible=sid != "hidden"))
+            db.add(Job(id=sid, project_id="p", slide_id=sid, kind="tissue_semantic", state="succeeded",
+                       result_json={"model": {"weights_path": "/internal/weights.pth"}}))
+        db.add(Job(id="index", project_id="p", slide_id="visible", kind="patch_index", state="succeeded"))
+        db.add(Job(id="pending", project_id="p", slide_id="visible", kind="virtual_shg", state="running"))
+        db.commit()
+    assert "internal" not in client.get("portal").json()["settings"]
+    assert [s["id"] for s in client.get("portal/demo/slides").json()["items"]] == ["visible"]
+    base = "portal/demo/slides/visible"
+    detail = client.get(base).json()
+    assert [r["job_id"] for r in detail["results"]] == ["visible"]
+    assert str(source) not in str(detail)
+    assert "weights_path" not in str(detail)
+    stats = client.post(base + "/statistics", json={"job_ids": ["visible"]})
+    assert stats.status_code == 200 and "weights_path" not in stats.text
+    for suffix in ("/thumbnail", "/tiles/0/0_0.jpg"):
+        assert client.get(base + suffix).content.startswith(b"\xff\xd8")
+    for sid in ("hidden", "archived", "private"):
+        for suffix in ("", "/thumbnail", "/tiles/0/0_0.jpg", "/dzi"):
+            assert client.get("portal/demo/slides/" + sid + suffix).status_code == 404
+        assert client.post(base + "/statistics", json={"job_ids": [sid]}).status_code == 404
+    for jid in ("hidden", "archived", "private", "index", "pending"):
+        for suffix in ("/vector", "/overlay/0/0_0.png"):
+            assert client.get("portal/demo/jobs/" + jid + suffix).status_code == 404
 
 
 def test_logout_revokes_only_this_session(session_api):
@@ -59,9 +103,10 @@ def test_logout_revokes_only_this_session(session_api):
     assert catalog.status_code == 200 and "no-store" in catalog.headers["cache-control"]
     assert client.get("portal/demo/slides", params={"access_token": first}).status_code == 200
     assert client.post("auth/logout", headers=auth).status_code == 200
-    for path in ("auth/me", "portal", "portal/demo/slides", "projects"):
+    for path in ("auth/me", "projects", "reports/demo"):
         assert client.get(path, headers=auth).status_code == 401
-    assert client.get("portal/demo/slides", params={"access_token": first}).status_code == 401
+    assert client.get("auth/me", params={"access_token": first}).status_code == 401
+    assert client.get("portal/demo/slides", headers=auth).status_code == 200
     assert client.get("auth/me", headers={"Authorization": "Bearer " + second}).status_code == 200
     with Session(engine) as db:
         revoked = db.scalars(select(RevokedSession)).one()
@@ -80,5 +125,5 @@ def test_expiry_and_disabled_user(session_api):
         assert db.get(RevokedSession, "expired") is None
         user.is_active = False
         db.commit()
-    assert client.get("portal", headers={"Authorization": "Bearer " + token}).status_code == 401
+    assert client.get("auth/me", headers={"Authorization": "Bearer " + token}).status_code == 401
     assert client.post("auth/login", json=credentials).status_code == 401

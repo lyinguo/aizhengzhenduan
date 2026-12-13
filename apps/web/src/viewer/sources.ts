@@ -155,20 +155,18 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null)
       return api.post(`${base}/statistics`, body)
     },
     tileUrl(z, x, y) {
-      return withToken(apiUrl(`${base}/tiles/${z}/${x}_${y}.jpg`))
+      return apiUrl(`${base}/tiles/${z}/${x}_${y}.jpg`)
     },
     thumbnailUrl() {
-      return withToken(apiUrl(`${base}/thumbnail`))
+      return apiUrl(`${base}/thumbnail`)
     },
     overlayUrl(jobId, z, x, y, classes, intensityRange) {
-      return withToken(
-        apiUrl(`/portal/demo/jobs/${jobId}/overlay/${z}/${x}_${y}.png`, {
-          classes: classes.length ? classes.join(',') : undefined,
-          intensity_min: intensityRange?.low,
-          intensity_max: intensityRange?.high,
-          render: 'rgba-v2',
-        }),
-      )
+      return apiUrl(`/portal/demo/jobs/${jobId}/overlay/${z}/${x}_${y}.png`, {
+        classes: classes.length ? classes.join(',') : undefined,
+        intensity_min: intensityRange?.low,
+        intensity_max: intensityRange?.high,
+        render: 'rgba-v2',
+      })
     },
   }
 }

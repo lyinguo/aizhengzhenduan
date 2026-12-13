@@ -1,5 +1,4 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
 import { LogOut, UserRound } from 'lucide-react'
 import { apiFetch, ApiError, logout, tokenStore, userStore, type AuthUser } from '../lib/api'
 import { t } from '../lib/i18n'
@@ -17,12 +16,6 @@ function subscribe(onChange: () => void) {
     window.removeEventListener('storage', onChange)
     window.removeEventListener('pageshow', onChange)
   }
-}
-
-export function useIdentity() {
-  const user = useContext(Identity)
-  if (!user) throw new Error('Missing verified session')
-  return user
 }
 
 function SignOut() {
@@ -47,7 +40,8 @@ function SignOut() {
 }
 
 export function AccountControls() {
-  const user = useIdentity()
+  const user = useContext(Identity)
+  if (!user) return null
   return <div className="flex min-w-0 items-center gap-1 text-sm">
     <span className="flex min-w-0 items-center gap-1.5" title={user.username}>
       <UserRound className="hidden h-4 w-4 text-pine-600 sm:block" />
@@ -58,11 +52,10 @@ export function AccountControls() {
   </div>
 }
 
-function VerifiedSession({ token, children }: { token: string; children: ReactNode }) {
+function VerifiedSession({ token, children, optional }: { token: string; children: ReactNode; optional: boolean }) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [attempt, setAttempt] = useState(0)
-  const { pathname } = useLocation()
 
   useEffect(() => {
     const controller = new AbortController()
@@ -85,20 +78,19 @@ function VerifiedSession({ token, children }: { token: string; children: ReactNo
     }
   }, [attempt, token])
 
-  if (!user) return <main className="grid min-h-screen place-items-center bg-sand-100 p-4">
+  if (!user && !optional) return <main className="grid min-h-screen place-items-center bg-sand-100 p-4">
     {error ? <div className="space-y-3">
       <ErrorNotice error={error} onRetry={() => { setError(null); setAttempt(value => value + 1) }} />
       <SignOut />
     </div> : <Spinner label={t('正在验证登录状态…')} />}
   </main>
-  if (pathname === '/login' || pathname === '/console/login') return <Navigate to="/" replace />
   return <Identity.Provider value={user}>{children}</Identity.Provider>
 }
 
-export default function SessionGate({ children }: { children: ReactNode }) {
+export default function SessionGate({ children, optional = false }: { children: ReactNode; optional?: boolean }) {
   const token = useSyncExternalStore(subscribe, tokenStore.get)
-  const { pathname } = useLocation()
-  if (!token) return pathname === '/login' ? <LoginPage /> : <Navigate replace to="/login" />
+  // Keep the protected URL (including slide or training task) while signing in.
+  if (!token) return optional ? children : <LoginPage />
   // Never reuse the previous account's mounted views during a cross-tab sign-in.
-  return <VerifiedSession key={token} token={token}>{children}</VerifiedSession>
+  return <VerifiedSession key={token} token={token} optional={optional}>{children}</VerifiedSession>
 }

@@ -92,9 +92,9 @@ for router in (
     lifecycle_evaluation.router,
     lifecycle_releases.router,
 ):
-    # Apply the same login boundary to the demo, media, reports and model
-    # bindings. Project routes keep their existing membership and ticket checks.
-    protected = router in (portal.router, reports.router, translations.router, lifecycle_releases.router)
+    # Public demo reads check visibility in portal.py. Reports, model bindings
+    # and operations that run models still require a verified session.
+    protected = router in (reports.router, translations.router, lifecycle_releases.router)
     app.include_router(
         router, prefix=settings.api_prefix,
         dependencies=[Depends(get_current_user)] if protected else [],

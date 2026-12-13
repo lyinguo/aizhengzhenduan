@@ -1,6 +1,6 @@
 /**
  * 切片查看器页面。
- * - 公开演示模式：/viewer 或 /viewer/:slideId（登录后只读）
+ * - 公开演示模式：/viewer 或 /viewer/:slideId（免登录，只读）
  * - 项目模式：/console/viewer?project=<pid>&slide=<sid>（需要登录，可发起分析、保存标注、导出产物）
  * 两种模式共用同一套 UI，仅数据源实现不同（见 src/viewer/sources.ts）。
  */

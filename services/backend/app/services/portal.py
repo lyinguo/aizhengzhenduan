@@ -28,8 +28,14 @@ PRIMARY_MODELS = [
 ]
 
 
+# Only renderable outputs belong in a public demo. Patch indices and similarity
+# searches may refer to other project slides.
+DEMO_KINDS = {model["kind"] for model in PRIMARY_MODELS} | {"tissue_mask", "fine_tissue", "lung_segmentation"}
+
+
 def portal_payload(db: Session) -> dict:
-    settings_map = {row.key: row.value_json for row in db.scalars(select(SiteSetting))}
+    settings_map = {row.key: row.value_json for row in db.scalars(
+        select(SiteSetting).where(SiteSetting.key.in_(("brand", "nav", "hero", "footer"))))}
     sections = [
         {
             "key": s.key,
@@ -136,7 +142,7 @@ def portal_payload(db: Session) -> dict:
     saved_kinds: dict[str, set[str]] = {}
     for sid, kind in db.execute(select(Job.slide_id, Job.kind).join(DemoSlide, DemoSlide.slide_id == Job.slide_id)
                                .where(DemoSlide.visible.is_(True), Job.state == "succeeded")):
-        if kind != "patch_index":
+        if kind in DEMO_KINDS:
             saved_kinds.setdefault(sid, set()).add(kind)
     for demo in db.scalars(select(DemoSlide).order_by(DemoSlide.order_index)):
         if not demo.visible:
