@@ -81,5 +81,5 @@ def install_error_handlers(app: FastAPI) -> None:
     async def handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
         return JSONResponse(
             status_code=500,
-            content=error_payload(request, "INTERNAL_ERROR", f"服务器内部错误：{exc}"),
+            content=error_payload(request, "INTERNAL_ERROR", "服务暂时无法完成操作，请稍后重试"),
         )

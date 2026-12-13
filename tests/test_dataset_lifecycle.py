@@ -154,5 +154,24 @@ def test_compact_dataset_list_counts_samples_and_versions_without_manifests(life
     assert (rows[first]['item_count'], rows[first]['version_count'], rows[first]['validation_state']) == (3, 2, 'ready')
     assert rows[empty]['item_count'] == rows[empty]['version_count'] == 0
     assert 'storage_path' not in rows[first] and 'validation' not in rows[first]
-    assert len(client.get(f'{base}/{first}').json()['revisions']) == 2
+    revisions = client.get(f'{base}/{first}').json()['revisions']
+    assert [r['version'] for r in revisions] == ['v2', 'v1']
+    assert all(r['validation']['samples'] == 3 and isinstance(r['preprocess'], dict) for r in revisions)
+    queries = [s for s in calls if 'FROM dataset_revisions' in s and 'manifest_json' in s]
+    assert len(queries) == 1 and 'ORDER BY' not in queries[0].upper()
+    assert 'JSON_EXTRACT' in queries[0].upper()
     assert all('revisions' in x for x in client.get(base).json()['items'])
+
+
+def test_unexpected_database_error_does_not_expose_sql():
+    app = FastAPI()
+    install_error_handlers(app)
+
+    @app.get('/failure')
+    def fail():
+        raise RuntimeError('SELECT private_columns FROM dataset_revisions')
+
+    response = TestClient(app, raise_server_exceptions=False).get('/failure')
+    assert response.status_code == 500
+    assert response.json()['error']['request_id']
+    assert 'SELECT' not in response.text and 'dataset_revisions' not in response.text

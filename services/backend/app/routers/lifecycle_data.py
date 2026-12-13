@@ -30,12 +30,25 @@ def editable(db,id):
     if row.state in {'archived','deleted'}:raise AppError('DATASET_ARCHIVED','请先恢复归档或回收站数据集',409)
     return row
 def audit(db,user,action,id,detail=None):record_audit(db,actor_id=user.id,action=action,resource_type='dataset',resource_id=id,detail=detail or {})
+def revision_summaries(db, dataset_id):
+    # The sample manifest can be hundreds of MB. Select just the summary
+    # fields, and never ask MySQL to filesort JSON documents (error 1038).
+    rev = DatasetRevision
+    query = select(
+        rev.id, rev.dataset_id, rev.version, rev.kind, rev.state, rev.manifest_sha256,
+        rev.storage_path, rev.created_at, rev.manifest_json["validation"].label("validation"),
+        rev.manifest_json["preprocess"].label("preprocess"),
+    ).where(rev.dataset_id == dataset_id)
+    rows = sorted(db.execute(query).mappings(), key=lambda r: (r.created_at, r.id), reverse=True)
+    return [{**row, "created_at": row.created_at.isoformat()} for row in rows]
+
+
 def payload(db,row):
     p=profile_for(db,row)
     return {'id':row.id,'name':row.name,'description':row.description,'kind':p.kind,'task_type':KINDS[p.kind],
       'data_type':p.data_type,'source_info':p.source_info,'label_schema':p.label_schema,'state':row.state,'validation':p.validation,
       'item_count':db.query(DatasetItem).filter_by(dataset_id=row.id).count(),'created_at':str(row.created_at),'storage_path':str(root_for(row.id)),
-      'revisions':[revision_payload(revision) for revision in db.scalars(select(DatasetRevision).where(DatasetRevision.dataset_id==row.id).order_by(DatasetRevision.created_at.desc()))]}
+      'revisions':revision_summaries(db,row.id)}
 class Create(BaseModel):
     name:str=Field(min_length=1,max_length=128)
     kind:str
