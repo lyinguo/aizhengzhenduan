@@ -41,6 +41,7 @@ from app.models.entities import (
 from app.services.analysis import nuclei, semantic, similar, tissue_mask, virtual_stain, lung, shg, fine_tissue
 from app.services.classifier_provenance import dataset_snapshot
 from app.services.runtime_registry import bind_result_version
+from app.services import gpu_admission
 from app.services.training_contract import require_training_target
 from app.core.errors import AppError
 from app.services.analysis.base import AnalysisContext, write_json
@@ -116,6 +117,7 @@ class WorkerLoop:
         role = "analysis" if self.device == "cuda" else "support"
         capabilities = {
             "accelerator":getattr(self, "accelerator", None),
+            "host_job_limit": gpu_admission.host_limit() if self.device == "cuda" else None,
             "kinds": self.kinds,
             "streaming_only": self.streaming_only,
             "mixed_scopes": self.mixed_scopes,
@@ -177,6 +179,8 @@ class WorkerLoop:
             rect=(geometry['max_x'].as_float()-geometry['min_x'].as_float())*(geometry['max_y'].as_float()-geometry['min_y'].as_float())
             area=case((Job.input_json['scope']['type'].as_string()=='whole_slide',whole),else_=rect)
             stmt=stmt.where(area>0,area<=self.max_region_pixels)
+        if not gpu_admission.can_claim(db):
+            return None
         job = db.scalar(stmt)
         if job is None:
             return None
@@ -600,6 +604,8 @@ class WorkerLoop:
                         self.heartbeat(db)
                         job=self.claim_job(db)
                         job_id=job.id if job else None
+                        if job is None:
+                            db.rollback()  # Release the admission lock before looking for helper work.
                         from app.services.analysis import cooperative
                         target = cooperative.idle_target(db, self.kinds, settings) if not job and self.mixed_scopes else None
                     if job_id:

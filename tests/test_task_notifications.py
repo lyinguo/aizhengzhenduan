@@ -157,7 +157,9 @@ def test_four_workers_claim_four_distinct_models_then_drain_fifth(context, monke
     from app.worker import WorkerLoop
     from app.services import analysis_devices
     from app.services.analysis import cooperative
+    from app.services import gpu_admission
 
+    monkeypatch.setattr(gpu_admission.psutil, 'virtual_memory', lambda: SimpleNamespace(total=32 * 1024**3, available=12 * 1024**3))
     c = context
     monkeypatch.setattr(analysis_devices, 'gpu_ready', lambda: True)
     kinds = sorted(notifications.VIEWER_KINDS)
@@ -182,6 +184,39 @@ def test_four_workers_claim_four_distinct_models_then_drain_fifth(context, monke
     assert workers[1].claim_job(c.db) == jobs[-1]
     feed = c.client.get('/notifications/jobs').json()
     assert feed['running_count'] == 4 and feed['queued_count'] == 0
+
+
+def test_small_host_limits_claims_across_workers_and_resumes_after_pressure(context, monkeypatch):
+    from app.worker import WorkerLoop
+    from app.services import analysis_devices, gpu_admission
+
+    c = context
+    ram = SimpleNamespace(total=16 * 1024**3, available=125 * 1024**2)
+    monkeypatch.setattr(gpu_admission.psutil, 'virtual_memory', lambda: ram)
+    monkeypatch.setattr(analysis_devices, 'gpu_ready', lambda: True)
+    kinds = ['tissue_semantic']
+    workers = [WorkerLoop(f'gpu-{i}', 'cuda', kinds, mixed_scopes=True) for i in range(4)]
+    for w in workers:
+        c.db.add(Worker(name=w.name, device='cuda', last_heartbeat_at=utcnow(),
+                        capabilities_json={'accelerator': {'checked': True}, 'kinds': kinds,
+                                           'host_job_limit': gpu_admission.host_limit()}))
+    q = [c.job('queued'), c.job('queued')]
+    c.db.commit()
+    assert workers[1].claim_job(c.db) is None
+    assert all(job.attempt == 0 for job in q)
+    ram.available = 4 * 1024**3
+    claimed = workers[1].claim_job(c.db)
+    assert claimed in q
+    assert workers[2].claim_job(c.db) is None
+    c.db.commit()
+    feed = c.client.get('/notifications/jobs').json()
+    assert feed['gpu_worker_limit'] == feed['running_count'] == 2 and feed['queued_count'] == 1
+    c.running.state = 'cancel_requested'
+    c.db.commit()
+    assert workers[3].claim_job(c.db) is None
+    c.running.state = 'canceled'
+    c.db.commit()
+    assert workers[3].claim_job(c.db) == next(job for job in q if job != claimed)
 
 
 def test_expired_run_does_not_masquerade_as_live_or_hide_new_attempt(context, monkeypatch):

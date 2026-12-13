@@ -129,6 +129,9 @@ def assist(loop, target, sessions, settings):
         if time.monotonic() - last < 2:
             return False
         last = time.monotonic()
+        from app.services.gpu_admission import memory_low
+        if memory_low():
+            return True
         with sessions() as db:
             loop.heartbeat(db)
             row = db.get(Job, job_id)

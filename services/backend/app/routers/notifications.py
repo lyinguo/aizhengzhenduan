@@ -18,6 +18,7 @@ from app.core.db import get_db
 from app.core.deps import get_current_user
 from app.core.errors import AppError
 from app.services.analysis_devices import live_analysis_gpus
+from app.services.gpu_admission import reported_limit
 from app.services.job_cancellation import LEASE_GRACE
 from app.models.entities import Job, JobAttempt, JobNotificationRead, Membership, Project, ShowcaseModel, User, utcnow
 
@@ -87,7 +88,7 @@ def inbox(db: Annotated[Session, Depends(get_db)], user: Annotated[User, Depends
     # Count all of this user's jobs, even if the list below is paginated.
     # A worker can own one analysis. Helping with tiles never adds a job.
     counts = dict(db.execute(active.with_only_columns(Job.state, func.count()).group_by(Job.state)).all())
-    capacity = sum(1 for _ in live_analysis_gpus(db))
+    capacity = reported_limit(list(live_analysis_gpus(db)))
     interrupted = base.where(stalled)
     completed = base.where(Job.state.in_(TERMINAL))
     unread = completed.where(~exists(select(JobNotificationRead.job_id).where(
