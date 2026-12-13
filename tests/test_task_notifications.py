@@ -13,7 +13,7 @@ from sqlalchemy.pool import StaticPool
 from app.core.db import Base, get_db
 from app.core.deps import get_current_user
 from app.core.errors import install_error_handlers
-from app.models.entities import Job, JobAttempt, JobNotificationRead, Membership, Project, ShowcaseModel, Slide, User, utcnow
+from app.models.entities import Job, JobAttempt, JobNotificationRead, Membership, Project, ShowcaseModel, Slide, User, Worker, utcnow
 from app.routers import notifications
 
 
@@ -128,6 +128,60 @@ def test_real_queue_state_changes_are_visible_after_page_disconnect(context):
     assert row['finished_at'].endswith('+00:00')
     failure = next(item for item in reopened['items'] if item['id'] == c.failed.id)
     assert failure['error_code'] == 'GDC_UNAVAILABLE' and failure['error_message'] == '真实读图错误'
+
+
+def test_live_capacity_and_personal_counts_do_not_conflate_waiting_or_assisting(context):
+    c = context
+    now = utcnow()
+    for i in range(6):
+        c.db.add(Worker(name=f'worker-{i}', device='cuda', last_heartbeat_at=now - timedelta(seconds=90 if i == 4 else 0),
+                        capabilities_json={'accelerator': {'checked': i != 5}, 'kinds': ['tissue_semantic']}))
+    c.job('queued')
+    c.job('waiting_resources')
+    c.job('cancel_requested')
+    c.job('running', c.other)
+    c.job('running').lease_until = now - timedelta(minutes=10)
+    c.db.commit()
+    feed = c.client.get('/notifications/jobs').json()
+    assert feed['gpu_worker_limit'] == 4
+    assert feed['active_count'] == 4 and feed['running_count'] == 1 and feed['queued_count'] == 1
+    assert len(feed['interrupted']) == 1
+    for worker in c.db.scalars(select(Worker)):
+        worker.state = 'offline'
+    c.db.commit()
+    assert c.client.get('/notifications/jobs').json()['gpu_worker_limit'] == 0
+
+
+def test_four_workers_claim_four_distinct_models_then_drain_fifth(context, monkeypatch):
+    """Exercise claim and feed with real DB rows, without running GPU kernels."""
+    from app.worker import WorkerLoop
+    from app.services import analysis_devices
+    from app.services.analysis import cooperative
+
+    c = context
+    monkeypatch.setattr(analysis_devices, 'gpu_ready', lambda: True)
+    kinds = sorted(notifications.VIEWER_KINDS)
+    now = utcnow()
+    jobs = [c.running] + [c.job('queued') for _ in kinds[1:]]
+    for i, job in enumerate(jobs):
+        job.kind, job.state = kinds[i], 'queued'
+        job.created_at = now - timedelta(seconds=len(jobs) - i)
+    workers = [WorkerLoop(f'gpu-{i}', 'cuda', kinds, mixed_scopes=True) for i in range(4)]
+    for worker in workers:
+        c.db.add(Worker(name=worker.name, device='cuda', last_heartbeat_at=now,
+                        capabilities_json={'accelerator': {'checked': True}, 'kinds': kinds}))
+    c.db.commit()
+    claimed = [worker.claim_job(c.db) for worker in workers]
+    assert claimed == jobs[:4]
+    assert cooperative.idle_target(c.db, kinds, None) is None
+    feed = c.client.get('/notifications/jobs').json()
+    assert feed['gpu_worker_limit'] == feed['running_count'] == 4
+    assert feed['queued_count'] == 1 and jobs[-1].attempt == 0
+    claimed[1].state, claimed[1].finished_at = 'succeeded', utcnow()
+    c.db.commit()
+    assert workers[1].claim_job(c.db) == jobs[-1]
+    feed = c.client.get('/notifications/jobs').json()
+    assert feed['running_count'] == 4 and feed['queued_count'] == 0
 
 
 def test_expired_run_does_not_masquerade_as_live_or_hide_new_attempt(context, monkeypatch):

@@ -23,6 +23,9 @@ export interface TaskFeed {
   user_id: string
   server_time: string
   active_count: number
+  gpu_worker_limit?: number
+  running_count?: number
+  queued_count?: number
   unread_count: number
   total: number
   active: TaskNotice[]

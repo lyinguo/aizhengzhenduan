@@ -92,6 +92,7 @@ export default function TaskNotifications() {
   }, [open])
   if (!authenticated) return null
   const unread = feed?.unread_count || 0, active = error ? 0 : feed?.active_count || 0
+  const running = error ? 0 : feed?.running_count ?? feed?.active.filter(item => item.state === 'running').length ?? 0
   const interrupted = error ? [] : feed?.interrupted || []
   const openTask = () => { setOpen(false); refreshTaskNotifications() }
   async function read(item: TaskNotice) {
@@ -117,7 +118,10 @@ export default function TaskNotifications() {
     <button type="button" onClick={() => { setOpen(!open); refreshTaskNotifications() }} aria-label={t('任务与通知')}
       aria-expanded={open} className="flex items-center gap-1.5 rounded-xl border border-sand-300 bg-white px-3 py-2 text-xs text-ink-500 hover:bg-sand-100">
       <Bell className="h-4 w-4" /><span className="hidden sm:inline">{t('任务与通知')}</span>
-      {active > 0 ? <span className="flex items-center gap-1 text-pine-700"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-pine-600" />{active}</span> : null}
+      {active > 0 && <span className="flex items-center gap-1 text-pine-700">
+        {running > 0 && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-pine-600" />}
+        {t('未结束')} {active}
+      </span>}
       {interrupted.length > 0 && <span className="text-amber-700" aria-label={t('任务心跳已过期')}>!</span>}
       {unread > 0 ? <span aria-label={t('未读任务通知')} className="rounded-full bg-coral-600 px-1.5 py-0.5 text-white">{unread > 99 ? '99+' : unread}</span> : null}
     </button>
@@ -133,7 +137,12 @@ export default function TaskNotifications() {
         </div>
         {error ? <p role="status" className="mb-3 text-xs text-coral-600">{t('暂时无法确认任务状态，正在重试。')}</p> : null}
         {!feed && !error ? <p className="text-xs text-ink-400">{t('正在加载任务通知')}</p> : null}
-        {active > 0 ? <h3 className="mb-2 text-xs font-semibold text-pine-700">{t('后台处理中')} · {active}</h3> : null}
+        {!error && feed && feed.gpu_worker_limit != null && (
+          <div className="mb-3 space-y-1 text-xs tabular-nums text-ink-600">
+            <p>{t('全机 GPU 并发上限')} {feed.gpu_worker_limit}</p>
+            <p>{t('我的任务')} · {t('识别中')} {running} · {t('排队中')} {feed.queued_count ?? 0}</p>
+          </div>
+        )}
         {!error && (feed?.active || []).map(item => <Link key={item.id} to={taskDestination(item)} onClick={openTask} className="mb-2 block rounded-xl bg-pine-50 p-3 text-xs">
           <span className="font-medium">{t(item.kind)}</span><span className="float-right">{t(taskStateLabel(item.state, item.state === 'running' ? item.actual_device ?? undefined : item.requested_device))}</span>
           {item.total_units > 0 ? <p className="mt-1 tabular-nums">{item.done_units}/{item.total_units} · {Math.min(100, Math.floor(item.done_units/item.total_units*100))}%</p> : null}

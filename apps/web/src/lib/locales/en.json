@@ -1,4 +1,7 @@
 {
+  "全机 GPU 并发上限": "Concurrent jobs on online GPU workers",
+  "我的任务": "My jobs",
+  "未结束": "Pending or active",
   "提交时间": "Submitted",
   "任务心跳已过期": "Task heartbeat expired",
   "进度已停止更新，点击查看任务。": "Progress has stopped updating. Open the task for details.",

@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.deps import get_current_user
 from app.core.errors import AppError
+from app.services.analysis_devices import live_analysis_gpus
 from app.services.job_cancellation import LEASE_GRACE
 from app.models.entities import Job, JobAttempt, JobNotificationRead, Membership, Project, ShowcaseModel, User, utcnow
 
@@ -83,6 +84,10 @@ def inbox(db: Annotated[Session, Depends(get_db)], user: Annotated[User, Depends
     stalled = (Job.state == "running") & Job.lease_until.is_not(None) & (
         Job.lease_until <= snapshot - LEASE_GRACE)
     active = base.where(Job.state.in_(ACTIVE), ~stalled)
+    # Count all of this user's jobs, even if the list below is paginated.
+    # A worker can own one analysis. Helping with tiles never adds a job.
+    counts = dict(db.execute(active.with_only_columns(Job.state, func.count()).group_by(Job.state)).all())
+    capacity = sum(1 for _ in live_analysis_gpus(db))
     interrupted = base.where(stalled)
     completed = base.where(Job.state.in_(TERMINAL))
     unread = completed.where(~exists(select(JobNotificationRead.job_id).where(
@@ -97,9 +102,11 @@ def inbox(db: Annotated[Session, Depends(get_db)], user: Annotated[User, Depends
     ).order_by(Job.created_at.desc(), Job.id.desc()).limit(100)).all()
     models = dict(db.execute(select(ShowcaseModel.kind, ShowcaseModel.key).where(ShowcaseModel.visible.is_(True))).all())
     return {"user_id": user.id, "server_time": timestamp(snapshot),
-            "active_count": count(db, active), "unread_count": count(db, unread),
+            "active_count": sum(counts.values()), "unread_count": count(db, unread),
+            "gpu_worker_limit": capacity, "running_count": counts.get("running", 0),
+            "queued_count": counts.get("queued", 0), "total": count(db, completed),
             "interrupted": [{**payload(job, None, models), "lease_expired": True}
-                            for job in db.scalars(interrupted.order_by(Job.created_at.desc(), Job.id.desc()).limit(100))], "total": count(db, completed),
+                            for job in db.scalars(interrupted.order_by(Job.created_at.desc(), Job.id.desc()).limit(100))],
             "items": [payload(job, read_at, models) for job, read_at in rows],
             "active": [{**payload(job, None, models),
                         "phase": job.phase,

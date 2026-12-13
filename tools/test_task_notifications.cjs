@@ -69,6 +69,7 @@ async function test(){
  let feedError=false
  uiFeed.active[0].created_at='2026-12-13T12:26:08Z'
  uiFeed.interrupted=[{...row('stalled','running'),kind:'virtual_shg',lease_expired:true}]
+ Object.assign(uiFeed,{gpu_worker_limit:4,running_count:2,queued_count:1})
  uiFeed.active_count=uiFeed.active.length
  const imports={react:{...React,useContext:()=>({feed:uiFeed,error:feedError,authenticated:true}),useState:initial=>[hook++===0?true:initial,()=>{}],useEffect:()=>{}},
   '../lib/api':{api:{},tokenStore:{get:()=>null}},'../lib/i18n':{t:value=>value,useI18n:()=>({locale:'zh'})},'./ui':{pushToast:()=>{}},'../lib/taskNotifications':scope.exports}
@@ -88,12 +89,14 @@ async function test(){
  assert.equal(visible.split('tissue_semantic').length-1,uiFeed.items.length+uiFeed.active.length)
  assert.match(visible,/任务心跳已过期/)
  assert.match(visible,/提交时间/)
+ assert.match(visible,/全机 GPU 并发上限 4/)
+ assert.match(visible,/我的任务 · 识别中 2 · 排队中 1/)
  assert.match(html,/analysis_job=stalled/)
  hook=0
  feedError=true
  const offline=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(componentScope.exports.default)))
  assert.match(offline,/暂时无法确认任务状态/)
- assert.doesNotMatch(offline,/GPU 识别中|CPU 识别中|任务心跳已过期/)
+ assert.doesNotMatch(offline,/GPU 识别中|CPU 识别中|任务心跳已过期|并发上限|我的任务/)
  // Keep the job ID out of visible text but preserve desktop grouping and click-through.
  const toasts=[],desktop=[],opened=[]
  imports['./ui'].pushToast=(message,type)=>toasts.push([message,type])
