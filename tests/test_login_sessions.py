@@ -39,7 +39,7 @@ def session_api():
 
 def test_signed_out_access(session_api):
     client, _, credentials = session_api
-    for path in ("portal", "portal/demo/slides", "portal/demo/slides/demo/thumbnail",
+    for path in ("portal", "portal/model-cards", "portal/demo/slides", "portal/demo/slides/demo/thumbnail",
                  "portal/demo/slides/demo/tiles/0/0_0.jpg", "portal/demo/jobs/demo/vector",
                  "portal/demo/jobs/demo/overlay/0/0_0.png", "reports/demo", "lifecycle/portal-models",
                  "auth/me", "projects"):

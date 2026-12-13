@@ -11,18 +11,25 @@ function compile(file,imports={}){
 const i18n={t:v=>v,useI18n:()=>({locale:'zh'}),registerContentTranslations:()=>{}}
 const labels=compile('lib/clinicalPresentation.ts'),ui=compile('components/ui.tsx',{'../lib/i18n':i18n})
 const types=compile('components/portal/types.ts',{'../../lib/api':{apiUrl:p=>'/api/v1'+p,withToken:p=>p}})
-const Showcase=compile('components/portal/ModelShowcase.tsx',{'../ui':ui,'../../lib/i18n':i18n,'../../lib/clinicalPresentation':labels,'./types':types}).ModelShowcase
-const models=[{key:'custom-semantic',kind:'tissue_semantic',title:'组织语义分割',subtitle:'ResNet18',badge:'SEMANTIC SEGMENTATION',description:'Long promotional description'},
- {key:'shg',kind:'virtual_shg',title:'SHG',subtitle:'technical model build'}]
-const slides=[{slide_id:'catalog-1',title:'公开切片甲',result_kinds:['tissue_semantic','virtual_shg']},{slide_id:'catalog-2',title:'公开切片乙',result_kinds:[]},{slide_id:'catalog-3',title:'公开切片丙',result_kinds:['fine_tissue']},{slide_id:'catalog-4',result_kinds:['virtual_shg']}]
-const html=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(Showcase,{models,slides})))
-assert.match(html,/模型类别/);assert.match(html,/预置演示切片/);assert.match(html,/组织分析/)
-assert.match(html,/model=custom-semantic/);assert.match(html,/catalog-1/);assert.match(html,/catalog-3\?model=fine_tissue/);assert.doesNotMatch(html,/catalog-2|catalog-4/)
-assert.match(html,/2类已有结果/);assert.doesNotMatch(html,/待分析|开始识别|重新识别|上传切片/)
-const empty=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(Showcase,{models,slides:[slides[1]]})))
-assert.match(empty,/暂无演示结果/);assert.doesNotMatch(empty,/\/viewer\//)
-assert.doesNotMatch(html,/SEMANTIC SEGMENTATION|ResNet18|Long promotional description|SLIDES/)
-assert.equal((html.match(/<button/g)||[]).length,2,'model selection is a single set of controls')
+const {ModelGrid}=compile('components/portal/ModelShowcase.tsx',{'../ui':ui,'../../lib/i18n':i18n,'../../lib/api':{},'./types':types})
+const kinds=['tissue_semantic','virtual_shg','nuclei_segmentation','virtual_her2','tumor_heatmap']
+const items=kinds.map((kind,i)=>({kind,model_id:'id-'+i,version:'actual-'+i,status:'on_demand',
+  examples:[{slide_id:'slide-'+i,job_id:'job-'+i,current:i!==3}]}))
+const renderCards=(items,manage=false)=>renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},
+  React.createElement(ModelGrid,{items,manage})))
+const html=renderCards(items)
+assert.equal((html.match(/<article/g)||[]).length,5)
+for (const label of ['组织分析','虚拟SHG成像','细胞核分析','HER2虚拟染色','肿瘤分析']) assert.ok(html.includes(label))
+for(const [i,kind] of kinds.entries()){
+  assert.ok(html.includes('/viewer/slide-'+i+'?model='+kind+'&amp;analysis_job=job-'+i))
+  assert.ok(html.includes('actual-'+i))
+}
+assert.match(html,/待确认/);assert.match(html,/按需加载/);assert.match(html,/查看历史效果/)
+assert.doesNotMatch(html,/开始识别|重新识别|上传切片|管理模型|已加载|胃癌|甲状腺癌/)
+const empty=renderCards([{...items[0],examples:[],status:'not_loaded',version:null}])
+assert.match(empty,/暂无演示结果/);assert.match(empty,/未加载/);assert.doesNotMatch(empty,/\/viewer\//)
+const consoleHtml=renderCards(items,true)
+assert.equal((consoleHtml.match(/href="\/console\/catalog\/id-/g)||[]).length,5)
 const Bar=compile('viewer/InfoBar.tsx',{'../components/ui':ui,'../lib/i18n':i18n,'../lib/clinicalPresentation':labels,'./format':{deviceLabel:v=>v}}).default
 const renderBar=mode=>renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},
   React.createElement(Bar,{mode,slide:{name:'preset'},slideOptions:[]})))
@@ -34,7 +41,7 @@ const PortalLink=compile('components/portal/PortalLink.tsx',{'../../lib/i18n':i1
 const layoutImports={'../components/SessionGate':{AccountControls:()=>null},'../lib/api':{},'../lib/branding':compile('lib/branding.ts'),'../components/TaskNotifications':{default:()=>null},'../components/portal/PortalLink':{PortalLink},'../lib/i18n':i18n}
 const Layout=compile('layouts/PortalLayout.tsx',layoutImports).default
 const layout=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(Layout)))
-assert.match(layout,/模型演示/);assert.match(layout,/数据概况/);assert.match(layout,/后台工作台/)
+assert.match(layout,/预置模型库/);assert.match(layout,/数据概况/);assert.match(layout,/后台工作台/)
 assert.doesNotMatch(layout,/Switch to English|在线演示已就绪|LanguageToggle/)
 assert.doesNotMatch(layout,/<footer|仅供科研使用/,'omit the empty footer while CMS settings load')
 const footer={copyright:'© 2026 癌症AI平台',disclaimer:'本站输出仅供科研与教学使用，不构成诊断意见。'}
@@ -60,4 +67,4 @@ assert.doesNotMatch(home,/StatsBand|ClosingCta|WorkflowSteps|HeroSection/)
 assert.match(home,/<details id="data"/);assert.match(home,/if \(location.hash === '#workspace'\) return <ViewerPage/)
 const locale=fs.readFileSync(path.join(root,'apps/web/src/lib/i18n-runtime.tsx'),'utf8')
 assert.match(locale,/function initialLocale\(\): Locale \{\s*return 'zh'/)
-console.log('PASS: compact Chinese home, real catalog counts and slide links, no repeated promotion, retained data disclosure and viewer route')
+console.log('PASS: compact Chinese home, five model cards and pinned result links, no repeated promotion, retained data disclosure and viewer route')

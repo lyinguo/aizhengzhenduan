@@ -53,6 +53,12 @@ def get_portal(db: Annotated[Session, Depends(get_db)]) -> dict:
     return portal_payload(db)
 
 
+@router.get("/model-cards")
+def get_model_cards(db: Annotated[Session, Depends(get_db)]) -> dict:
+    from app.services.portal_cards import model_cards
+    return model_cards(db)
+
+
 @router.get("/demo/slides")
 def demo_catalog(db: Annotated[Session, Depends(get_db)],
                  q: Annotated[str, Query(max_length=120)] = "",

@@ -24,7 +24,7 @@ const NAV = [
   { to: '/console/slides', label: '切片与分析', icon: FileStack },
   { to: '/console/datasets', label: '数据集', icon: Database },
   { to: '/console/data-center', label: '数据集管理', icon: Database },
-  { to: '/console/catalog', label: '模型管理', icon: Cpu },
+  { to: '/console/catalog', label: '预置模型库', icon: Cpu },
   { to: '/console/training', label: '训练中心', icon: Cpu },
   { to: '/console/evaluations', label: '独立模型评估', icon: ListChecks },
   { to: '/console/releases', label: '模型上架管理', icon: Cpu },

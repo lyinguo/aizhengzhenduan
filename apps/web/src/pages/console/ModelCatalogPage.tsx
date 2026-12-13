@@ -1,10 +1,27 @@
 import { useEffect,useState } from 'react'
 import { Link,useParams,useSearchParams } from 'react-router-dom'
+import { ModelShowcase } from '../../components/portal/ModelShowcase'
 import { api } from '../../lib/api'
 import { Button,Card,ErrorNotice,SectionTitle } from '../../components/ui'
 import { t,useI18n } from '../../lib/i18n'
 export default function ModelCatalogPage({versionsOnly=false}:{versionsOnly?:boolean}) {
-  useI18n();const {modelId}=useParams();const [search]=useSearchParams();const requestedKind=search.get('kind')||''
+  useI18n()
+  const { modelId } = useParams()
+  const [search] = useSearchParams()
+  const requestedKind = search.get('kind') || ''
+  if (!versionsOnly && !modelId && !requestedKind && search.get('view') !== 'all') {
+    return <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">{t('预置模型库')}</h1>
+        <Link to="/console/catalog?view=all" className="text-sm text-pine-700">{t('全部模型与版本')}</Link>
+      </div>
+      <ModelShowcase manage />
+    </div>
+  }
+  return <CatalogRecords key={modelId || requestedKind} versionsOnly={versionsOnly} modelId={modelId} requestedKind={requestedKind} />
+}
+
+function CatalogRecords({versionsOnly,modelId,requestedKind}:{versionsOnly:boolean;modelId?:string;requestedKind:string}) {
   const [items,setItems]=useState<any[]>([]),[categories,setCategories]=useState<any[]>([]),[filter,setFilter]=useState(requestedKind),[error,setError]=useState<unknown>(null),[checks,setChecks]=useState<Record<string,any>>({}),[busy,setBusy]=useState(false)
   const [name,setName]=useState(''),[kind,setKind]=useState(requestedKind||'tissue_semantic'),[adapter,setAdapter]=useState('resnet18')
   const load=async()=>{const [a,b]=await Promise.all([api.get<any>('/lifecycle/catalog'),api.get<any>('/lifecycle/categories')]);setItems(a.items);setCategories(b.items)}
@@ -15,8 +32,8 @@ export default function ModelCatalogPage({versionsOnly=false}:{versionsOnly?:boo
   useEffect(()=>{if(adapters.length&&!adapters.includes(adapter))setAdapter(adapters[0])},[kind,task,adapter])
   const action=async(fn:()=>Promise<unknown>)=>{setBusy(true);setError(null);try{await fn();await load()}catch(e){setError(e)}finally{setBusy(false)}}
   const input='rounded-lg border border-sand-300 bg-white p-2 text-sm'
-  return <div className="space-y-5"><SectionTitle eyebrow="Model catalog" title={t(versionsOnly?'模型版本管理':'预置模型库')} description={t('按现有任务类别管理真实架构、权重、输入输出及授权。')} />
-    <div className="flex flex-wrap gap-4 text-sm"><Link to="/console/data-center">{t('数据集管理中心')}</Link><Link to="/console/catalog">{t('预置模型库')}</Link><Link to="/console/model-versions">{t('模型版本管理')}</Link></div>
+  return <div className="space-y-5"><SectionTitle title={t(versionsOnly?'模型版本管理':'模型管理')} description={t('按现有任务类别管理真实架构、权重、输入输出及授权。')} />
+    <div className="flex flex-wrap gap-4 text-sm"><Link to="/console/data-center">{t('数据集管理中心')}</Link><Link to="/console/catalog">{t('预置模型库')}</Link><Link to="/console/catalog?view=all">{t('全部模型与版本')}</Link><Link to="/console/model-versions">{t('模型版本管理')}</Link></div>
     {error?<ErrorNotice error={error}/>:null}
     {!modelId&&!versionsOnly&&adapters.length>0?<Card className="space-y-3"><h3>{t('从预置架构创建模型')}</h3><div className="flex flex-wrap gap-3">
       <input aria-label={t('新模型名称')} className={input} value={name} onChange={e=>setName(e.target.value)}/>

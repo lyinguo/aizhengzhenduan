@@ -1,58 +1,116 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowUpRight } from 'lucide-react'
-import { EmptyState } from '../ui'
-import { analysisName, analysisSummary } from '../../lib/clinicalPresentation'
-import { type PortalDemoSlide, type PortalSection, type PortalShowcaseModel, slideThumbnailUrl } from './types'
+import { ArrowRight, Boxes, CircleDot, Droplets, Layers, Radio, ScanLine } from 'lucide-react'
+import { api } from '../../lib/api'
+import { ErrorNotice, Modal, Spinner } from '../ui'
+import { slideThumbnailUrl } from './types'
 import { t, useI18n } from '../../lib/i18n'
 
-function SlideRow({slide, modelKey}: {slide: PortalDemoSlide; modelKey: string}) {
-  const [failed, setFailed] = useState(false)
-  const title = slide.title || slide.name || slide.slide_id
-  const saved = slide.result_kinds?.length || 0
-  const synthetic = slide.tags?.includes('合成示例') || slide.tags?.includes('synthetic')
-  return <li><Link to={'/viewer/' + slide.slide_id + '?' + new URLSearchParams({model: modelKey})} aria-label={t('打开阅片器：') + title}
-    className="group flex items-center gap-4 rounded-xl border border-sand-300 bg-white p-4 hover:border-pine-600">
-    <div className="flex h-20 w-28 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-sand-200">
-      {failed ? <span className="text-xs text-ink-400">{t('缩略图暂不可用')}</span> : <img src={slideThumbnailUrl(slide.slide_id)} alt={title}
-        loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />}
+const presentation = {
+  tissue_semantic: { title: '组织分析', summary: '查看组织分区与各类组织的面积占比。', icon: Layers, color: 'bg-blue-50 text-blue-700' },
+  virtual_shg: { title: '虚拟SHG成像', summary: '查看 H&E 切片的虚拟 SHG 图像与亮度分布。', icon: Radio, color: 'bg-violet-50 text-violet-700' },
+  nuclei_segmentation: { title: '细胞核分析', summary: '查看细胞核轮廓、分型和数量统计。', icon: Boxes, color: 'bg-sky-50 text-sky-700' },
+  virtual_her2: { title: 'HER2虚拟染色', summary: '对照原图查看 HER2 虚拟染色预测。', icon: Droplets, color: 'bg-amber-50 text-amber-800' },
+  tumor_heatmap: { title: '肿瘤分析', summary: '通过热图查看模型预测的肿瘤区域分布。', icon: ScanLine, color: 'bg-rose-50 text-rose-700' },
+}
+
+const statuses = {
+  load_verified: '加载验证通过', online: '服务可用', on_demand: '按需加载',
+  not_loaded: '未加载', error: '异常', published: '已上架',
+}
+
+interface Example {
+  slide_id: string
+  job_id: string
+  title: string
+  current: boolean
+}
+
+interface ModelCard {
+  kind: keyof typeof presentation
+  model_id: string | null
+  model_name: string | null
+  version: string | null
+  status: keyof typeof statuses
+  indication: string | null
+  examples: Example[]
+}
+
+function resultLink(kind: string, example: Example) {
+  const query = new URLSearchParams({ model: kind, analysis_job: example.job_id })
+  return '/viewer/' + encodeURIComponent(example.slide_id) + '?' + query
+}
+
+export function ModelGrid({ items, manage = false }: { items: ModelCard[]; manage?: boolean }) {
+  const [selected, setSelected] = useState<ModelCard | null>(null)
+  return <>
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {items.map(card => {
+        const { title, summary, icon: Icon, color } = presentation[card.kind]
+        const first = card.examples[0]
+        const management = card.model_id ? '/console/catalog/' + encodeURIComponent(card.model_id)
+          : '/console/catalog?kind=' + encodeURIComponent(card.kind)
+        const warning = card.status === 'error' || card.status === 'not_loaded'
+        return <article key={card.kind} aria-label={t(title)}
+          className="group relative flex min-w-0 flex-col rounded-2xl border border-sand-300 bg-white p-5 transition hover:border-pine-500 hover:shadow-card focus-within:border-pine-600">
+          <div className="flex items-center gap-3">
+            <span className={'grid h-10 w-10 shrink-0 place-items-center rounded-xl ' + color}><Icon size={22} aria-hidden /></span>
+            <h2 className="grow text-base font-semibold text-ink">{t(title)}</h2>
+            <span className={'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] ' +
+              (warning ? 'bg-coral-100 text-coral-600' : 'bg-pine-50 text-pine-700')}>
+              <CircleDot size={12} aria-hidden />{t(statuses[card.status])}
+            </span>
+          </div>
+          <p className="mb-4 mt-3 grow text-sm leading-6 text-ink-500">{t(summary)}</p>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-xs leading-5">
+            <dt className="text-ink-400">{t('适用疾病')}</dt><dd>{card.indication || t('待确认')}</dd>
+            <dt className="text-ink-400">{t('当前版本')}</dt>
+            <dd className="break-all font-mono" title={card.model_name || undefined}>{card.version || t('未绑定')}</dd>
+          </dl>
+          <div className="mt-4 flex items-center justify-between gap-2 border-t border-sand-200 pt-3 text-sm">
+            {first ? <Link to={resultLink(card.kind, first)} aria-label={t(title) + ' · ' + t(first.current ? '查看模型效果' : '查看历史效果')}
+              className="inline-flex items-center gap-1.5 font-medium text-pine-700 after:absolute after:inset-0 after:rounded-2xl focus-visible:underline">
+              {t(first.current ? '查看模型效果' : '查看历史效果')}<ArrowRight size={15} aria-hidden />
+            </Link> : <span className="text-ink-400">{t('暂无演示结果')}</span>}
+            {manage ? <Link to={management} className="relative z-10 text-xs text-ink-500 hover:text-pine-700">{t('管理模型')}</Link>
+              : first ? <button type="button" className="relative z-10 rounded-lg px-2 py-1 text-xs text-ink-500 hover:bg-sand-100"
+                aria-label={t(title) + ' · ' + t('预置演示切片')} onClick={() => setSelected(card)}>
+                {card.examples.length} {t('张示例')}
+              </button> : null}
+          </div>
+        </article>
+      })}
     </div>
-    <div className="min-w-0 flex-1"><h3 className="truncate text-sm font-medium text-ink">{title}</h3>
-      <p className="mt-2 text-xs text-ink-500">{t(synthetic ? '合成示例' : '公开研究切片')} · {saved}{t('类已有结果')}</p></div>
-    <ArrowUpRight className="h-4 w-4 shrink-0 text-pine-600" />
-  </Link></li>
+    {selected && <Modal open title={t(presentation[selected.kind].title) + ' · ' + t('预置演示切片')} onClose={() => setSelected(null)}>
+      <ul className="space-y-2">{selected.examples.map(example =>
+        <li key={example.job_id}><Link to={resultLink(selected.kind, example)}
+          className="flex items-center gap-3 rounded-xl border border-sand-300 p-3 hover:border-pine-600">
+          <img alt="" className="h-14 w-20 rounded-lg bg-sand-100 object-contain" src={slideThumbnailUrl(example.slide_id)} />
+          <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{example.title}</p>
+            <p className="mt-1 text-xs text-ink-400">{t(example.current ? '当前版本' : '历史结果')}</p></div>
+          <ArrowRight size={16} aria-hidden />
+        </Link></li>
+      )}</ul>
+    </Modal>}
+  </>
 }
 
-function savedModel(slide: PortalDemoSlide, model?: PortalShowcaseModel) {
-  if (!model?.kind) return null
-  const kinds = slide.result_kinds || []
-  if (kinds.includes(model.kind)) return model.key
-  // Tissue variants share a tab, but must open their own saved result.
-  if (model.kind === 'tissue_semantic') {
-    return kinds.find(kind => kind === 'fine_tissue' || kind === 'lung_segmentation') || null
-  }
-  return null
-}
-
-export function ModelShowcase({models, slides}: {models: PortalShowcaseModel[]; slides: PortalDemoSlide[]; section?: PortalSection; index?: string}) {
+export function ModelShowcase({ manage = false }: { manage?: boolean }) {
   useI18n()
-  const [modelKey, setModelKey] = useState('')
-  const current = models.find(model => model.key === modelKey) ||
-    models.find(model => slides.some(slide => savedModel(slide, model))) || models[0]
-  const examples = slides.flatMap(slide => {
-    const key = savedModel(slide, current)
-    return key ? [{ slide, key }] : []
-  })
-  return <section id="models" className="lamina-container scroll-mt-20 py-6">
-    <h2 className="text-sm font-semibold text-ink">{t('模型类别')}</h2>
-    <div role="group" aria-label={t('模型类别')} className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-      {models.map(model => <button key={model.key} type="button" aria-pressed={current?.key === model.key} onClick={() => setModelKey(model.key)}
-        className={'rounded-xl border px-3 py-3 text-sm font-medium ' + (current?.key === model.key ? 'border-pine-600 bg-pine-50 text-pine-700' : 'border-sand-300 bg-white text-ink-500 hover:border-pine-600')}>
-        {t(analysisName(model.kind || '', model.title))}
-      </button>)}
-    </div>
-    {current ? <p className="mt-3 text-xs text-ink-500">{t(analysisSummary(current.kind || ''))}</p> : <EmptyState title={t('暂无可用模型')} />}
-    <div className="mb-3 mt-7 flex items-center justify-between"><h2 className="text-sm font-semibold">{t('预置演示切片')}</h2><span className="text-xs text-ink-400">{examples.length}{t('张')}</span></div>
-    {examples.length ? <ul className="grid gap-3 lg:grid-cols-2">{examples.map(({ slide, key }) => <SlideRow key={slide.slide_id} slide={slide} modelKey={key} />)}</ul> : <EmptyState title={t('暂无演示结果')} />}
+  const [items, setItems] = useState<ModelCard[] | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let active = true
+    api.get<{ items: ModelCard[] }>('/portal/model-cards').then(data => {
+      const ordered = Object.keys(presentation).map(kind => data.items.find(item => item.kind === kind))
+      if (ordered.some(item => !item)) throw new Error(t('模型清单不完整'))
+      if (active) setItems(ordered as ModelCard[])
+    }).catch(err => { if (active) setError(err) })
+    return () => { active = false }
+  }, [attempt])
+  return <section id="models" aria-label={t('预置模型库')} className="scroll-mt-20">
+    {error ? <ErrorNotice error={error} onRetry={() => { setError(null); setAttempt(n => n + 1) }} />
+      : items ? <ModelGrid items={items} manage={manage} /> : <Spinner label={t('正在读取模型版本…')} />}
   </section>
 }

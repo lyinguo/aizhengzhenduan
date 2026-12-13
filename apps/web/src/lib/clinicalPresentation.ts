@@ -1,7 +1,7 @@
 /** Interface labels only: model identities, predictions and class labels stay unchanged. */
 export function analysisName(kind: string, fallback = '分析结果'): string {
   return ({ tissue_semantic: '组织分析', virtual_shg: '虚拟 SHG 成像', nuclei_segmentation: '细胞核分析',
-    virtual_her2: 'HER2 虚拟染色', tumor_heatmap: '肿瘤分布', fine_tissue: '结直肠组织分类',
+    virtual_her2: 'HER2 虚拟染色', tumor_heatmap: '肿瘤分析', fine_tissue: '结直肠组织分类',
     lung_segmentation: '肺组织分割' } as Record<string, string>)[kind] || fallback
 }
 

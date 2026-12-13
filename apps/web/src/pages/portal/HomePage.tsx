@@ -30,13 +30,12 @@ export default function HomePage() {
   }, [loading, location.hash, location.key])
   if (location.hash === '#workspace') return <ViewerPage />
   return <>
-    <section id="introduction" className="lamina-container flex flex-wrap items-center justify-between gap-4 pb-3 pt-8">
-      <div><h1 className="text-2xl font-semibold text-ink">{t('模型效果演示')}</h1>
-        <p className="mt-2 text-sm text-ink-500">{t('浏览预置切片和已保存的模型结果。')}</p></div>
+    <section id="introduction" className="lamina-container pb-2 pt-8">
+      <h1 className="mb-5 text-2xl font-semibold text-ink">{t('预置模型库')}</h1>
+      <ModelShowcase />
     </section>
-    {loading ? <div className="lamina-container py-10"><Spinner label={t('正在加载切片')} /></div> : error ?
-      <div className="lamina-container py-10"><ErrorNotice error={error} onRetry={load} /></div> : <>
-      <ModelShowcase models={data?.showcase_models || []} slides={data?.demo_slides || []} />
+    {loading ? <div className="lamina-container py-6"><Spinner label={t('正在加载切片')} /></div> : error ?
+      <div className="lamina-container py-6"><ErrorNotice error={error} onRetry={load} /></div> : <>
       <div className="lamina-container py-6">
         <details id="data" className="scroll-mt-20 rounded-2xl border border-sand-300 bg-white" open={overviewOpen} onToggle={event => setOverviewOpen(event.currentTarget.open)}>
           <summary className="cursor-pointer px-5 py-4 text-sm font-medium text-ink-500">{t('数据概况与标注统计')}</summary>

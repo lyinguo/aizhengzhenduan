@@ -56,7 +56,7 @@ export default function PortalLayout() {
   const brand = settings.brand || {}
   const previousSections = new Set(['#introduction', '#coverage', '#annotations', '#workspace', '#models', '/console'])
   const nav = [
-    { label: '模型演示', href: '#models' },
+    { label: '预置模型库', href: '#models' },
     { label: '数据概况', href: '#coverage' },
     { label: '后台工作台', href: '/console' },
     ...(settings.nav || []).filter(item => !previousSections.has(item.href)),

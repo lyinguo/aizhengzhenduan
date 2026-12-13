@@ -29,7 +29,7 @@ function stateMeta(state: string): { label: string; bar: string } {
 const QUICK_ENTRIES = [
   { to: '/console/slides', label: '切片与分析', description: '上传切片、选择模型并发起分析', icon: FileStack },
   { to: '/console/data-center', label: '数据集管理', description: '上传、校验与管理训练数据', icon: Database },
-  { to: '/console/catalog', label: '模型管理', description: '选择模型，查看版本与训练能力', icon: Cpu },
+  { to: '/console/catalog', label: '预置模型库', description: '选择模型，查看版本与训练能力', icon: Cpu },
   { to: '/console/jobs', label: '任务中心', description: '分析任务排队、取消、重试与导出', icon: ListChecks },
 ]
 
