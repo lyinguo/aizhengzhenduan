@@ -94,6 +94,14 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
       : d.revisions
           .filter(
             (r: any) =>
+              r.state === 'ready' &&
+              r.validation?.state === 'ready' &&
+              !r.validation.contains_wsi &&
+              !r.validation.errors?.length &&
+              (r.validation.task !== 'classification' ||
+                !target?.params?.labels?.length ||
+                (r.validation.split_labels?.test || Object.keys(r.validation.labels || {}))
+                  .every((label: string) => target.params.labels.includes(label))) &&
               r.kind === (target?.params?.lifecycle_kind || target?.model.kind) &&
               r.preprocess?.input_size === target?.model.contract.input_size &&
               r.preprocess?.normalization === target?.model.contract.normalization,
@@ -300,9 +308,11 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
           </h3>
           {detail.error ? <p role="alert">{detail.error}</p> : null}
           <div className="flex flex-wrap gap-3">
-            <Button variant="secondary" onClick={() => void action(download)}>
-              {t('导出评估报告')}
-            </Button>
+            {['passed', 'rejected'].includes(detail.state) && detail.result?.metrics && (
+              <Button variant="secondary" onClick={() => void action(download)}>
+                {t('导出评估报告')}
+              </Button>
+            )}
             {detail.state === 'passed' && current && (
               <Link
                 className="rounded-xl bg-pine-600 px-4 py-2 text-sm text-white"
@@ -325,7 +335,7 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
               {t('未通过项目')} · {failed.map((k) => t(gates[k] || k)).join('、')}
             </p>
           )}
-          {detail.result?.baseline ? (
+          {!detail.result?.metrics ? null : detail.result?.baseline ? (
             <Comparison metrics={detail.result} />
           ) : (
             <div className="overflow-auto">

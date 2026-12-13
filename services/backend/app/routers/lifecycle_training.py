@@ -38,6 +38,84 @@ def run_payload(row):return {'id':row.id,'name':row.name,'model_id':row.model_id
  'state':row.state,'phase':row.phase,'epoch':row.epoch,'total_epochs':row.total_epochs,'progress':row.progress,'config':row.config_json,
  'metrics':row.metrics_json,'history':row.history_json,'logs':row.logs,'artifact_dir':row.artifact_dir,'error':row.error_message,
  'created_at':str(row.created_at),'started_at':str(row.started_at) if row.started_at else None,'finished_at':str(row.finished_at) if row.finished_at else None}
+def check_data(profile,revision,manifest):
+    from app.services.dataset_versions import KINDS
+    validation=manifest.get('validation') or {}
+    if (validation.get('state')!='ready' or validation.get('errors') or validation.get('contains_wsi')
+            or manifest.get('kind')!=revision.kind or manifest.get('task')!=KINDS.get(revision.kind)):
+        raise AppError('REVISION_NOT_READY','请使用已校验的训练版本',422)
+    if not tune.compatible(revision.kind,profile.kind):raise AppError('DATASET_TASK_MISMATCH','模型类别与数据版本类别不匹配',422)
+    prep=manifest['preprocess'];size=profile.contract['input_size']
+    if prep.get('normalization')!=profile.contract['normalization'] or prep.get('input_size')!=size:raise AppError('PREPROCESS_CONTRACT_MISMATCH','数据版本尺寸/归一化不匹配模型契约',422)
+    target={'paired_image':'paired_path','instance':'annotation_path','segmentation':'mask_path'}.get(manifest['task'])
+    if any(not s.get('image_path') or (target and not s['meta'].get(target)) for s in manifest['samples']):
+        raise AppError('MISSING_TRAINING_DATA','样本缺少图像或对应的训练目标',422)
+    if profile.adapter=='hovernext':
+        import json
+        parts=set()
+        for sample in manifest['samples']:
+            instances=json.loads(Path(sample['meta']['annotation_path']).read_text(encoding='utf-8-sig'))['instances']
+            if any(obj['type'] not in profile.contract['labels'] for obj in instances):
+                raise AppError('INVALID_LABELS','细胞类型与模型类别不匹配',422)
+            if instances:
+                parts.add(sample['split'])
+        if not {'train','val','test'} <= parts:
+            raise AppError('NO_CELL_TARGETS','各个划分都需要有效的细胞实例',422)
+    elif profile.adapter in CLASSIFIERS:
+        labels=set(profile.contract.get('labels') or {s['label'] for s in manifest['samples']})
+        if len(labels)<2 or (revision.kind=='tumor_heatmap' and 'tumor' not in labels):
+            raise AppError('INVALID_LABELS','分类须至少两类，肿瘤分析还须包含 tumor',422)
+        if any({s['label'] for s in manifest['samples'] if s['split']==part}!=labels for part in ('train','val','test')):raise AppError('SPLIT_CLASS_MISSING','每个独立划分必须覆盖相同的目标类别',422)
+
+def check_base(db,profile,base_version_id,preset_kind,kind):
+    base=None
+    digest=None
+    if base_version_id:
+        base=db.get(ModelVersion,base_version_id);source=db.get(ModelProfile,base.model_id) if base else None
+        if not source or source.adapter!=profile.adapter or source.kind!=profile.kind:raise AppError('BASE_TASK_MISMATCH','基础版本任务或架构不匹配',422)
+        if preset_kind and base.model_id!=profile.model_id:
+            raise AppError('BASE_TASK_MISMATCH','本地预置版本不属于所选模型',422)
+        if base.status=='archived':raise AppError('MODEL_ARCHIVED','基础权重版本已归档',409)
+        if profile.adapter in tune.DENSE and not preset_kind and base.source!='trained':
+            raise AppError('PRESET_REQUIRED','请先选择已加载的本地预置模型',422)
+        params=base.params_json or {}
+        if ((params.get('lifecycle_kind') or kind)!=kind
+                or any(params.get(k) is not None and params[k]!=profile.contract.get(k)
+                       for k in ('input_size','normalization'))):
+            raise AppError('BASE_TASK_MISMATCH','基础权重与任务或输入要求不匹配',422)
+        _,digest=tune.base_file(db,base,preset_kind)
+    return base,digest
+
+
+@router.get('/training-data')
+def training_data(db:DB,user:Admin,model_id:str,kind:str,base_version_id:str|None=None,preset_kind:str|None=None):
+    # Only read candidate manifests for this task. Never send paths or sample data to the selector.
+    profile=db.get(ModelProfile,model_id)
+    if (not profile or not tune.compatible(kind,profile.kind)
+            or profile.adapter not in CLASSIFIERS|tune.DENSE|{'lung_unet'}
+            or not profile.contract.get('training_modes')):
+        return {'items':[]}
+    if preset_kind and (preset_kind!=kind or preset_kind not in tune.NAMES):
+        return {'items':[]}
+    if not base_version_id and (preset_kind or 'scratch' not in profile.contract['training_modes']):
+        return {'items':[]}
+    check_base(db,profile,base_version_id,preset_kind,kind)
+    candidates=select(DatasetRevision.id,Dataset.name).join(Dataset,DatasetRevision.dataset_id==Dataset.id).where(
+        DatasetRevision.kind==kind,DatasetRevision.state=='ready',Dataset.state.notin_(['archived','deleted'])
+    ).order_by(DatasetRevision.created_at.desc(),DatasetRevision.id.desc())
+    items=[]
+    for revision_id,name in db.execute(candidates).all():
+        revision=db.get(DatasetRevision,revision_id)
+        try:
+            manifest=verified_revision(revision)
+            check_data(profile,revision,manifest)
+        except (AppError,OSError,KeyError,TypeError,ValueError):
+            continue
+        items.append({'id':revision.id,'dataset_name':name,'version':revision.version,
+                      'samples':len(manifest['samples']),'synthetic':bool(manifest['validation']['source'].get('synthetic'))})
+    return {'items':items}
+
+
 @router.get('/training')
 def listing(db:DB,user:Admin):return {'items':[run_payload(r) for r in db.scalars(select(TrainingRun).order_by(TrainingRun.created_at.desc())) if (r.config_json or {}).get('dataset_revision_id')]}
 @router.post('/training',status_code=202)
@@ -46,9 +124,8 @@ def create(body:Train,db:DB,user:Admin):
     if not profile or profile.adapter not in CLASSIFIERS|tune.DENSE|{'lung_unet'}:raise AppError('TRAINING_NOT_SUPPORTED','该模型尚无真实训练适配器',422)
     manifest=verified_revision(revision);dataset=db.get(Dataset,revision.dataset_id)
     if not dataset or dataset.state in {'archived','deleted'}:raise AppError('DATASET_ARCHIVED','数据集已归档、已删除或不存在',422)
-    if not tune.compatible(revision.kind,profile.kind):raise AppError('DATASET_TASK_MISMATCH','模型类别与数据版本类别不匹配',422)
-    prep=manifest['preprocess'];size=profile.contract['input_size']
-    if prep.get('normalization')!=profile.contract['normalization'] or prep.get('input_size')!=size:raise AppError('PREPROCESS_CONTRACT_MISMATCH','数据版本尺寸/归一化不匹配模型契约',422)
+    check_data(profile,revision,manifest)
+    size=profile.contract['input_size']
     if body.preset_kind and body.preset_kind not in tune.NAMES:
         raise AppError('INVALID_PRESET','请从已登记的五款预置模型中选择',422)
     if body.mode not in profile.contract.get('training_modes',['head','full','scratch']):
@@ -57,32 +134,9 @@ def create(body:Train,db:DB,user:Admin):
         raise AppError('INVALID_PRESET','预置微调需要同类数据和本地基础权重',422)
     if body.batch_size>profile.contract.get('max_batch_size',128):
         raise AppError('BATCH_LIMIT','批量超出当前模型的资源上限，请减小批量',422)
-    if profile.adapter in tune.DENSE:
-        if not body.base_version_id:
-            raise AppError('BASE_WEIGHTS_REQUIRED','需要真实预置权重',422)
-        if profile.adapter=='hovernext':
-            import json
-            for part in ('train','val','test'):
-                if not any(json.loads(Path(r['meta']['annotation_path']).read_text(encoding='utf-8-sig'))['instances']
-                           for r in manifest['samples'] if r['split']==part):
-                    raise AppError('NO_CELL_TARGETS',part+' 缺少有效的细胞实例',422)
-    elif profile.adapter!='lung_unet':
-        labels=set(profile.contract.get('labels') or {s['label'] for s in manifest['samples']})
-        if len(labels)<2 or (revision.kind=='tumor_heatmap' and 'tumor' not in labels):
-            raise AppError('INVALID_LABELS','分类须至少两类，肿瘤分析还须包含 tumor',422)
-        if any({s['label'] for s in manifest['samples'] if s['split']==part}!=labels for part in ('train','val','test')):raise AppError('SPLIT_CLASS_MISSING','每个独立划分必须覆盖相同的目标类别',422)
     if body.mode!='scratch' and not body.base_version_id:raise AppError('BASE_WEIGHTS_REQUIRED','微调必须选择真实预训练或已训练权重',422)
     if body.mode=='scratch' and body.base_version_id:raise AppError('INVALID_TRAINING_MODE','从头训练不能同时指定预训练权重',422)
-    digest=None
-    if body.base_version_id:
-        base=db.get(ModelVersion,body.base_version_id);source=db.get(ModelProfile,base.model_id) if base else None
-        if not source or source.adapter!=profile.adapter or source.kind!=profile.kind:raise AppError('BASE_TASK_MISMATCH','基础版本任务或架构不匹配',422)
-        if body.preset_kind and base.model_id!=profile.model_id:
-            raise AppError('BASE_TASK_MISMATCH','本地预置版本不属于所选模型',422)
-        if base.status=='archived':raise AppError('MODEL_ARCHIVED','基础权重版本已归档',409)
-        if profile.adapter in tune.DENSE and not body.preset_kind and base.source!='trained':
-            raise AppError('PRESET_REQUIRED','请先选择已加载的本地预置模型',422)
-        _,digest=tune.base_file(db,base,body.preset_kind)
+    base,digest=check_base(db,profile,body.base_version_id,body.preset_kind,revision.kind)
     device = body.device or ('cuda' if device_status(db, 'cuda')['available'] else 'cpu')
     status = device_status(db, device)
     if not status['available']:

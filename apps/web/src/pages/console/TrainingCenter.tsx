@@ -1,7 +1,6 @@
-import { trainingChoices } from '../../lib/trainingData'
+import { trainingBases, trainingDataQuery, preferredRevision } from '../../lib/trainingData'
 import { evaluationUrl } from '../../lib/evaluationSelection'
 import { analysisName } from '../../lib/clinicalPresentation'
-import { datasetValidationMessage } from '../../lib/datasetInput'
 import FineTuneReport from '../../components/console/FineTuneReport'
 import { lifecycleState } from '../../lib/lifecycleState'
 import { useEffect, useState } from 'react'
@@ -35,7 +34,7 @@ export default function TrainingCenter() {
   const [presets, setPresets] = useState<any[]>([])
   const [advanced, setAdvanced] = useState(false)
   const [models, setModels] = useState<any[]>([]),
-    [datasets, setDatasets] = useState<any[]>([]),
+    [data, setData] = useState<{ query: string; items: any[]; error?: unknown } | null>(null),
     [runs, setRuns] = useState<any[]>([]),
     [devices, setDevices] = useState<any>({}),
     [error, setError] = useState<unknown>(null),
@@ -102,13 +101,11 @@ export default function TrainingCenter() {
     let live = true
     void Promise.all([
       api.get<any>('/lifecycle/catalog'),
-      api.get<any>('/lifecycle/datasets'),
       api.get<any>('/lifecycle/training-options'),
     ])
-      .then(([a, b, c]) => {
+      .then(([a, c]) => {
         if (!live) return
         setModels(a.items)
-        setDatasets(b.items)
         setConfig((old: any) => ({ ...old, device: c.devices.cuda?.available ? 'cuda' : 'cpu' }))
         setDevices(c.devices)
         setPresets(c.presets)
@@ -161,98 +158,37 @@ export default function TrainingCenter() {
   useEffect(() => {
     if (config.batch_size > maxBatch) field('batch_size', maxBatch)
   }, [maxBatch])
-  const { matching: revisions, alternatives, drafts } = trainingChoices(datasets, models, presets, kind, model)
-  const validRevision = revisions.some((r) => r.id === revisionId)
-  const alternative = alternatives.find((r) => r.id === revisionId)
-  const draft = drafts.find((r) => r.id === revisionId)?.dataset
-  const [draftIssue, setDraftIssue] = useState('')
-  useEffect(() => setDraftIssue(''), [revisionId, activeId])
-  const [saving, setSaving] = useState(false)
-  const draftVersion = draft?.source_info?.draft_version || 'v1'
-  const canSave =
-    draft &&
-    draft.item_count > 0 &&
-    !draft.revisions.length &&
-    model &&
-    activeMode &&
-    draft.validation?.state !== 'invalid' &&
-    !draft.validation?.contains_wsi
-  const saveDraft = async () => {
-    if (!canSave || saving) return
-    setSaving(true)
-    setDraftIssue('')
-    try {
-      const r = await api.post<any>('/lifecycle/datasets/' + draft.id + '/revisions', {
-        version: draftVersion,
-        preprocess: {
-          input_size: model.contract.input_size,
-          normalization: model.contract.normalization,
-          patch_size: 0,
-          augment: 'flips',
-          label_mapping: {},
-        },
-      })
-      setDatasets((prev) =>
-        prev.map((d) =>
-          d.id === draft.id
-            ? { ...d, state: 'ready', validation: r.validation, revisions: [r, ...d.revisions] }
-            : d,
-        ),
-      )
-      setRevisionId(r.id)
-    } catch (err: any) {
-      const issue = err.details?.validation?.errors?.[0]
-      setDraftIssue(
-        issue ? issue.reason || datasetValidationMessage(issue.code) : err.message || '保存失败，请重试',
-      )
-    } finally {
-      setSaving(false)
+  const bases = trainingBases(models, model, kind)
+  const originals = bases.filter((v) => v.source === 'pretrained')
+  const defaultBase = originals.length === 1 ? originals[0].id : ''
+  const activeBase = simple ? preset.version_id : bases.some((v) => v.id === baseId) ? baseId : defaultBase
+  const query = trainingDataQuery(activeId, kind, activeMode, activeBase, simple)
+  useEffect(() => {
+    if (!configuring || !query) {
+      setData(null)
+      return
     }
-  }
-  const switchForData = () => {
-    if (!alternative) return
-    setKind(alternative.kind)
-    setAdvanced(!alternative.simple)
-    setModelId(alternative.target.id)
-    setBaseId(alternative.baseId)
-    setMode('head')
-    setError(null)
-  }
-  const bases = models
-    .filter((m) => m.kind === model?.kind && m.adapter === model?.adapter)
-    .flatMap((m) =>
-      m.versions
-        .filter(
-          (v: any) =>
-            v.weights_state === 'verified-local' &&
-            v.status !== 'archived' &&
-            (!preset ||
-              v.source === 'trained' ||
-              !['hovernext', 'bci_generator', 'shg_generator'].includes(model?.adapter)),
-        )
-        .map((v: any) => ({ ...v, model_name: m.name })),
+    let live = true
+    setData(null)
+    void api.get<any>(query).then(
+      ({ items }) => { if (live) setData({ query, items }) },
+      (error) => { if (live) setData({ query, items: [], error }) },
     )
-  const activeBase = simple ? preset.version_id : bases.some((v) => v.id === baseId) ? baseId : ''
-  const problem =
-    alternative || draft
-      ? '请完成数据集选择'
-      : !model
-        ? '请选择可训练的模型'
-        : !activeMode
-          ? '当前模型不支持微调'
-          : !validRevision
-            ? '请选择匹配的数据版本'
-            : activeMode !== 'scratch' && !activeBase
-              ? '请选择基础权重版本'
-              : !devices[device]?.available
-                ? '请选择可用的训练设备'
-                : !name.trim()
-                  ? '请填写训练任务名称'
-                  : config.batch_size > maxBatch
-                    ? '每批样本数超过上限'
-                    : ''
+    return () => { live = false }
+  }, [configuring, query])
+  const checking = !!query && data?.query !== query
+  const revisions = query && data?.query === query ? data.items : []
+  const selectedRevision = preferredRevision(revisions, revisionId)
+  const problem = !model ? '请选择可训练的模型'
+    : !activeMode ? '当前模型不支持微调'
+    : activeMode !== 'scratch' && !activeBase ? '请选择基础权重版本'
+    : !selectedRevision ? '请选择匹配的数据版本'
+    : !devices[device]?.available ? '请选择可用的训练设备'
+    : !name.trim() ? '请填写训练任务名称'
+    : config.batch_size > maxBatch ? '每批样本数超过上限' : ''
   const switchMode = (value: boolean) => {
     setAdvanced(value)
+    setRevisionId('')
     setModelId(value ? activeId || '' : '')
     setMode('head')
     setBaseId(value ? activeBase || '' : '')
@@ -276,7 +212,7 @@ export default function TrainingCenter() {
       {error ? <ErrorNotice error={error} /> : null}
       {configuring && !models.length && !error && <p>{t('正在读取模型和数据版本…')}</p>}
       {configuring && models.length > 0 && (
-        <fieldset disabled={saving || busy} className="lamina-card min-w-0 space-y-4 p-5 text-sm">
+        <fieldset disabled={busy} className="lamina-card min-w-0 space-y-4 p-5 text-sm">
           <h2 className="font-semibold">{t('选择训练模型')}</h2>
           {simple && (
             <>
@@ -353,6 +289,7 @@ export default function TrainingCenter() {
                     value={modelId}
                     onChange={(e) => {
                       setModelId(e.target.value)
+                      setRevisionId('')
                       setBaseId('')
                       setMode('head')
                     }}
@@ -378,9 +315,9 @@ export default function TrainingCenter() {
                   aria-label={t('基础权重版本')}
                   value={activeBase}
                   disabled={activeMode === 'scratch'}
-                  onChange={(e) => setBaseId(e.target.value)}
+                  onChange={(e) => { setBaseId(e.target.value); setRevisionId('') }}
                 >
-                  <option value="">请选择权重</option>
+                  <option value="" disabled>请选择权重</option>
                   {bases.map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.model_name} · {v.number || v.version}
@@ -396,7 +333,7 @@ export default function TrainingCenter() {
                 aria-label={t('训练方式')}
                 value={activeId ? activeMode : ''}
                 disabled={!activeId}
-                onChange={(e) => setMode(e.target.value)}
+                onChange={(e) => { setMode(e.target.value); setRevisionId('') }}
               >
                 <option value="" disabled>
                   {t('请先选择可训练模型')}
@@ -413,116 +350,33 @@ export default function TrainingCenter() {
               <select
                 className={input}
                 aria-label={t('训练数据集')}
-                value={validRevision || alternative || draft ? revisionId : ''}
-                disabled={!revisions.length && !alternatives.length && !drafts.length}
-                onChange={(e) => {
-                  setRevisionId(e.target.value)
-                  setDraftIssue('')
-                }}
+                value={selectedRevision}
+                disabled={!revisions.length}
+                onChange={(e) => setRevisionId(e.target.value)}
               >
-                <option value="">
-                  {t(
-                    !revisions.length && !alternatives.length && !drafts.length
-                      ? '暂无可选数据'
-                      : '请选择数据集和版本',
-                  )}
-                </option>
-                {revisions.length > 0 && (
-                  <optgroup label={t('适用于当前模型')}>
-                    {revisions.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.dataset_name} · {r.version}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {alternatives.length > 0 && (
-                  <optgroup label={t('可切换模型使用')}>
-                    {alternatives.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.dataset_name} · {r.version} · {t(analysisName(r.kind, r.kind))}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {drafts.length > 0 && (
-                  <optgroup label={t('当前类别 · 需准备数据')}>
-                    {drafts.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name} ·{' '}
-                        {t(
-                          !d.item_count
-                            ? '待上传'
-                            : d.revisions.length
-                              ? '版本不匹配'
-                              : d.validation?.state === 'invalid'
-                                ? '校验未通过'
-                                : '未保存版本',
-                        )}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
+                {!selectedRevision && <option value="" disabled>
+                  {t(!query ? '请先选择模型和权重' : checking ? '正在核对本地数据…'
+                    : revisions.length ? '请选择数据集和版本' : '暂无可用训练版本')}
+                </option>}
+                {revisions.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.dataset_name} · {r.version} · {r.samples} {t('样本')}{r.synthetic ? ' · ' + t('合成样例') : ''}
+                  </option>
+                ))}
               </select>
             </label>
           </div>
           {simple && kind === 'tumor_heatmap' && (
             <p className="text-xs">{t('肿瘤分析与组织分析共用分类器，使用含 tumor 标签的肿瘤分析数据版本。')}</p>
           )}
-          {alternative ? (
-            <div className="flex flex-wrap items-center gap-3 rounded-lg bg-sand-100 p-3">
-              <span>
-                {t('该版本适用于')}
-                {t(analysisName(alternative.kind, alternative.kind))} · {alternative.target.name}
-              </span>
-              <Button size="sm" onClick={switchForData}>
-                {t('切换模型并使用此版本')}
-              </Button>
-            </div>
-          ) : draft ? (
-            <div className="space-y-2 rounded-lg bg-sand-100 p-3">
-              <p>
-                {draft.name} · {draft.item_count} {t('个样本')} ·{' '}
-                {t(
-                  !draft.item_count
-                    ? '请先上传样本'
-                    : draft.revisions.length
-                      ? '已有版本与当前模型不匹配，请检查类别、尺寸和归一化设置。'
-                      : draft.validation?.contains_wsi
-                        ? '请先提取标注图块'
-                        : draft.validation?.state === 'invalid'
-                          ? '请修正校验问题'
-                          : '尚未保存训练版本',
-                )}
-              </p>
-              {draftIssue && (
-                <p role="alert" className="text-coral-600">
-                  {t(draftIssue)}
-                </p>
-              )}
-              <div className="flex flex-wrap items-center gap-3">
-                {canSave && (
-                  <Button size="sm" loading={saving} onClick={() => void saveDraft()}>
-                    {t('校验并保存版本')} {draftVersion}
-                  </Button>
-                )}
-                <Link className="text-pine-700 underline" to={'/console/data-center/' + draft.id}>
-                  {t(draft.item_count ? '查看数据集' : '上传样本')}
-                </Link>
-              </div>
-            </div>
-          ) : !revisions.length && model ? (
+          {query && !checking && (data?.error ? <ErrorNotice error={data.error} /> : !revisions.length ? (
             <p className="text-sm">
-              {t('当前模型没有可用的数据版本。')}
-              {alternatives.length > 0 && t('可在上方选择其他数据集并切换模型。')}{' '}
-              <Link
-                className="text-pine-700 underline"
-                to={'/console/data-center?new=1&kind=' + encodeURIComponent(kind)}
-              >
+              {t('当前模型没有可用的数据版本。')}{' '}
+              <Link className="text-pine-700 underline" to={'/console/data-center?new=1&kind=' + encodeURIComponent(kind)}>
                 {t('新建匹配数据集')}
               </Link>
             </p>
-          ) : null}
+          ) : null)}
           {!trainable.length && (
             <Link className="block text-pine-700" to={'/console/catalog?kind=' + encodeURIComponent(kind)}>
               {t('本类别暂不可训练，查看模型要求')}
@@ -642,13 +496,14 @@ export default function TrainingCenter() {
               </p>
             )}
           </details>
-          {problem && !draft && !alternative && (
+          <p className="text-xs text-ink-500">{t('训练生成独立版本，保留原权重。完成后可用测试集评估。')}</p>
+          {problem && (selectedRevision || !query) && (
             <p role="status" className="text-ink-500">
               {t(problem)}
             </p>
           )}
           <Button
-            disabled={busy || saving || !!problem}
+            disabled={busy || !!problem}
             onClick={() =>
               void action(async () => {
                 const row = await api.post<any>('/lifecycle/training', {
@@ -656,7 +511,7 @@ export default function TrainingCenter() {
                   device,
                   name,
                   model_id: activeId,
-                  dataset_revision_id: revisionId,
+                  dataset_revision_id: selectedRevision,
                   base_version_id: activeMode === 'scratch' ? null : activeBase,
                   mode: activeMode,
                   preset_kind: simple ? kind : null,

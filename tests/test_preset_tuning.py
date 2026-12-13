@@ -85,6 +85,12 @@ def test_local_package_gradient_and_test_split(lifecycle_app,monkeypatch,kind,mo
     assert p["model_id"] in client.get(endpoint).json()["revisions"][0]["training_models"]
     body=dict(name="CPU test",model_id=p["model_id"],dataset_revision_id=revision,
               base_version_id=p["version_id"],preset_kind=kind,mode=mode,batch_size=2,epochs=1)
+    params=dict(kind=kind,model_id=p["model_id"],base_version_id=p["version_id"],preset_kind=kind)
+    response=client.get(root+"training-data",params=params)
+    assert response.status_code==200,response.text
+    assert [entry["id"] for entry in response.json()["items"]]==[revision]
+    assert client.get(root+"training-data",params={**params,"kind":"fine_tissue"}).json()=={"items":[]}
+    assert client.get(root+"training-data",params={**params,"base_version_id":"missing"}).status_code==422
     assert client.post(root+"training",json={**body,"mode":"scratch","base_version_id":None}).status_code==422
     if kind=="nuclei_segmentation":
         assert client.post(root+"training",json={**body,"mode":"full"}).status_code==422

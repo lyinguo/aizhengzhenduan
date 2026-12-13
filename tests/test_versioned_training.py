@@ -73,6 +73,33 @@ def test_versioned_training_api_rejects_missing_base_and_wrong_task(tmp_path,mon
         else:assert False
         body.device='cpu';created=routes.create(body,db,SimpleNamespace(id='admin'));assert created['state']=='queued'
 
+def test_training_data_uses_actual_files_and_the_submission_contract(tmp_path,monkeypatch):
+    sessions,(run_id,revision_id)=setup(tmp_path,monkeypatch)
+    user=SimpleNamespace(id='admin')
+    with sessions() as db:
+        run=db.get(TrainingRun,run_id)
+        revision=db.get(DatasetRevision,revision_id)
+        model=db.get(ModelProfile,run.model_id)
+        model.contract={**model.contract,'training_modes':['scratch','head']}
+        dataset=db.get(Dataset,run.dataset_id)
+        def choices(kind='tissue_semantic'):
+            return routes.training_data(db,user,run.model_id,kind)['items']
+        assert choices()==[dict(id=revision_id,dataset_name=dataset.name,version='v1',samples=12,synthetic=True)]
+        assert not choices('tumor_heatmap')
+        dataset.state='archived'
+        db.flush()
+        assert not choices()
+        dataset.state='ready'
+        model.contract={**model.contract,'labels':['a','c']}
+        assert not choices()
+        model.contract={**model.contract,'labels':['a','b'],'input_size':224}
+        assert not choices()
+        model.contract={**model.contract,'input_size':32}
+        assert choices()
+        Path(revision.manifest_json['samples'][0]['image_path']).write_bytes(b'corrupted test copy')
+        assert not choices()
+
+
 def test_rocm_assignment_keeps_a_single_process_per_card():
     import runpy
     configure = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'services/backend/rocm/configure.py'))['configure']

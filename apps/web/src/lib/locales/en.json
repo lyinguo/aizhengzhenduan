@@ -1,4 +1,12 @@
 {
+  "请先选择模型和权重": "Choose a model and weights first",
+  "正在核对本地数据…": "Checking local data\u2026",
+  "暂无可用训练版本": "No eligible training dataset versions",
+  "合成样例": "Synthetic example",
+  "训练生成独立版本，保留原权重。完成后可用测试集评估。": "Training saves a separate version and keeps the original weights. Evaluate it on the test split after training.",
+  "当前模型没有可用的数据版本。": "No dataset version is available for this model.",
+  "新建匹配数据集": "Create a compatible dataset",
+  "请选择数据集和版本": "Choose a dataset and version",
   "训练设备": "Training device",
   "GPU 训练进程未就绪": "GPU training worker is not ready",
   "CPU 训练进程未就绪": "CPU training worker is not ready",
