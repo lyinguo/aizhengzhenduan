@@ -15,6 +15,7 @@ class ReleaseCreate(BaseModel):
     evaluation_id:str
     environment:str=Field(default='portal_demo',pattern='^(portal_demo|production)$')
     intended_use:str=Field(default='research',pattern='^(research|commercial)$')
+    demo_slide_id:str|None=None
     notes:str=Field(default='',max_length=4000)
 class Generation(BaseModel):
     expected_generation:int=Field(ge=0)
@@ -26,11 +27,11 @@ def get_release(db,id):
 def portal_models(db:DB,environment:str=Query(default='portal_demo',pattern='^(portal_demo|production)$')):return service.public_bindings(db,environment)
 @router.get('/releases')
 def listing(db:DB,user:Admin):
-    return {'items':[service.release_payload(db,db.get(ModelRelease,id)) for id in db.scalars(select(ModelRelease.id).order_by(ModelRelease.created_at.desc()).limit(200))],'bindings':service.public_bindings(db,'portal_demo')['items']+service.public_bindings(db,'production')['items']}
+    return {'slides':[{'id':s.id,'title':title or s.name} for s,title in db.execute(service.release_preview.sources())],'items':[service.release_payload(db,db.get(ModelRelease,id)) for id in db.scalars(select(ModelRelease.id).order_by(ModelRelease.created_at.desc()).limit(200))],'bindings':service.public_bindings(db,'portal_demo')['items']+service.public_bindings(db,'production')['items']}
 @router.post('/releases',status_code=201)
 def create(body:ReleaseCreate,db:DB,user:Admin):
-    row=ModelRelease(**body.model_dump(exclude={'intended_use'}),created_by=user.id)
-    row.checks={'license':service.license_check(db,row,body.intended_use)}
+    row=ModelRelease(**body.model_dump(exclude={'intended_use','demo_slide_id'}),created_by=user.id)
+    row.checks={'demo_slide_id':body.demo_slide_id,'license':service.license_check(db,row,body.intended_use)}
     if not service.binding_for(db,row.kind,row.environment):db.add(PortalModelBinding(kind=row.kind,environment=row.environment))
     db.add(row);db.flush();audit(db,user,'release.request',row.id);db.commit();return service.release_payload(db,row)
 @router.post('/releases/{id}/check')
@@ -41,9 +42,19 @@ def approve(id:str,db:DB,user:Admin):
     row=get_release(db,id)
     if row.state!='pending_review':raise AppError('REVIEW_STATE','只能审核待发布申请',409)
     service.license_check(db,row,row.checks['license']['intended_use']);row.state='approved';row.approved_by=user.id;audit(db,user,'release.approve',id);db.commit();return service.release_payload(db,row)
+@router.post('/releases/{id}/list')
+def stage(id:str,db:DB,user:Admin):
+    row=get_release(db,id)
+    service.stage(db,row)
+    audit(db,user,'release.list',id)
+    db.commit()
+    return service.release_payload(db,row)
+
 @router.post('/releases/{id}/publish')
 def publish(id:str,body:Generation,db:DB,user:Admin):
-    row=get_release(db,id);binding=service.publish(db,row,body.expected_generation);audit(db,user,'release.publish',id,{'environment':row.environment,'generation':binding.generation});db.commit();return service.release_payload(db,row)
+    row=get_release(db,id)
+    if row.state!='listed':raise AppError('LIST_REQUIRED','请先上架通过审核的版本',409)
+    binding=service.publish(db,row,body.expected_generation);audit(db,user,'release.publish',id,{'environment':row.environment,'generation':binding.generation});db.commit();return service.release_payload(db,row)
 @router.post('/releases/{id}/rollback')
 def rollback(id:str,body:Generation,db:DB,user:Admin):
     row=get_release(db,id);binding=service.rollback(db,row,body.expected_generation);audit(db,user,'release.rollback',id,{'generation':binding.generation});db.commit();return service.release_payload(db,row)

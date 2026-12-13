@@ -53,6 +53,17 @@ def get_portal(db: Annotated[Session, Depends(get_db)]) -> dict:
     return portal_payload(db)
 
 
+@router.get("/preview/{release_id}")
+def preview(release_id: str, db: Annotated[Session, Depends(get_db)]) -> dict:
+    from app.models.lifecycle import ModelRelease
+    from app.services.model_releases import binding_for, release_preview
+    row = db.get(ModelRelease, release_id)
+    binding = binding_for(db, row.kind, 'portal_demo') if row else None
+    if not binding or binding.release_id != release_id or row.state != 'published':
+        raise AppError('PREVIEW_INACTIVE', '当前演示版本已更新，请刷新', 404)
+    return release_preview.validate(db, row)
+
+
 @router.get("/model-cards")
 def get_model_cards(db: Annotated[Session, Depends(get_db)]) -> dict:
     from app.services.portal_cards import model_cards

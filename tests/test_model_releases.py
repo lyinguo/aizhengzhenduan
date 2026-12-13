@@ -10,9 +10,20 @@ from app.services import model_releases as release
 from app.routers import lifecycle_releases as routes
 from test_versioned_training import setup
 
+def demo(db,tmp_path):
+ from app.models.entities import Slide,DemoSlide
+ from app.services.synthetic import generate_slide
+ path=tmp_path/'public.tif'
+ generate_slide(path,width=512,height=512,levels=2)
+ db.add(Slide(id='public',name='Synthetic',project_id='test',width0=512,height0=512,state='ready',source_path=str(path),tags=['synthetic']))
+ db.flush()
+ db.add(DemoSlide(slide_id='public',title='Synthetic',visible=True))
+ db.commit()
+
 def ready(tmp_path,monkeypatch):
  sessions,(id,rid)=setup(tmp_path,monkeypatch);monkeypatch.setattr(evaluation,'SessionLocal',sessions)
  with sessions() as db:
+  demo(db,tmp_path)
   row=db.get(TrainingRun,id);row.config_json={**row.config_json,'pause_requested':False,'epochs':1};m=db.get(MLModel,row.model_id);m.license='BSD-3-Clause';db.commit()
  training.run_versioned_training(id)
  with sessions() as db:
@@ -61,3 +72,26 @@ def test_latest_failed_evaluation_blocks_publish_and_commercial_requires_license
   with pytest.raises(AppError) as e:routes.approve(row['id'],db,user)
   assert e.value.code=='EVALUATION_REQUIRED'
 
+
+def test_invisible_demo_aborts_switch_and_rolls_back_transaction(tmp_path,monkeypatch):
+ from app.models.entities import DemoSlide
+ sessions,vid,eid=ready(tmp_path,monkeypatch)
+ user=SimpleNamespace(id='admin')
+ with sessions() as db:
+  def staged():
+   body=routes.ReleaseCreate(kind='tissue_semantic',model_version_id=vid,evaluation_id=eid)
+   key=routes.create(body,db,user)['id']
+   routes.approve(key,db,user)
+   routes.stage(key,db,user)
+   return db.get(ModelRelease,key)
+  first=staged()
+  release.publish(db,first,0)
+  second=staged()
+  with pytest.raises(AppError) as e:release.publish(db,second,0)
+  assert e.value.code=='RELEASE_CONFLICT'
+  db.query(DemoSlide).one().visible=False
+  db.commit()
+  with pytest.raises(AppError):release.publish(db,second,1)
+  assert second.state=='failed' and second.checks['binding_unchanged']
+  binding=release.binding_for(db,first.kind,first.environment)
+  assert binding.generation==1 and binding.release_id==first.id

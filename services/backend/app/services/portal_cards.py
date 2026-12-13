@@ -75,7 +75,7 @@ def model_cards(db: Session) -> dict:
         indication = confirmed.get(version) if version and isinstance(confirmed, dict) else None
         ordered = sorted(examples[kind].values(), key=lambda item: item[0])
         cards.append({
-            "kind": kind, "model_name": current.get("model_name"), "model_id": model_ids.get(version),
+            "kind": kind, "release_id": current.get("release_id"), "model_name": current.get("model_name"), "model_id": model_ids.get(version),
             "version": current.get("version"), "status": _status(current, checked.get(version)),
             "indication": indication.strip() if isinstance(indication, str) else None,
             "examples": [item for _, item in ordered],

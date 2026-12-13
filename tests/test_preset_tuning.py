@@ -40,7 +40,7 @@ def register_installed(db, kinds):
     if set(kinds)&local_presets.CLASSIFICATION:
         path=root/"tissue_semantic"/local_presets.WEIGHT
         data=torch.load(path,map_location="meta",weights_only=True)
-        m=MLModel(key="tissue-classifier",name="ResNet18",task="classification")
+        m=MLModel(key="tissue-classifier",license="BSD-3-Clause",name="ResNet18",task="classification")
         db.add(m)
         db.flush()
         v=ModelVersion(model_id=m.id,version="seed-1.0",source="trained",weights_path=str(path),
@@ -62,7 +62,7 @@ def register_installed(db, kinds):
 @pytest.mark.parametrize("kind,mode",
     [(k,"head") for k in tuning.NAMES] +
     [(k,"full") for k in ("tissue_semantic","virtual_shg","virtual_her2")])
-def test_local_package_gradient_and_test_split(lifecycle_app,monkeypatch,kind,mode):
+def test_local_package_gradient_and_test_split(lifecycle_app,monkeypatch,kind,mode,tmp_path):
     client,db,user=lifecycle_app
     monkeypatch.setattr(local_presets,"root",lambda:Path(os.environ["TEST_PRESET_DIR"]))
     sessions=sessionmaker(bind=db.get_bind(),expire_on_commit=False)
@@ -76,7 +76,7 @@ def test_local_package_gradient_and_test_split(lifecycle_app,monkeypatch,kind,mo
     p=next(x for x in options["presets"] if x["kind"]==kind)
     assert p.get("version_id"),p
     endpoint,manifest=create(client,kind)
-    response=client.post(endpoint+"/import",files=package(manifest))
+    response=client.post(endpoint+"/import",files=package(manifest,all_types=True))
     assert response.status_code==201,response.text
     _,size,norm,_=tuning.SPECS.get(kind,(None,224,"imagenet",2))
     frozen=client.post(endpoint+"/revisions",json={"version":"v2026.1","preprocess":{"input_size":size,"normalization":norm}})
@@ -115,7 +115,7 @@ def test_local_package_gradient_and_test_split(lifecycle_app,monkeypatch,kind,mo
     assert (mode=="head")==all(k.startswith(head) for k in changed)
     del before,after
     assert check_version(db,v.id)["real_forward_pass"]
-    response=client.post(root+"evaluations",json={"model_version_id":v.id,"dataset_revision_id":revision,"min_samples":2})
+    response=client.post(root+"evaluations",json={"accuracy":0,"macro_f1":0,"psnr":0,"max_mae":1,"max_regression":1,"mean_iou":0,"mean_dice":0,"typed_pixel_accuracy":0,"model_version_id":v.id,"dataset_revision_id":revision,"min_samples":2})
     assert response.status_code==202,response.text
     assert lifecycle_evaluation.process_next_evaluation("cpu")
     db.expire_all()
@@ -123,3 +123,28 @@ def test_local_package_gradient_and_test_split(lifecycle_app,monkeypatch,kind,mo
     assert ev["state"] in ("passed","rejected"),ev.get("error")
     assert ev["result"]["test_samples"]==ev["result"]["baseline"]["samples"]==2
     print(kind,mode,"changed tensors",len(changed),info["score_key"],"validation delta",info["delta"],"test gate",ev["state"])
+
+    if mode=="head":
+        from app.routers import lifecycle_releases,portal
+        from test_model_releases import demo
+        demo(db,tmp_path)
+        for router in [lifecycle_releases.router,portal.router]:
+            client.app.include_router(router,prefix="/api/v1")
+        req=client.post(root+"releases",json=dict(kind=kind,model_version_id=v.id,evaluation_id=ev["id"]))
+        assert ev["state"]=="passed",ev["result"]["gates"]
+        assert req.status_code==201,req.text
+        url=root+"releases/"+req.json()["id"]
+        data={"expected_generation":0}
+        assert client.post(url+"/publish",json=data).status_code==409
+        for step in ("approve","list"):
+            res=client.post(url+"/"+step)
+            assert res.status_code==200,res.text
+        preview="/api/v1/portal/preview/"+req.json()["id"]
+        assert client.get(preview).status_code==404
+        res=client.post(url+"/publish",json=data)
+        assert res.status_code==200,res.text
+        saved=client.get(preview).json()
+        assert saved["model_version_id"]==v.id and saved["synthetic"]
+        assert saved["image"].startswith("data:image/png;") and (saved["scores"] or saved["prediction"])
+        assert client.post(url+"/rollback",json={"expected_generation":1}).status_code==200
+        assert client.get(preview).status_code==404

@@ -4,6 +4,6 @@ export const lifecycleState=(value:string)=>({
  queued:'等待执行',running:'正在执行',paused:'已暂停',canceled:'已取消',failed:'执行失败',succeeded:'训练完成',
  pending_evaluation:'待独立评估',evaluating:'评估中',evaluated:'评估通过',evaluation_failed:'评估未通过',
  passed:'评估通过',rejected:'评估未通过',pending_review:'待发布审核',approved:'审核通过',
- published:'已上架',rolled_back:'已回滚',deployed:'已部署'
+ listed:'已上架',published:'已发布',rolled_back:'已回滚',deployed:'已部署'
 } as Record<string,string>)[value]||value
 

@@ -28,6 +28,7 @@ interface Example {
 }
 
 interface ModelCard {
+  release_id?: string
   kind: keyof typeof presentation
   model_id: string | null
   model_name: string | null
@@ -40,6 +41,32 @@ interface ModelCard {
 function resultLink(kind: string, example: Example) {
   const query = new URLSearchParams({ model: kind, analysis_job: example.job_id })
   return '/viewer/' + encodeURIComponent(example.slide_id) + '?' + query
+}
+
+function SavedPreview({ id }: { id: string }) {
+  const [result,setResult] = useState<any>(null)
+  const [error,setError] = useState<unknown>(null)
+  useEffect(() => {
+    let current = true
+    api.get('/portal/preview/'+id).then(r => { if(current) setResult(r) }).catch(e => { if(current) setError(e) })
+    return () => { current = false }
+  }, [id])
+  if(error) return <ErrorNotice error={error} />
+  if(!result) return <Spinner label={t('正在读取模型版本…')} />
+  return <div className="mb-5 space-y-3 text-sm">
+    <p>{result.title} · {result.synthetic && t('合成示例')+' · '}{result.size} × {result.size} px · ({result.x}, {result.y})</p>
+    <div className="flex flex-wrap gap-4">
+      <figure className="min-w-32 flex-1"><img className="w-full rounded-lg" src={result.image} alt={t('原图')} /><figcaption>{t('原图')}</figcaption></figure>
+      {result.prediction && <figure className="min-w-32 flex-1"><img className="w-full rounded-lg" src={result.prediction} alt={t('局部预测')} /><figcaption>{t('局部预测')}</figcaption></figure>}
+      {!!result.scores.length && <div className="min-w-44 flex-1 space-y-2">
+        <strong>{t(result.prediction?'像素占比':'图块类别概率')}</strong>
+        {result.scores.map((s:{label:string;value:number;color?:string})=><div key={s.label}>
+          <div className="flex justify-between gap-2 text-xs"><span>{t(s.label)}</span><span>{(s.value*100).toFixed(2)}%</span></div>
+          <div className="mt-1 h-1.5 rounded bg-sand-100"><div className="h-full rounded bg-pine-600" style={{width:s.value*100+'%',backgroundColor:s.color}} /></div>
+        </div>)}
+      </div>}
+    </div>
+  </div>
 }
 
 export function ModelGrid({ items, manage = false }: { items: ModelCard[]; manage?: boolean }) {
@@ -70,7 +97,8 @@ export function ModelGrid({ items, manage = false }: { items: ModelCard[]; manag
             <dd className="break-all font-mono" title={card.model_name || undefined}>{card.version || t('未绑定')}</dd>
           </dl>
           <div className="mt-4 flex items-center justify-between gap-2 border-t border-sand-200 pt-3 text-sm">
-            {first ? <Link to={resultLink(card.kind, first)} aria-label={t(title) + ' · ' + t(first.current ? '查看模型效果' : '查看历史效果')}
+            {card.release_id ? <button type="button" aria-label={t(title)+' · '+t('查看模型效果')} className="inline-flex items-center gap-1.5 font-medium text-pine-700 after:absolute after:inset-0" onClick={()=>setSelected(card)}>
+              {t('查看模型效果')}<ArrowRight size={15} aria-hidden /></button> : first ? <Link to={resultLink(card.kind, first)} aria-label={t(title) + ' · ' + t(first.current ? '查看模型效果' : '查看历史效果')}
               className="inline-flex items-center gap-1.5 font-medium text-pine-700 after:absolute after:inset-0 after:rounded-2xl focus-visible:underline">
               {t(first.current ? '查看模型效果' : '查看历史效果')}<ArrowRight size={15} aria-hidden />
             </Link> : <span className="text-ink-400">{t('暂无演示结果')}</span>}
@@ -88,6 +116,7 @@ export function ModelGrid({ items, manage = false }: { items: ModelCard[]; manag
     </div>
     {manage && local && <LocalPreset kind={local.kind} title={t(presentation[local.kind].title)} close={() => setLocal(null)} />}
     {selected && <Modal open title={t(presentation[selected.kind].title) + ' · ' + t('预置演示切片')} onClose={() => setSelected(null)}>
+      {selected.release_id && <><h3 className="mb-2 font-semibold">{t('当前版本')} · {selected.version}</h3><SavedPreview key={selected.release_id} id={selected.release_id} /></>}
       <ul className="space-y-2">{selected.examples.map(example =>
         <li key={example.job_id}><Link to={resultLink(selected.kind, example)}
           className="flex items-center gap-3 rounded-xl border border-sand-300 p-3 hover:border-pine-600">

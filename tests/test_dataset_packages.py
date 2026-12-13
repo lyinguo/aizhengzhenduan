@@ -28,7 +28,7 @@ def create(client, kind):
         data_type="patch", classes=schema, provenance=src, samples=[])
 
 
-def package(manifest, fault=None):
+def package(manifest, fault=None, all_types=False):
     out = io.BytesIO()
     kind = manifest["kind"]
     manifest["samples"] = []
@@ -50,7 +50,8 @@ def package(manifest, fault=None):
             else:
                 row["annotation"]="cells/"+sid+".json"
                 z.writestr(row["annotation"],json.dumps({"sample_id":sid,"instances":[
-                    {"type":manifest["classes"][0],"points":[[1,1],[30,5],[14,24]]}]}))
+                    {"type":name,"points":[[1+i*6,1],[5+i*6,5],[2+i*6,24]]}
+                    for i,name in enumerate(manifest["classes"] if all_types else manifest["classes"][:1])]}))
             manifest["samples"].append(row)
         if fault:
             fault(manifest)

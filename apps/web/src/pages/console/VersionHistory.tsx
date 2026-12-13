@@ -143,7 +143,7 @@ export default function VersionHistory(){
           <div className="flex flex-wrap items-center gap-4 text-xs text-pine-700">
             {row.version_id&&row.taggable&&row.weights_path&&<button disabled={busy} onClick={()=>void check(row.version_id!)}>{t('实际加载并试推理')}</button>}
             {row.version_id&&row.weights_sha256&&verified[row.version_id]===row.weights_sha256&&<span role="status">{t('检查通过')}</span>}
-            {row.version_id&&row.status==='evaluated'&&['tissue_semantic','fine_tissue','lung_segmentation'].includes(row.kind)&&<Link to={'/console/releases?version='+row.version_id}>{t('模型上架管理')}</Link>}
+            {row.version_id&&row.status==='evaluated'&&<Link to={'/console/releases?version='+row.version_id}>{t('模型上架管理')}</Link>}
             {row.run_id&&row.revision_id&&<Link to={'/console/training/'+row.run_id}>{t('查看训练记录')}</Link>}
             {row.evaluation&&<Link to={'/console/evaluations/'+row.evaluation.id}>{t('评估详情')} · {t(lifecycleState(row.evaluation.state))}</Link>}
             {row.version_id&&row.revision_id&&row.status!=='archived'&&<Link to={'/console/evaluations?version='+row.version_id+'&dataset_revision_id='+row.revision_id}>{t('独立模型评估')}</Link>}

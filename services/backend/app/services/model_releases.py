@@ -11,6 +11,8 @@ from app.services.dataset_versions import sha
 from app.services.lifecycle_training import verified_revision,load_trained,VersionedSamples
 from app.services.model_catalog import check_version
 
+from app.services import preset_tuning as tune, release_preview
+
 SUPPORTED={'tissue_semantic','tumor_heatmap','fine_tissue','lung_segmentation'}
 
 def latest_evaluation(db,version_id):
@@ -21,7 +23,7 @@ def latest_evaluation(db,version_id):
 def release_requirements(db,release,require_latest=True):
     version=db.get(ModelVersion,release.model_version_id);profile=db.get(ModelProfile,version.model_id) if version else None
     evaluation=latest_evaluation(db,release.model_version_id) if require_latest else db.get(EvaluationRun,release.evaluation_id)
-    if not profile or profile.kind!=release.kind or release.kind not in SUPPORTED:raise AppError('RELEASE_TASK_MISMATCH','任务类别或推理适配不匹配',422)
+    if not profile or not tune.compatible(release.kind,profile.kind) or (version.params_json or {}).get('lifecycle_kind',profile.kind)!=release.kind or (release.kind not in SUPPORTED and not (release.environment=='portal_demo' and release.kind in tune.SPECS and profile.adapter==tune.SPECS[release.kind][0])):raise AppError('RELEASE_TASK_MISMATCH','任务类别或推理适配不匹配',422)
     labels=(version.params_json or {}).get('labels') or profile.contract.get('labels') or []
     if release.kind=='fine_tissue':
         from app.services.analysis.fine_tissue import LABELS
@@ -38,52 +40,102 @@ def license_check(db,release,intended_use):
     version,profile,evaluation,manifest=release_requirements(db,release)
     model=db.get(MLModel,version.model_id)
     licenses=[model.license or '',(manifest['validation']['source'] or {}).get('license','')]
+    train_id=(version.params_json or {}).get('dataset_revision_id')
+    if train_id and train_id!=evaluation.dataset_revision_id:
+        training=verified_revision(db.get(DatasetRevision,train_id))
+        licenses.append(training['validation']['source'].get('license',''))
     if not all(licenses):raise AppError('LICENSE_UNSPECIFIED','模型及数据必须提供授权来源',422)
     restricted=any(any(marker in value.lower() for marker in ['non-commercial','noncommercial','-nc','research only','unspecified','unknown','未指定']) for value in licenses)
     if intended_use=='commercial' and (restricted or not profile.contract.get('commercial_allowed')):raise AppError('COMMERCIAL_LICENSE_REQUIRED','当前模型或数据未证明允许商业使用',422)
     return {'intended_use':intended_use,'licenses':licenses,'commercial_allowed':bool(not restricted and profile.contract.get('commercial_allowed'))}
 
-def smoke(db,release,require_latest=True):
+def smoke(db,release,require_latest=True,preview=False):
     import torch
-    from torch.utils.data import DataLoader
     version,profile,evaluation,manifest=release_requirements(db,release,require_latest)
     check=check_version(db,version.id,'cpu')
     sample=next(s for s in manifest['samples'] if s['split']=='test')
     model,labels=load_trained(version,profile)
-    x,_=VersionedSamples([sample],labels,profile.adapter,profile.contract['input_size'])[0]
+    samples=tune.DenseSamples if profile.adapter in tune.DENSE else VersionedSamples
+    x,_=samples([sample],labels,profile.adapter,profile.contract['input_size'])[0]
     with torch.inference_mode():output=model(x.unsqueeze(0))
     expected=(1,len(labels),profile.contract['input_size'],profile.contract['input_size']) if profile.adapter=='lung_unet' else (1,len(labels))
+    size=profile.contract['input_size']
+    if profile.adapter in tune.DENSE:
+        channels={'shg_generator':1,'bci_generator':3,'hovernext':6+len(labels)}
+        expected=(1,channels[profile.adapter],size,size)
     if tuple(output.shape)!=expected or not torch.isfinite(output).all():raise AppError('MODEL_SMOKE_FAILED','真实测试样本推理输出无效',422)
+    if preview:
+        data=release_preview.render(db,release,model,labels,profile.adapter,size,expected)
+        release.checks={**release.checks,'preview':data,'preview_sha256':release_preview.digest(data)}
     return {**check,'api_smoke':True,'test_sample_sha256':sample['meta']['sha256'],'dataset_manifest_sha256':evaluation.result['dataset_manifest_sha256'],'output_shape':list(output.shape),'output_sha256':hashlib.sha256(output.numpy().tobytes()).hexdigest()}
 
 def binding_for(db,kind,environment,lock=False):
     stmt=select(PortalModelBinding).where(PortalModelBinding.kind==kind,PortalModelBinding.environment==environment)
-    return db.scalar(stmt.with_for_update() if lock else stmt)
+    return db.scalar(stmt.execution_options(populate_existing=True).with_for_update() if lock else stmt)
 
 def release_payload(db,row):
     version=db.get(ModelVersion,row.model_version_id);model=db.get(MLModel,version.model_id) if version else None
-    return {'id':row.id,'kind':row.kind,'model_version_id':row.model_version_id,'model_name':model.name if model else None,'version':version.version if version else None,'weights_sha256':version.weights_sha256 if version else None,'evaluation_id':row.evaluation_id,'environment':row.environment,'state':row.state,'previous_release_id':row.previous_release_id,'checks':row.checks,'notes':row.notes,'created_by':row.created_by,'approved_by':row.approved_by,'created_at':str(row.created_at)}
+    return {'id':row.id,'kind':row.kind,'model_version_id':row.model_version_id,'model_name':model.name if model else None,'version':version.version if version else None,'weights_sha256':version.weights_sha256 if version else None,'evaluation_id':row.evaluation_id,'environment':row.environment,'state':row.state,'previous_release_id':row.previous_release_id,'checks':{k:v for k,v in row.checks.items() if k!='preview'},'notes':row.notes,'created_by':row.created_by,'approved_by':row.approved_by,'created_at':str(row.created_at)}
 
-def publish(db,row,expected_generation):
+def stage(db,row):
     if row.state!='approved':raise AppError('REVIEW_REQUIRED','发布前必须完成管理员审核',409)
     try:
-        check=smoke(db,row)
+        license_info=license_check(db,row,row.checks['license']['intended_use'])
+        check=smoke(db,row,preview=row.environment=='portal_demo')
+        row.checks={**row.checks,'license':license_info,'publish_smoke':check}
+        row.state='listed'
+        db.commit()
     except Exception as exc:
-        row.state='failed';row.checks={**row.checks,'publish_error':str(exc)[:1000],'binding_unchanged':True};db.commit()
-        raise AppError('RELEASE_SMOKE_FAILED','新模型烟测失败，保留原版本：'+str(exc)[:200],422) from exc
-    binding=binding_for(db,row.kind,row.environment,True)
-    if not binding:
-        binding=PortalModelBinding(kind=row.kind,environment=row.environment,generation=0);db.add(binding);db.flush()
-    if binding.generation!=expected_generation:raise AppError('RELEASE_CONFLICT','当前版本已被其他发布修改，请刷新后重试',409)
-    row.previous_release_id=binding.release_id;row.state='published';row.checks={**row.checks,'publish_smoke':check}
-    binding.release_id=row.id;binding.generation+=1;db.commit()
-    return binding
+        record_failure(db,row,exc)
+
+def record_failure(db,row,exc):
+    db.rollback()
+    if row.state in ('approved','listed'):
+        row.state='failed'
+        row.checks={**row.checks,'publish_error':str(exc)[:500],'binding_unchanged':True}
+        db.commit()
+    raise AppError('RELEASE_SMOKE_FAILED','发布校验失败，保留原版本：'+str(exc)[:200],422) from exc
+
+def verify_binding(db,row):
+    db.flush()
+    if row.environment=='portal_demo':
+        release_preview.validate(db,row)
+    current=next(x['current'] for x in public_bindings(db,row.environment)['items'] if x['kind']==row.kind)
+    if not current or current['release_id']!=row.id or current['model_version_id']!=row.model_version_id:
+        raise AppError('BINDING_MISMATCH','发布后读取的版本与选择不符',409)
+
+def publish(db,row,expected_generation):
+    if row.state=='approved':stage(db,row)
+    if row.state!='listed':raise AppError('REVIEW_REQUIRED','请先审核并上架',409)
+    try:
+        license_check(db,row,row.checks['license']['intended_use'])
+        check=smoke(db,row)
+        binding=binding_for(db,row.kind,row.environment,True)
+        if not binding:
+            binding=PortalModelBinding(kind=row.kind,environment=row.environment,generation=0);db.add(binding);db.flush()
+        if binding.generation!=expected_generation:
+            raise AppError('RELEASE_CONFLICT','当前版本已被其他发布修改，请刷新后重试',409)
+        row.previous_release_id=binding.release_id
+        row.state='published'
+        binding.release_id=row.id
+        binding.generation+=1
+        verify_binding(db,row)
+        row.checks={**row.checks,'activation_smoke':check,'verified_generation':binding.generation}
+        db.commit()
+        return binding
+    except Exception as exc:
+        if getattr(exc,'code',None)=='RELEASE_CONFLICT':
+            db.rollback()
+            raise
+        record_failure(db,row,exc)
 
 def rollback(db,row,expected_generation):
     binding=binding_for(db,row.kind,row.environment,True)
     if not binding or binding.release_id!=row.id or binding.generation!=expected_generation:raise AppError('RELEASE_CONFLICT','仅能回滚当前绑定版本，请刷新',409)
     prior=db.get(ModelRelease,row.previous_release_id) if row.previous_release_id else None
-    if prior:smoke(db,prior,False)
+    if prior:
+        smoke(db,prior,False)
+        if prior.checks.get('preview_sha256'):release_preview.validate(db,prior)
     row.state='rolled_back';row.checks={**row.checks,'rollback_target':prior.id if prior else 'original-configured-model'}
     binding.release_id=prior.id if prior else None;binding.generation+=1;db.commit();return binding
 
@@ -99,6 +151,7 @@ def resolve_release_version(db,kind,environment='production',requested=None):
         row=db.get(ModelRelease,id) if id else None
         if not row:raise AppError('MODEL_NOT_RELEASED','该版本尚未在当前环境通过审核发布',422)
     if not row:return None,None
+    if kind in tune.SPECS:raise AppError('PREVIEW_ONLY','此微调版本仅支持门户预置演示',422)
     version,_,_,_=release_requirements(db,row,False)
     return version.id,{'id':row.id,'environment':environment,'generation':binding.generation if binding else None,'weights_sha256':version.weights_sha256}
 

@@ -1308,5 +1308,14 @@
   "暂无本地权重路径": "No local weights path",
   "训练中": "Training",
   "训练记录": "Training history",
-  "独立测试集": "Independent test set"
+  "独立测试集": "Independent test set",
+  "局部预测": "Patch prediction",
+  "像素占比": "Pixel share",
+  "图块类别概率": "Patch probabilities",
+  "切换验证通过": "Switch verified",
+  "模型加载与试推理通过": "Load and inference passed",
+  "上架模型": "List model",
+  "切换门户演示": "Activate demo",
+  "查看详情": "Details",
+  "已发布": "Published"
 }
