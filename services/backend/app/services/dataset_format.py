@@ -155,7 +155,7 @@ def matching(db, profile, report):
                 reasons.append(f"{split} 缺少类别 {', '.join(missing)}，请补充独立来源样本")
     registered = []
     for model, p in db.execute(select(MLModel, ModelProfile).join(
-            ModelProfile, ModelProfile.model_id == MLModel.id).where(ModelProfile.kind == profile.kind)):
+            ModelProfile, ModelProfile.model_id == MLModel.id).where(ModelProfile.kind.in_([profile.kind, "tissue_semantic"] if profile.kind == "tumor_heatmap" else [profile.kind]))):
         contract = p.contract or {}
         problems = list(reasons)
         if not contract.get("training_modes"):

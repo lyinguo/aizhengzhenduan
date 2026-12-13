@@ -7,6 +7,7 @@ from app.core.errors import AppError
 from app.models.entities import ModelVersion
 from app.models.lifecycle import DatasetRevision,ModelProfile,EvaluationRun
 from app.services.lifecycle_training import verified_revision
+from app.services import preset_tuning as tune
 from app.services.execution_devices import device_status
 router=APIRouter(prefix='/lifecycle',tags=['independent-evaluation'])
 class Evaluate(BaseModel):
@@ -14,6 +15,9 @@ class Evaluate(BaseModel):
     model_version_id:str
     dataset_revision_id:str
     baseline_version_id:str|None=None
+    psnr:float=Field(default=20,ge=0,le=120)
+    max_mae:float=Field(default=.15,ge=0,le=1)
+    typed_pixel_accuracy:float=Field(default=.5,ge=0,le=1)
     accuracy:float=Field(default=.7,ge=0,le=1)
     macro_f1:float=Field(default=.6,ge=0,le=1)
     mean_iou:float=Field(default=.5,ge=0,le=1)
@@ -32,10 +36,13 @@ def listing(db:DB,user:Admin):
 def create(body:Evaluate,db:DB,user:Admin):
     version=db.scalar(select(ModelVersion).where(ModelVersion.id==body.model_version_id).with_for_update());revision=db.get(DatasetRevision,body.dataset_revision_id)
     profile=db.get(ModelProfile,version.model_id) if version else None
-    if not version or not profile or profile.adapter not in {'resnet18','resnet34','mobilenet_v3_small','pathmnist_resnet18','lung_unet'}:raise AppError('EVALUATION_NOT_SUPPORTED','该模型尚无对应的独立评估适配',422)
+    if not version or not profile or profile.adapter not in tune.DENSE|{'resnet18','resnet34','mobilenet_v3_small','pathmnist_resnet18','lung_unet'}:raise AppError('EVALUATION_NOT_SUPPORTED','该模型尚无对应的独立评估适配',422)
     if version.status=='archived':raise AppError('MODEL_ARCHIVED','请先恢复模型版本',409)
     manifest=verified_revision(revision)
-    if revision.kind!=profile.kind:raise AppError('EVALUATION_TASK_MISMATCH','评估数据与模型任务类别不符',422)
+    if profile.adapter in tune.DENSE and version.source!='trained':
+        raise AppError('TRAINED_VERSION_REQUIRED','请选择微调后的版本，系统将自动对照原始权重',422)
+    expected=(version.params_json or {}).get('lifecycle_kind',profile.kind)
+    if revision.kind!=expected:raise AppError('EVALUATION_TASK_MISMATCH','评估数据与模型任务类别不符',422)
     if any(manifest['preprocess'].get(key)!=profile.contract.get(key) for key in ('input_size','normalization')):raise AppError('PREPROCESS_CONTRACT_MISMATCH','评估数据预处理不符合模型契约',422)
     if db.scalar(select(EvaluationRun.id).where(EvaluationRun.model_version_id==version.id,EvaluationRun.state.in_(['queued','running']))):raise AppError('EVALUATION_ACTIVE','该版本已有进行中的评估',409)
     if body.baseline_version_id:

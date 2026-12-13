@@ -41,7 +41,7 @@ export default function DatasetCenter() {
     const classes=categories.find(c=>c.kind===value)?.classes || []
     setLabels(classes.join('\n'))
   }
-  const compatible=models.filter(model=>model.kind===detail?.kind&&model.contract.training_modes.length)
+  const compatible=models.filter(model=>(model.kind===detail?.kind||(detail?.kind==='tumor_heatmap'&&model.kind==='tissue_semantic'))&&model.contract.training_modes.length)
   const choosePreprocess=(id:string)=>{setPreprocessModel(id);const model=models.find(m=>m.id===id);if(model){setSize(String(model.contract.input_size));setNormalization(model.contract.normalization)}}
   useEffect(()=>{
     if(compatible.length&&!compatible.some(m=>m.id===preprocessModel))choosePreprocess(compatible[0].id)

@@ -76,6 +76,7 @@ export function ModelGrid({ items, manage = false }: { items: ModelCard[]; manag
             </Link> : <span className="text-ink-400">{t('暂无演示结果')}</span>}
             {manage ? <div className="relative z-10 flex flex-wrap gap-3">
               <button type="button" aria-label={t(title) + ' · ' + t('本地加载')} className="text-xs font-semibold text-pine-700" onClick={() => setLocal(card)}>{t('本地加载')}</button>
+              <Link to={'/console/training?kind='+encodeURIComponent(card.kind)} className="text-xs font-semibold text-pine-700">{t('微调训练')}</Link>
               <Link to={management} className="relative z-10 text-xs text-ink-500 hover:text-pine-700">{t('管理模型')}</Link></div>
               : first ? <button type="button" className="relative z-10 rounded-lg px-2 py-1 text-xs text-ink-500 hover:bg-sand-100"
                 aria-label={t(title) + ' · ' + t('预置演示切片')} onClick={() => setSelected(card)}>

@@ -295,6 +295,9 @@ def preprocess_samples(root,samples,config,task):
     size=int(config.get('input_size') or 0);patch=int(config.get('patch_size') or 0);mapping=config.get('label_mapping') or {}
     if config.get('normalization','imagenet') not in {'imagenet','minus_one_one','unit','none'}:raise AppError('INVALID_NORMALIZATION','不支持的归一化',422)
     if config.get('augment','flips') not in {'flips','none'}:raise AppError('INVALID_AUGMENTATION','仅支持已实现的翻转增强或不增强',422)
+    # HoVer-NeXt rasterizes original coordinates jointly with its input at read time.
+    if task=='instance' and size==256 and not patch and not mapping:
+        return samples
     if task=='instance' and (size or patch):raise AppError('INSTANCE_TRANSFORM_UNSUPPORTED','实例标注不能按图片坐标直接缩放；请使用原始实例数据，当前不开放未经实现的实例变换',422)
     output=[]
     for sample in samples:

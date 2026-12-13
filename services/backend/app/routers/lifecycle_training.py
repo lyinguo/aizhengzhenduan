@@ -9,17 +9,19 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.services.model_catalog import sync_catalog,CLASSIFIERS
 from app.services.lifecycle_training import verified_revision
+from app.services import preset_tuning as tune
 from app.services.execution_devices import device_status
 
 router=APIRouter(prefix='/lifecycle',tags=['versioned-training'])
 @router.get('/training-options')
-def options(db:DB,user:Admin):return {'devices':{name:device_status(db,name) for name in ('cpu','cuda')},'unsupported_modes':['lora'],'pause_boundary':'completed epoch with optimizer/RNG checkpoint'}
+def options(db:DB,user:Admin):return {'presets':tune.preset_options(db),'devices':{name:device_status(db,name) for name in ('cpu','cuda')},'unsupported_modes':['lora'],'pause_boundary':'completed epoch with optimizer/RNG checkpoint'}
 class Train(BaseModel):
     model_config=ConfigDict(extra='forbid')
     name:str=Field(min_length=1,max_length=128)
     model_id:str
     dataset_revision_id:str
     base_version_id:str|None=None
+    preset_kind:str|None=None
     mode:str=Field(default='full',pattern='^(full|head|scratch)$')
     epochs:int=Field(default=3,ge=1,le=1000)
     batch_size:int=Field(default=8,ge=1,le=128)
@@ -30,7 +32,7 @@ class Train(BaseModel):
     early_stopping:int=Field(default=3,ge=0,le=100)
     augment:str=Field(default='flips',pattern='^(flips|none)$')
     device:str=Field(default='cpu',pattern='^(cpu|cuda)$')
-    seed:int=42
+    seed:int=Field(default=42,ge=0,le=4294967295)
 def run_payload(row):return {'id':row.id,'name':row.name,'model_id':row.model_id,'model_version_id':row.model_version_id,'dataset_id':row.dataset_id,
  'state':row.state,'phase':row.phase,'epoch':row.epoch,'total_epochs':row.total_epochs,'progress':row.progress,'config':row.config_json,
  'metrics':row.metrics_json,'history':row.history_json,'logs':row.logs,'artifact_dir':row.artifact_dir,'error':row.error_message,
@@ -40,24 +42,50 @@ def listing(db:DB,user:Admin):return {'items':[run_payload(r) for r in db.scalar
 @router.post('/training',status_code=202)
 def create(body:Train,db:DB,user:Admin):
     sync_catalog(db);profile=db.get(ModelProfile,body.model_id);revision=db.get(DatasetRevision,body.dataset_revision_id)
-    if not profile or profile.adapter not in CLASSIFIERS|{'lung_unet'}:raise AppError('TRAINING_NOT_SUPPORTED','该模型尚无真实训练适配器',422)
+    if not profile or profile.adapter not in CLASSIFIERS|tune.DENSE|{'lung_unet'}:raise AppError('TRAINING_NOT_SUPPORTED','该模型尚无真实训练适配器',422)
     manifest=verified_revision(revision);dataset=db.get(Dataset,revision.dataset_id)
     if not dataset or dataset.state in {'archived','deleted'}:raise AppError('DATASET_ARCHIVED','数据集已归档、已删除或不存在',422)
-    if profile.kind!=revision.kind:raise AppError('DATASET_TASK_MISMATCH','模型类别与数据版本类别不匹配',422)
+    if not tune.compatible(revision.kind,profile.kind):raise AppError('DATASET_TASK_MISMATCH','模型类别与数据版本类别不匹配',422)
     prep=manifest['preprocess'];size=profile.contract['input_size']
     if prep.get('normalization')!=profile.contract['normalization'] or prep.get('input_size')!=size:raise AppError('PREPROCESS_CONTRACT_MISMATCH','数据版本尺寸/归一化不匹配模型契约',422)
-    if profile.adapter!='lung_unet':
+    if body.preset_kind and body.preset_kind not in tune.NAMES:
+        raise AppError('INVALID_PRESET','请从已登记的五款预置模型中选择',422)
+    if body.mode not in profile.contract.get('training_modes',['head','full','scratch']):
+        raise AppError('INVALID_TRAINING_MODE','该模型不支持此微调方式',422)
+    if body.preset_kind and (body.preset_kind!=revision.kind or body.mode=='scratch'):
+        raise AppError('INVALID_PRESET','预置微调需要同类数据和本地基础权重',422)
+    if body.batch_size>profile.contract.get('max_batch_size',128):
+        raise AppError('BATCH_LIMIT','批量超出当前模型的资源上限，请减小批量',422)
+    if profile.adapter in tune.DENSE:
+        if not body.base_version_id:
+            raise AppError('BASE_WEIGHTS_REQUIRED','需要真实预置权重',422)
+        if profile.adapter=='hovernext':
+            import json
+            for part in ('train','val','test'):
+                if not any(json.loads(Path(r['meta']['annotation_path']).read_text(encoding='utf-8-sig'))['instances']
+                           for r in manifest['samples'] if r['split']==part):
+                    raise AppError('NO_CELL_TARGETS',part+' 缺少有效的细胞实例',422)
+    elif profile.adapter!='lung_unet':
         labels=set(profile.contract.get('labels') or {s['label'] for s in manifest['samples']})
+        if len(labels)<2 or (revision.kind=='tumor_heatmap' and 'tumor' not in labels):
+            raise AppError('INVALID_LABELS','分类须至少两类，肿瘤分析还须包含 tumor',422)
         if any({s['label'] for s in manifest['samples'] if s['split']==part}!=labels for part in ('train','val','test')):raise AppError('SPLIT_CLASS_MISSING','每个独立划分必须覆盖相同的目标类别',422)
     if body.mode!='scratch' and not body.base_version_id:raise AppError('BASE_WEIGHTS_REQUIRED','微调必须选择真实预训练或已训练权重',422)
     if body.mode=='scratch' and body.base_version_id:raise AppError('INVALID_TRAINING_MODE','从头训练不能同时指定预训练权重',422)
+    digest=None
     if body.base_version_id:
         base=db.get(ModelVersion,body.base_version_id);source=db.get(ModelProfile,base.model_id) if base else None
         if not source or source.adapter!=profile.adapter or source.kind!=profile.kind:raise AppError('BASE_TASK_MISMATCH','基础版本任务或架构不匹配',422)
+        if body.preset_kind and base.model_id!=profile.model_id:
+            raise AppError('BASE_TASK_MISMATCH','本地预置版本不属于所选模型',422)
         if base.status=='archived':raise AppError('MODEL_ARCHIVED','基础权重版本已归档',409)
+        if profile.adapter in tune.DENSE and not body.preset_kind and base.source!='trained':
+            raise AppError('PRESET_REQUIRED','请先选择已加载的本地预置模型',422)
+        _,digest=tune.base_file(db,base,body.preset_kind)
     if not device_status(db,body.device)['available']:raise AppError('DEVICE_UNAVAILABLE','所选设备没有可用的运行环境和工作进程',422)
     config=body.model_dump(exclude={'name','model_id'});config.update(input_size=size,adapter=profile.adapter,normalization=profile.contract['normalization'],dataset_manifest_sha256=revision.manifest_sha256,pause_requested=False,
-        base_weights_sha256=base.weights_sha256 if body.base_version_id else None)
+        base_weights_sha256=digest,base_version=base.version if body.base_version_id else None,
+        dataset_version=revision.version,dataset_name=dataset.name,task_kind=revision.kind)
     row=TrainingRun(name=body.name,model_id=body.model_id,dataset_id=revision.dataset_id,created_by=user.id,state='queued',config_json=config,total_epochs=body.epochs)
     db.add(row);db.flush();audit(db,user,'training.versioned.create',row.id,{'dataset_revision_id':revision.id});db.commit();return run_payload(row)
 @router.get('/training/{id}')
