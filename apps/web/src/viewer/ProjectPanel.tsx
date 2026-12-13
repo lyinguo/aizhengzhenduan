@@ -1,7 +1,7 @@
 /** Real model launch controls shared by project and public-slide viewers. */
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Play, Package, Scan, RefreshCw } from 'lucide-react'
+import { Play, Package, RefreshCw } from 'lucide-react'
 import { Button, Field, Select, Spinner } from '../components/ui'
 import { analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, savedAnalysisRegion, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
 import { savedResultLabel } from './overlayGeometry'
@@ -22,9 +22,7 @@ interface ProjectPanelProps {
   exportOnly?: boolean
   result?: JobResult | null
   error?: string | null
-  onDrawRoi?: () => void
   onUseSavedRegion?: (region: RoiRect) => void
-  onShowSavedResult?: () => void
   onRefreshModels?: () => void
   refreshingModels?: boolean
   onCancelJob?: () => void
@@ -34,7 +32,7 @@ interface ProjectPanelProps {
 }
 
 export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating, pendingJob, onCreateJob,
-  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onDrawRoi, onUseSavedRegion, onShowSavedResult, onRefreshModels, refreshingModels = false, onCancelJob, cancellingJob = false, checkingJob = false, requestedVersion }: ProjectPanelProps) {
+  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onUseSavedRegion, onRefreshModels, refreshingModels = false, onCancelJob, cancellingJob = false, checkingJob = false, requestedVersion }: ProjectPanelProps) {
   useI18n()
   const kind = defaultKind
   const [scope, setScope] = useState<'whole_slide' | 'rect'>('whole_slide')
@@ -107,9 +105,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       {result && <Button size="sm" variant="secondary" disabled={busy || Boolean(issue)}
         onClick={() => submit(false)}>{t('强制重新识别')}</Button>}
       <Button size="sm" variant="secondary" disabled={busy||!onRefreshModels} loading={refreshingModels} onClick={onRefreshModels}>{t('刷新可用版本')}</Button>
-      <Button size="sm" variant="secondary" onClick={() => { setScope('rect'); onDrawRoi?.() }} disabled={busy || current?.supports_roi === false} icon={<Scan className="h-3.5 w-3.5" />}>{t(roi ? '重新框选区域' : '框选识别区域')}</Button>
       {saved && onUseSavedRegion ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => { setScope('rect'); onUseSavedRegion(saved) }}>{t('沿用上次范围')}</Button> : null}
-      {saved && onShowSavedResult ? <Button size="sm" variant="primary" onClick={onShowSavedResult}>{t('查看已保存结果（定位并叠加）')}</Button> : null}
       <span>{t('本次范围')}：{region ? `${region.width} × ${region.height} px · ${number(region.width * region.height)} px` : t('尚未框选')}</span>
       {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <span>{t('整片分块识别（后台）')}</span> : current?.max_region_pixels ? <span>{t('单次上限')}：{number(current.max_region_pixels)} px</span> : null}
     </div>

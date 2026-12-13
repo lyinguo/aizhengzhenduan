@@ -1,4 +1,4 @@
-/** 左侧工具条：视图模式、ROI 工具与缩放控件（图标 + 文字双标签）。窄屏改为横向滚动。 */
+/** 阅片工具条：视图模式、ROI 工具、缩放与帮助。 */
 import {
   Columns2,
   Eraser,
@@ -30,7 +30,6 @@ interface ToolbarProps {
   hasRoi: boolean
   onZoomIn: () => void
   onZoomOut: () => void
-  onFitWindow: () => void
   onGoHome: () => void
   fullscreen: boolean
   onFullscreenToggle: () => void
@@ -78,7 +77,6 @@ export default function Toolbar({
   hasRoi,
   onZoomIn,
   onZoomOut,
-  onFitWindow,
   onGoHome,
   fullscreen,
   onFullscreenToggle,
@@ -160,7 +158,7 @@ export default function Toolbar({
       />
       <ToolButton
         label={t("复位")}
-        hint="回到全片（0）"
+        hint="复位到全片视野（R / 0）"
         icon={<Home className="h-4 w-4" />}
         disabled={disabled}
         onClick={onGoHome}
@@ -174,13 +172,12 @@ export default function Toolbar({
         disabled={disabled}
         onClick={onFullscreenToggle}
       />
-      <details className="relative text-xs text-ink-500">
-        <summary className="cursor-pointer rounded-lg px-2.5 py-2 hover:bg-pine-50">{t('更多工具')}</summary>
-        <div className="absolute left-0 top-full z-30 mt-1 min-w-36 rounded-xl border border-sand-300 bg-white p-2 shadow-panel">
-          <ToolButton label={t('适应窗口')} icon={<Maximize2 className="h-4 w-4" />} disabled={disabled} onClick={onFitWindow} />
-          <ToolButton label={t('使用指南')} icon={<CircleHelp className="h-4 w-4" />} onClick={onHelp} />
-        </div>
-      </details>
+      <ToolButton
+        label={t('使用指南')}
+        compact
+        icon={<CircleHelp className="h-4 w-4" />}
+        onClick={onHelp}
+      />
       <div
         className="ml-auto flex shrink-0 items-center gap-2 rounded-lg bg-pine-50 px-3 py-2 text-xs text-ink-400"
         aria-label={t("当前倍率")}

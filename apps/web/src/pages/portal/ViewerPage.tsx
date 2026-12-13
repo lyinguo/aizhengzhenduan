@@ -743,8 +743,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
         onCancelJob={()=>void handleCancelJob()} cancellingJob={cancellingJob}
         checkingJob={checkingJob}
         requestedVersion={searchParams.get('model_version_id') || undefined}
-        onCreateJob={handleCreateJob} onDrawRoi={() => { stopPlayback(); setRoiTool(true) }} onUseSavedRegion={region => { stopPlayback(); setRoi(region); setRoiTool(false) }}
-        onShowSavedResult={handleLocateStainRegion}
+        onCreateJob={handleCreateJob} onUseSavedRegion={region => { stopPlayback(); setRoi(region); setRoiTool(false) }}
         onExportJob={handleExportJob} exporting={exporting} canExport={Boolean(result)}
       /> : kindsError ? <ErrorNotice error={kindsError} /> : <EmptyState title={t('暂无可用模型')} /> : null}
       </div>
@@ -758,7 +757,6 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
           hasRoi={Boolean(roi)}
           onZoomIn={() => { stopPlayback(); apiRef.current?.zoomIn() }}
           onZoomOut={() => { stopPlayback(); apiRef.current?.zoomOut() }}
-          onFitWindow={() => { stopPlayback(); apiRef.current?.fitWindow() }}
           onGoHome={() => { stopPlayback(); apiRef.current?.goHome() }}
           fullscreen={fullscreen.active}
           onFullscreenToggle={() => { stopPlayback(); void fullscreen.toggle() }}

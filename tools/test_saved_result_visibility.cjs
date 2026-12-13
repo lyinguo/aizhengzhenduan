@@ -40,7 +40,18 @@ assert.doesNotMatch(markup,/局部结果已保存|九类结直肠组织分类/,'
 assert.match(markup,/组织分析/);assert.equal(markup.match(/role="tab"/g).length,5)
 const ui=compile('components/ui.tsx',{'../lib/i18n':i18n})
 const Panel=compile('viewer/ProjectPanel.tsx',{'../components/ui':ui,'../lib/i18n':i18n,'./analysisRequest':compile('viewer/analysisRequest.ts'),'./overlayGeometry':geometry}).default
-const panel=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(Panel,{kinds:[{kind:'fine_tissue',label:'Nine-class classification',max_region_pixels:16000000,supports_roi:true}],defaultKind:'fine_tissue',slide,roi:null,result,creating:false,pendingJob:null,exporting:false,canExport:true,onCreateJob:()=>assert.fail('No automatic inference'),onExportJob:()=>{},onShowSavedResult:()=>{}})))
+const panel=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(Panel,{kinds:[{kind:'fine_tissue',label:'Nine-class classification',max_region_pixels:16000000,supports_roi:true}],defaultKind:'fine_tissue',slide,roi:null,result,creating:false,pendingJob:null,exporting:false,canExport:true,onCreateJob:()=>assert.fail('No automatic inference'),onExportJob:()=>{},onUseSavedRegion:()=>{}})))
 assert.match(panel,/局部结果已保存/);assert.match(panel,/722 × 721/);assert.match(panel,/0\.0073/)
-assert.match(panel,/查看已保存结果（定位并叠加）/)
+assert.match(panel,/沿用上次范围/)
+assert.doesNotMatch(panel,/查看已保存结果（定位并叠加）|框选识别区域|重新框选区域/)
+const Toolbar=compile('viewer/Toolbar.tsx',{
+ '../lib/i18n':i18n,'./viewportStore':{useViewportInfo:()=>null},'./format':compile('viewer/format.ts')
+}).default
+const toolbar=renderToStaticMarkup(React.createElement(Toolbar,{viewMode:'overlay',hasRoi:true,fullscreen:false}))
+assert.doesNotMatch(toolbar,/适应窗口|更多工具|<details/)
+for (const name of ['复位到全片视野（R / 0）','使用指南','全屏查看','框选 ROI（Esc 退出）']) {
+ assert.equal(toolbar.split('aria-label="'+name+'"').length-1,1,name)
+}
+const viewer=fs.readFileSync(path.join(root,'apps/web/src/pages/portal/ViewerPage.tsx'),'utf8')
+assert.equal(viewer.split('查看已保存结果（定位并叠加）').length-1,1,'keep one locator beside the saved result')
 console.log('PASS: saved partial/full/unknown coverage, explicit view action, class-grid clipping and real React result labels')
