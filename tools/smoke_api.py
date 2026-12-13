@@ -82,7 +82,9 @@ def main() -> int:
     if not token:
         return 1
 
-    status, portal = request(api, "/portal")
+    status, _ = request(api, "/portal")
+    check("未登录拒绝访问门户", status == 401, f"status={status}")
+    status, portal = request(api, "/portal", token=token)
     check(
         "门户内容",
         status == 200 and len(portal.get("organs", [])) > 0 and len(portal.get("showcase_models", [])) > 0,
@@ -95,7 +97,7 @@ def main() -> int:
     if not slide_id:
         return 1
 
-    status, detail = request(api, f"/portal/demo/slides/{slide_id}")
+    status, detail = request(api, f"/portal/demo/slides/{slide_id}", token=token)
     results = detail.get("results", []) if isinstance(detail, dict) else []
     check(
         "演示结果",
@@ -103,31 +105,31 @@ def main() -> int:
         f"results={len(results)} kinds={[r.get('kind') for r in results]}",
     )
 
-    status, dzi = request(api, f"/portal/demo/slides/{slide_id}/dzi", raw=True)
+    status, dzi = request(api, f"/portal/demo/slides/{slide_id}/dzi", token=token, raw=True)
     check("DZI 描述", status == 200 and b"<Image" in dzi, f"{len(dzi)} bytes")
 
-    status, tile = request(api, f"/portal/demo/slides/{slide_id}/tiles/12/0_0.jpg", raw=True)
+    status, tile = request(api, f"/portal/demo/slides/{slide_id}/tiles/12/0_0.jpg", token=token, raw=True)
     check("原图瓦片", status == 200 and len(tile) > 500, f"{len(tile)} bytes")
 
     overlay_job = next((r for r in results if r.get("overlay")), None)
     if overlay_job:
         ov = overlay_job["overlay"]
         z = ov["max_level"]
-        status, png = request(api, f"/portal/demo/jobs/{overlay_job['job_id']}/overlay/{z}/0_0.png", raw=True)
+        status, png = request(api, f"/portal/demo/jobs/{overlay_job['job_id']}/overlay/{z}/0_0.png", token=token, raw=True)
         check("叠加层瓦片", status == 200 and len(png) > 100, f"{len(png)} bytes")
     else:
         check("叠加层瓦片", False, "没有带叠加层的结果")
 
     vector_job = next((r for r in results if r.get("vector")), None)
     if vector_job:
-        status, vector = request(api, f"/portal/demo/jobs/{vector_job['job_id']}/vector")
+        status, vector = request(api, f"/portal/demo/jobs/{vector_job['job_id']}/vector", token=token)
         count = len(vector.get("instances", [])) or len(vector.get("matches", []))
         check("矢量产物", status == 200 and count > 0, f"条目={count}")
     else:
         check("矢量产物", False, "没有矢量结果")
 
     status, interpret = request(
-        api, f"/portal/demo/slides/{slide_id}/interpret", method="POST", body={"job_ids": []}
+        api, f"/portal/demo/slides/{slide_id}/interpret", token=token, method="POST", body={"job_ids": []}
     )
     check(
         "AI 辅助解读",
@@ -245,6 +247,10 @@ def main() -> int:
                         f"coverage={summary.get('coverage')}",
                     )
 
+    status, _ = request(api, "/auth/logout", token=token, method="POST")
+    check("退出登录", status == 200, f"status={status}")
+    status, _ = request(api, "/auth/me", token=token)
+    check("退出后会话失效", status == 401, f"status={status}")
     failed = [name for name, ok, _ in RESULTS if not ok]
     print(f"\n通过 {len(RESULTS) - len(failed)}/{len(RESULTS)}")
     if failed:

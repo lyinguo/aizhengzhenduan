@@ -268,7 +268,7 @@ export type PanelTab = 'layers' | 'stats' | 'roi' | 'ai' | 'analysis'
 
 /**
  * 数据源契约：公开演示与项目模式各实现一份，UI 组件完全复用。
- * 公开演示接口无需登录；项目模式由 api.ts 的 tokenStore 提供令牌，
+ * 门户和项目共用 api.ts 的 tokenStore 提供的登录令牌，
  * <img> 资源用 withToken(apiUrl(...)) 拼接 access_token。
  */
 export interface ViewerSource {

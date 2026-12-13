@@ -3,6 +3,7 @@ import { Link, Outlet, useLocation } from 'react-router-dom'
 import { Menu, X } from 'lucide-react'
 import { api } from '../lib/api'
 import { PLATFORM_NAME } from '../lib/branding'
+import { AccountControls } from '../components/SessionGate'
 import TaskNotifications from '../components/TaskNotifications'
 import { PortalLink } from '../components/portal/PortalLink'
 import { registerContentTranslations } from '../lib/i18n'
@@ -65,8 +66,8 @@ export default function PortalLayout() {
   return (
     <div className="flex min-h-screen flex-col bg-sand-100">
       <header className="sticky top-0 z-40 border-b border-sand-300/60 bg-sand-50/90 backdrop-blur">
-        <div className="lamina-container flex h-16 items-center justify-between gap-4">
-          <Link to="/" className="flex items-center gap-2">
+        <div className="lamina-container flex h-16 items-center justify-between gap-2 sm:gap-4">
+          <Link to="/" className="flex shrink-0 items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-pine-600 text-sm font-semibold text-white">
               AI
             </span>
@@ -75,19 +76,22 @@ export default function PortalLayout() {
             </span>
           </Link>
 
-          <TaskNotifications />
-          <nav className="hidden items-center gap-6 md:flex">
+          <nav className="hidden items-center gap-6 lg:flex">
             {t(nav.map((item) => (
               <PortalLink key={item.href} href={item.href} className="text-sm text-ink-500 transition-colors hover:text-pine-700">
                 {t(item.label)}
               </PortalLink>
             )))}
           </nav>
+          <div className="ml-auto flex min-w-0 items-center gap-2">
+            <TaskNotifications />
+            <AccountControls />
+          </div>
 
           <button
             type="button"
             aria-label={t("展开导航")}
-            className="rounded-lg p-2 text-ink-500 hover:bg-sand-200 md:hidden"
+            className="rounded-lg p-2 text-ink-500 hover:bg-sand-200 lg:hidden"
             onClick={() => setMobileOpen((v) => !v)}
           >
             {t(mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />)}
@@ -95,7 +99,7 @@ export default function PortalLayout() {
         </div>
 
         {t(mobileOpen ? (
-          <div className="border-t border-sand-300/60 bg-sand-50 px-4 py-3 md:hidden">
+          <div className="border-t border-sand-300/60 bg-sand-50 px-4 py-3 lg:hidden">
             <div className="flex flex-col gap-2">
               {t(nav.map((item) => (
                 <PortalLink key={item.href} href={item.href} onClick={() => setMobileOpen(false)} className="rounded-lg px-2 py-2 text-sm text-ink-500">

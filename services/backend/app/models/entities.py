@@ -44,6 +44,15 @@ class User(Base):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
+class RevokedSession(Base):
+    """Only keep signed session fingerprints until their JWTs expire."""
+
+    __tablename__ = "revoked_sessions"
+
+    fingerprint: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
 class Project(Base):
     __tablename__ = "projects"
 

@@ -1,18 +1,19 @@
 """认证接口。"""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.core.deps import get_current_user, record_audit
 from app.core.errors import AppError
 from app.core.security import create_access_token, verify_password
-from app.models.entities import User, utcnow
+from app.models.entities import RevokedSession, User, utcnow
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -43,6 +44,7 @@ def login(
     if not user or not user.is_active or not verify_password(payload.password, user.password_hash):
         raise AppError("INVALID_CREDENTIALS", "用户名或密码错误", 401)
     user.last_login_at = utcnow()
+    db.execute(delete(RevokedSession).where(RevokedSession.expires_at <= user.last_login_at))
     record_audit(
         db,
         actor_id=user.id,
@@ -60,6 +62,10 @@ def logout(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
 ) -> dict:
+    db.merge(RevokedSession(
+        fingerprint=request.state.session_fingerprint,
+        expires_at=datetime.fromtimestamp(request.state.session_expires, timezone.utc).replace(tzinfo=None),
+    ))
     record_audit(
         db,
         actor_id=user.id,

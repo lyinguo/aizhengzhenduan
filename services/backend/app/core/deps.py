@@ -1,6 +1,7 @@
 """依赖注入：当前用户、项目角色、审计。"""
 from __future__ import annotations
 
+from hashlib import sha256
 from typing import Annotated
 
 from fastapi import Depends, Query, Request
@@ -10,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.errors import AppError
 from app.core.security import decode_access_token
-from app.models.entities import AuditEvent, Membership, Project, User
+from app.models.entities import AuditEvent, Membership, Project, RevokedSession, User
 
 ROLE_RANK = {"observer": 1, "researcher": 2, "admin": 3}
 
@@ -33,11 +34,16 @@ def get_current_user_optional(
     if not token:
         return None
     payload = decode_access_token(token)
-    if not payload or "sub" not in payload:
+    if not payload or "sub" not in payload or not isinstance(payload.get("exp"), int):
         return None
-    user = db.get(User, payload["sub"])
-    if not user or not user.is_active:
-        return None
+    # Hash the verified signing input, including the unique session ID for new
+    # logins. Tokens issued before the upgrade can also be signed out.
+    fingerprint = sha256(token.rsplit(".", 1)[0].encode()).hexdigest()
+    revoked = select(RevokedSession.fingerprint).where(RevokedSession.fingerprint == fingerprint).exists()
+    user = db.scalar(select(User).where(User.id == payload["sub"], User.is_active.is_(True), ~revoked))
+    if user:
+        request.state.session_fingerprint = fingerprint
+        request.state.session_expires = payload["exp"]
     return user
 
 

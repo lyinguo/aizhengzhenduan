@@ -10,7 +10,7 @@ function compile(file,imports={}){
 }
 const i18n={t:v=>v,useI18n:()=>({locale:'zh'}),registerContentTranslations:()=>{}}
 const labels=compile('lib/clinicalPresentation.ts'),ui=compile('components/ui.tsx',{'../lib/i18n':i18n})
-const types=compile('components/portal/types.ts',{'../../lib/api':{apiUrl:p=>'/api/v1'+p}})
+const types=compile('components/portal/types.ts',{'../../lib/api':{apiUrl:p=>'/api/v1'+p,withToken:p=>p}})
 const Showcase=compile('components/portal/ModelShowcase.tsx',{'../ui':ui,'../../lib/i18n':i18n,'../../lib/clinicalPresentation':labels,'./types':types}).ModelShowcase
 const models=[{key:'custom-semantic',kind:'tissue_semantic',title:'组织语义分割',subtitle:'ResNet18',badge:'SEMANTIC SEGMENTATION',description:'Long promotional description'},
  {key:'shg',kind:'virtual_shg',title:'SHG',subtitle:'technical model build'}]
@@ -31,7 +31,7 @@ assert.match(demoBar,/保存当前视图/)
 assert.doesNotMatch(demoBar,/快速解读|登录并分析|开始识别/)
 assert.match(projectBar,/快速解读/);assert.match(projectBar,/href="\/console\/slides"/)
 const PortalLink=compile('components/portal/PortalLink.tsx',{'../../lib/i18n':i18n,'../../lib/portalNavigation':compile('lib/portalNavigation.ts')}).PortalLink
-const layoutImports={'../lib/api':{},'../lib/branding':compile('lib/branding.ts'),'../components/TaskNotifications':{default:()=>null},'../components/portal/PortalLink':{PortalLink},'../lib/i18n':i18n}
+const layoutImports={'../components/SessionGate':{AccountControls:()=>null},'../lib/api':{},'../lib/branding':compile('lib/branding.ts'),'../components/TaskNotifications':{default:()=>null},'../components/portal/PortalLink':{PortalLink},'../lib/i18n':i18n}
 const Layout=compile('layouts/PortalLayout.tsx',layoutImports).default
 const layout=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(Layout)))
 assert.match(layout,/模型演示/);assert.match(layout,/数据概况/);assert.match(layout,/后台工作台/)
@@ -44,7 +44,8 @@ const loaded=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/v
 assert.match(loaded,/© 2026 癌症AI平台/)
 assert.doesNotMatch(loaded,/仅供科研|不构成诊断意见/)
 const login=fs.readFileSync(path.join(root,'apps/web/src/pages/console/LoginPage.tsx'),'utf8')
-assert.doesNotMatch(login,/仅供科研使用|不构成诊断意见/)
+assert.doesNotMatch(login,/仅供科研使用|不构成诊断意见|默认账号|超级管理员|showAccounts/)
+assert.match(login,/用户登录/)
 const home=fs.readFileSync(path.join(root,'apps/web/src/pages/portal/HomePage.tsx'),'utf8')
 assert.doesNotMatch(home,/StatsBand|ClosingCta|WorkflowSteps|HeroSection/)
 assert.match(home,/<details id="data"/);assert.match(home,/if \(location.hash === '#workspace'\) return <ViewerPage/)

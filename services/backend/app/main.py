@@ -5,11 +5,12 @@ import uuid
 import asyncio
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.core.db import SessionLocal
+from app.core.deps import get_current_user
 from app.core.errors import install_error_handlers
 from app.routers import admin, auth, jobs, portal, projects, slides, uploads
 from app.routers import datasets, models as models_router, system, reports, translations
@@ -63,6 +64,8 @@ async def attach_request_id(request: Request, call_next):
     request.state.request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
     response = await call_next(request)
     response.headers["X-Request-ID"] = request.state.request_id
+    if request.url.path.startswith(tuple(settings.api_prefix + path for path in ("/auth/", "/portal", "/reports"))):
+        response.headers["Cache-Control"] = "private, no-store"
     return response
 
 
@@ -88,7 +91,13 @@ for router in (
     lifecycle_evaluation.router,
     lifecycle_releases.router,
 ):
-    app.include_router(router, prefix=settings.api_prefix)
+    # Apply the same login boundary to the demo, media, reports and model
+    # bindings. Project routes keep their existing membership and ticket checks.
+    protected = router in (portal.router, reports.router, translations.router, lifecycle_releases.router)
+    app.include_router(
+        router, prefix=settings.api_prefix,
+        dependencies=[Depends(get_current_user)] if protected else [],
+    )
 
 
 @app.get("/health/live")

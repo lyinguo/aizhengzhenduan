@@ -1,20 +1,18 @@
-import { useEffect, useState } from 'react'
-import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   Database,
   FileStack,
   LayoutDashboard,
   ListChecks,
-  LogOut,
   Menu,
   Settings2,
   Users,
   X,
   Cpu,
 } from 'lucide-react'
-import { api, logout, tokenStore, userStore, type AuthUser } from '../lib/api'
+import { AccountControls, SignOut, useIdentity } from '../components/SessionGate'
 import { PLATFORM_NAME } from '../lib/branding'
-import { Button } from '../components/ui'
 import TaskNotifications from '../components/TaskNotifications'
 // localized-interface-v1
 import { t, useI18n } from "../lib/i18n"
@@ -38,43 +36,10 @@ const NAV = [
 /** 管理后台外壳：登录守卫 + 侧边导航。 */
 export default function ConsoleLayout() {
   useI18n()
-  const navigate = useNavigate()
+  const user = useIdentity()
   const location = useLocation()
   const viewing = location.pathname === '/console/viewer'
-  const [user, setUser] = useState<AuthUser | null>(userStore.get())
-  const [checking, setChecking] = useState(true)
   const [sidebarOpen, setSidebarOpen] = useState(false)
-
-  useEffect(() => {
-    if (!tokenStore.get()) {
-      setUser(null)
-      setChecking(false)
-      return
-    }
-    api
-      .get<{ user: AuthUser }>('/auth/me')
-      .then((data) => {
-        setUser(data.user)
-        userStore.set(data.user)
-      })
-      .catch(() => {
-        tokenStore.clear()
-        setUser(null)
-      })
-      .finally(() => setChecking(false))
-  }, [])
-
-  if (checking) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-sand-100 text-sm text-ink-400">
-        {t("正在验证登录状态…")}</div>
-    )
-  }
-
-  if (!user) {
-    const redirect = viewing ? '?redirect=' + encodeURIComponent(location.pathname + location.search) : ''
-    return <Navigate replace to={'/console/login' + redirect} />
-  }
 
   // Give the slide canvas the full width after the usual console authentication.
   if (viewing) return <div className="min-h-screen bg-sand-100 text-ink">
@@ -82,14 +47,10 @@ export default function ConsoleLayout() {
       <Link to="/console" className="flex-1 font-medium">{PLATFORM_NAME} · {t('后台工作台')}</Link>
       <Link to="/console/jobs">{t('任务中心')}</Link>
       <TaskNotifications />
+      <AccountControls />
     </header>
     <Outlet />
   </div>
-
-  const handleLogout = async () => {
-    await logout()
-    navigate('/console/login', { replace: true })
-  }
 
   const mainPaths = new Set(['/console', '/console/slides', '/console/jobs', '/console/catalog', '/console/data-center'])
   const trainingPaths = new Set(['/console/training', '/console/evaluations', '/console/releases'])
@@ -104,7 +65,7 @@ export default function ConsoleLayout() {
   return (
     <div className="flex min-h-screen bg-sand-100">
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 border-r border-sand-300/70 bg-sand-50 transition-transform lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 w-64 border-r border-sand-300/70 bg-sand-50 transition-transform lg:relative lg:translate-x-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -134,18 +95,11 @@ export default function ConsoleLayout() {
         </nav>
 
         <div className="absolute inset-x-0 bottom-0 border-t border-sand-300/60 p-4">
-          <p className="truncate text-xs font-medium text-ink">{t(user?.username)}</p>
+          <p className="truncate text-xs font-medium text-ink">{user.username}</p>
           <p className="truncate text-[11px] text-ink-400">
-            {t(user?.is_superuser ? '超级管理员' : '成员')}
+            {t(user.is_superuser ? '超级管理员' : '成员')}
           </p>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="mt-3 w-full justify-start"
-            icon={<LogOut className="h-4 w-4" />}
-            onClick={handleLogout}
-          >
-            {t("退出登录")}</Button>
+          <SignOut />
         </div>
       </aside>
 

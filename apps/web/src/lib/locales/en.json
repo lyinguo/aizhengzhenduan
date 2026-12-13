@@ -1185,5 +1185,8 @@
   "切片与分析": "Slides and analysis",
   "上传切片或选择就绪切片，进入阅片与分析。": "Upload a slide or open a ready slide to view and analyze it.",
   "上传切片、选择模型并发起分析": "Upload slides, select a model and start analysis",
-  "后台工作台": "Workbench"
+  "后台工作台": "Workbench",
+  "用户登录": "Sign in",
+  "已登录": "Signed in",
+  "已在本机退出，服务器未确认会话失效。": "Signed out locally. The server could not confirm session revocation."
 }

@@ -102,11 +102,12 @@ export async function apiFetch<T = unknown>(path: string, options: RequestOption
     ArrayBuffer.isView(body) ||
     body instanceof URLSearchParams ||
     typeof body === 'string'
+  const token = path === '/auth/login' ? null : tokenStore.get()
   const init: RequestInit = {
     ...rest,
     headers: {
       ...(body !== undefined && !isRawBody ? { 'Content-Type': 'application/json' } : {}),
-      ...(tokenStore.get() ? { Authorization: `Bearer ${tokenStore.get()}` } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(headers || {}),
     },
   }
@@ -114,6 +115,9 @@ export async function apiFetch<T = unknown>(path: string, options: RequestOption
     init.body = isRawBody ? (body as BodyInit) : JSON.stringify(body)
   }
   const response = await fetch(url, init)
+  if (response.status === 401 && token && tokenStore.get() === token) {
+    tokenStore.clear()
+  }
   if (!response.ok) {
     let payload: ApiErrorPayload = { code: 'HTTP_ERROR', message: response.statusText }
     try {
@@ -165,15 +169,20 @@ export async function login(username: string, password: string): Promise<AuthUse
     username,
     password,
   })
-  tokenStore.set(data.access_token)
   userStore.set(data.user)
+  tokenStore.set(data.access_token)
   return data.user
 }
 
 export async function logout(): Promise<void> {
+  const token = tokenStore.get()
+  if (!token) return
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), 8000)
   try {
-    await api.post('/auth/logout')
+    await apiFetch('/auth/logout', { method: 'POST', signal: controller.signal })
   } finally {
-    tokenStore.clear()
+    window.clearTimeout(timer)
+    if (tokenStore.get() === token) tokenStore.clear()
   }
 }

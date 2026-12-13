@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronDown, ChevronUp, Lock } from 'lucide-react'
+import { Lock } from 'lucide-react'
 import { login } from '../../lib/api'
 import { PLATFORM_NAME } from '../../lib/branding'
 import { Button, ErrorNotice, Field, Input } from '../../components/ui'
@@ -9,21 +8,13 @@ import { errorMessage } from '../../components/console/utils'
 import { t, useI18n } from "../../lib/i18n"
 
 
-function resolveRedirect(raw: string | null): string {
-  if (raw && raw.startsWith('/') && !raw.startsWith('//')) return raw
-  return '/console'
-}
-
 export default function LoginPage() {
   useI18n()
-  const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [fieldError, setFieldError] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<unknown>(null)
   const [loading, setLoading] = useState(false)
-  const [showAccounts, setShowAccounts] = useState(false)
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
@@ -41,7 +32,6 @@ export default function LoginPage() {
     setLoading(true)
     try {
       await login(name, password)
-      navigate(resolveRedirect(searchParams.get('redirect')), { replace: true })
     } catch (error) {
       setSubmitError(error)
     } finally {
@@ -59,12 +49,9 @@ export default function LoginPage() {
             </span>
             <div>
               <h1 className="text-xl font-semibold tracking-tight text-ink">{PLATFORM_NAME}</h1>
-              <p className="text-xs uppercase tracking-[0.18em] text-ink-400">{t("管理后台")}</p>
+              <p className="text-sm text-ink-500">{t("用户登录")}</p>
             </div>
           </div>
-
-          <p className="mt-5 text-sm leading-relaxed text-ink-500">
-            {t("登录管理后台以管理门户内容、切片与模型资产，并查看分析任务。")}</p>
 
           <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
             <Field label={t("用户名")} required>
@@ -106,31 +93,6 @@ export default function LoginPage() {
             >
               {t("登录")}</Button>
           </form>
-        </div>
-
-        <div className="mt-5 rounded-2xl border border-sand-300/70 bg-sand-50/70 px-5 py-4">
-          <div className="flex justify-end">
-            <button
-              type="button"
-              aria-expanded={showAccounts}
-              onClick={() => setShowAccounts((value) => !value)}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-pine-700 hover:bg-sand-200"
-            >
-              {t("默认账号")}{t(showAccounts ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />)}
-            </button>
-          </div>
-          {t(showAccounts ? (
-            <dl className="mt-3 space-y-1.5 border-t border-sand-300/60 pt-3 text-xs text-ink-500">
-              <div className="flex items-center justify-between gap-3">
-                <dt>{t("超级管理员")}</dt>
-                <dd className="font-mono">admin / Lamina@2026</dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt>{t("普通成员")}</dt>
-                <dd className="font-mono">researcher / Lamina@2026</dd>
-              </div>
-            </dl>
-          ) : null)}
         </div>
       </div>
     </div>

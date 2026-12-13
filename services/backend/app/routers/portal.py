@@ -1,4 +1,4 @@
-"""门户公开接口：首页内容、演示切片与预计算结果、AI 辅助解读。"""
+"""登录后门户接口：首页内容、演示切片与预计算结果、AI 辅助解读。"""
 from __future__ import annotations
 
 from typing import Annotated
@@ -130,7 +130,7 @@ def demo_dzi(slide_id: str, db: Annotated[Session, Depends(get_db)]) -> Response
     return Response(
         content=tiles.slide_dzi(slide.source_path or ""),
         media_type="application/xml",
-        headers={"Cache-Control": "public, max-age=3600"},
+        headers={"Cache-Control": "private, no-store"},
     )
 
 
@@ -144,14 +144,14 @@ def demo_tile(
 ) -> Response:
     slide = _demo_slide(db, slide_id)
     data = tiles.render_slide_tile(slide.id, slide.source_path or "", z, x, y)
-    return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
+    return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/demo/slides/{slide_id}/thumbnail")
 def demo_thumbnail(slide_id: str, db: Annotated[Session, Depends(get_db)]) -> Response:
     slide = _demo_slide(db, slide_id)
     data = tiles.slide_thumbnail(slide.id, slide.source_path or "")
-    return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
+    return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/demo/jobs/{job_id}/overlay/{z}/{x}_{y}.png")
@@ -179,7 +179,7 @@ def demo_overlay(
         [c for c in classes.split(",") if c] if classes else None,
         tiles.validate_intensity_range(intensity_min, intensity_max),
     )
-    return Response(content=data, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
+    return Response(content=data, media_type="image/png", headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/demo/jobs/{job_id}/vector")

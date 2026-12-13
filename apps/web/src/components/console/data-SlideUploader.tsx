@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, FileImage, Pause, Play, Upload } from 'lucide-react'
-import { ApiError, api, apiUrl, tokenStore } from '../../lib/api'
+import { ApiError, api } from '../../lib/api'
 import { Button, ErrorNotice, Spinner, pushToast } from '../ui'
 import { formatBytes } from './data-format'
 import type { SlideItem, UploadSession } from './data-types'
@@ -28,33 +28,10 @@ async function sha256Hex(buffer: ArrayBuffer): Promise<string | null> {
     .join('')
 }
 
-/** 二进制分片必须绕过 apiFetch 的 JSON 序列化，直接用 fetch 发送。 */
-async function putChunk(
-  path: string,
-  buffer: ArrayBuffer,
-  sha256: string | null,
-): Promise<{ next_offset: number; replayed?: boolean }> {
-  const token = tokenStore.get()
-  const response = await fetch(apiUrl(path), {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/octet-stream',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(sha256 ? { 'X-Chunk-SHA256': sha256 } : {}),
-    },
-    body: buffer,
-  })
-  if (!response.ok) {
-    let payload = { code: 'HTTP_ERROR', message: response.statusText }
-    try {
-      const data = await response.json()
-      if (data?.error) payload = data.error
-    } catch {
-      /* 忽略非 JSON 响应 */
-    }
-    throw new ApiError(response.status, payload)
-  }
-  return (await response.json()) as { next_offset: number; replayed?: boolean }
+function putChunk(path: string, buffer: ArrayBuffer, sha256: string | null) {
+  return api.putBinary<{ next_offset: number; replayed?: boolean }>(
+    path, buffer, sha256 ? { 'X-Chunk-SHA256': sha256 } : undefined,
+  )
 }
 
 export default function SlideUploader({
