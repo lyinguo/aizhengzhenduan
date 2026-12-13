@@ -66,6 +66,23 @@ class SlideMetadata:
     extra: dict = field(default_factory=dict)
 
 
+def _openslide_rgb(region: Image.Image) -> np.ndarray:
+    """Composite onto white in strips without multiple full-size RGBA copies."""
+    width, height = region.size
+    pixels = np.empty((height, width, 3), dtype=np.uint8)
+    rows = max(1, 1024**2 // width)
+    for top in range(0, height, rows):
+        bottom = min(top + rows, height)
+        strip = region if height <= rows else region.crop((0, top, width, bottom))
+        if strip.getchannel('A').getextrema()[0] == 255:
+            rgb = strip.convert('RGB')
+        else:
+            rgb = Image.new('RGB', strip.size, 'white')
+            rgb.paste(strip, (0, 0), strip)
+        pixels[top:bottom] = np.asarray(rgb)
+    return pixels
+
+
 class SlideReader:
     """统一读取接口：坐标始终为 level 0 像素。"""
 
@@ -187,8 +204,7 @@ class SlideReader:
                 region = self._osr.read_region((int(x), int(y)), level, (out_w, out_h))
             # OpenSlide returns transparent pixels outside the source, while
             # this reader's contract and the tifffile backend pad with white.
-            background = Image.new("RGBA", region.size, "white")
-            return np.asarray(Image.alpha_composite(background, region).convert("RGB"))
+            return _openslide_rgb(region)
 
         arr = self._zarr_levels[level]
         h, w = arr.shape[:2]

@@ -72,6 +72,21 @@ def test_native_transparent_border_is_white_and_opaque_pixels_unchanged():
     assert pixels[2, 2].tolist() == [10, 20, 30]
 
 
+def test_striped_rgb_matches_white_alpha_composite_across_strip_boundaries():
+    from PIL import Image
+    from app.services.slide_io import _openslide_rgb
+    rng = np.random.default_rng(148)
+    rgba = rng.integers(0, 256, (1357, 1763, 4), dtype=np.uint8)
+    rgba[:600, :, 3] = 255
+    rgba[601, :256, 3] = np.arange(256)
+    region = Image.fromarray(rgba)
+    expected = Image.alpha_composite(Image.new("RGBA", region.size, "white"), region).convert("RGB")
+    actual = _openslide_rgb(region)
+    assert actual.flags.c_contiguous and actual.dtype == np.uint8
+    np.testing.assert_array_equal(actual, np.asarray(expected))
+    np.testing.assert_array_equal(np.asarray(region), rgba)
+
+
 def test_overlay_pyramid(tmp_path: Path):
     top = np.zeros((300, 400), dtype=np.uint8)
     top[100:200, 50:150] = 1
