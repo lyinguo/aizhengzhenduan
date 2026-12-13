@@ -6,7 +6,7 @@ from sqlalchemy import select
 from app.core.errors import AppError
 from app.models.entities import Worker, Job, utcnow
 
-KINDS={'virtual_shg','virtual_her2','fine_tissue'}
+KINDS={'virtual_shg','virtual_her2','fine_tissue','nuclei_segmentation'}
 
 
 def worker_available(db,kind,device='cpu'):
@@ -15,6 +15,11 @@ def worker_available(db,kind,device='cpu'):
 
 
 def plan(kind,width,height,patch_size=None):
+    if kind == 'nuclei_segmentation':
+        # Gzipped vector blocks and a sparse viewport index, no dense WSI output.
+        return dict(schema_version=1,kind=kind,width=width,height=height,source_level=0,
+                    mode='native-streaming-v1',output_type='nucleus_vectors',
+                    estimated_disk_bytes=width*height*2+1024**3,skips_background=False)
     if kind=='fine_tissue':
         size=patch_size or 224
         cols,rows=math.ceil(width/size),math.ceil(height/size)

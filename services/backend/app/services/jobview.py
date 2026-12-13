@@ -51,7 +51,7 @@ def job_result(job: Job, db=None) -> dict:
         if path.exists():
             manifest = json.loads(path.read_text(encoding="utf-8"))
     summary = deepcopy(job.result_json or {})
-    if job.kind == "nuclei_segmentation":
+    if job.kind == "nuclei_segmentation" and not summary.get("tiling"):
         vector = read_vector(job)
         if vector is not None:
             summary.update(nuclear_area_statistics(vector.get("instances", []), vector.get("types", [])))

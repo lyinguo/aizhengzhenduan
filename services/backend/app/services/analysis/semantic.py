@@ -128,13 +128,52 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
                 coords.append((gy + cy, gx + cx))
         return patches, coords
 
-    # One reader and at most one block ahead. Consume in scan order so ROI,
-    # progress, and the published grids keep their original coordinates.
+    # Four adjacent blocks amortize synchronization while preserving prefetch.
+    gpu_blocks = {}
+    if bundle.device == "cuda" and not ctx.roi and total_blocks >= 8 and ctx.worker_name != "local":
+        import shutil
+        from . import cooperative
+        cols = math.ceil(grid_w / block)
+        def prepare_index(index):
+            return prepare(index % cols * block, index // cols * block)
+
+        def predict_group(group):
+            start, end = group * 4, min(group * 4 + 4, total_blocks)
+            output = []
+            future = io.submit(prepare_index, start)
+            for idx in range(start, end):
+                patches, coords = future.result()
+                if idx + 1 < end:
+                    future = io.submit(prepare_index, idx + 1)
+                if patches:
+                    probs = bundle.predict_proba(patches, batch_size=64)
+                    output.extend([y, x, int(k), int(round(float(p) * 255))]
+                                  for (y,x), k, p in zip(coords, probs.argmax(axis=1)+1, probs[:,positive_idx-1]))
+            return output
+
+        groups = math.ceil(total_blocks / 4)
+        with ThreadPoolExecutor(max_workers=1) as io:
+            cooperative.process(ctx, groups, predict_group,
+                                [mode, labels, model_info.get("weights_sha256"), grid_w, grid_h, ds, positive_idx])
+        if ctx.assisting:
+            return
+        root = ctx.artifact_dir / "blocks"
+        for idx in range(groups):
+            chunk = cooperative.read_block(root, idx)
+            if chunk["index"] != idx:
+                raise RuntimeError("BLOCK_INDEX_MISMATCH")
+            worker = chunk["worker"]
+            gpu_blocks[worker] = gpu_blocks.get(worker, 0) + min(4,total_blocks-4*idx)
+            for y, x, cls, probability in chunk["data"]:
+                class_grid[y,x] = cls
+                prob_grid[y,x] = probability
+        shutil.rmtree(root)
+
     blocks = ((gx, gy) for gy in range(0, grid_h, block) for gx in range(0, grid_w, block))
-    prefetch = bundle.device == "cuda" and total_blocks > 1
+    prefetch = bundle.device == "cuda" and total_blocks > 1 and not gpu_blocks
     with (ThreadPoolExecutor(max_workers=1) if prefetch else nullcontext()) as pool:
         pending = None
-        for done_blocks in range(total_blocks):
+        for done_blocks in range(0 if gpu_blocks else total_blocks):
             if ctx.cancelled():
                 raise RuntimeError("CANCELLED")
             patches, coords = pending.result() if pending is not None else prepare(*next(blocks))
@@ -219,6 +258,8 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
         "elapsed_seconds": round(time.monotonic() - t0, 3),
         "note": "分类结果由图块模型在分析网格上推理得到，网格越粗估计越粗略。",
     }
+    if gpu_blocks:
+        summary["gpu_blocks"] = gpu_blocks
     if (model_info.get("training_data") or {}).get("demo_only"):
         summary["warnings"]=[DEMO_WARNING]
         summary["note"] += " " + DEMO_WARNING

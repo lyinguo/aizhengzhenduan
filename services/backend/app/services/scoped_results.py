@@ -240,6 +240,16 @@ def summarize_job(job, slide, scope: dict | None = None) -> dict:
             warnings.append("缺少原生结果瓦片，无法计算该 ROI；没有使用整片统计替代。")
     if job.kind == "nuclei_segmentation":
         vector = read_vector(job) or {}
+        if "tiles" in vector:
+            from app.services.analysis.tiled_nuclei import instances as stream, stats
+            rect = bounds(scope,slide.width0,slide.height0)
+            if scope["type"] != "whole_slide":
+                summary.update(stats(stream(job,vector,rect),vector["types"]))
+                area = (rect[2]-rect[0])*(rect[3]-rect[1])*(slide.mpp_x or 0)*(slide.mpp_y or 0)/1e6
+                summary["region_area_mm2"] = area or None
+                summary["density_per_mm2"] = round(summary["total_nuclei"]/area,1) if area else None
+            summary["warnings"] = list(dict.fromkeys(warnings))
+            return summary
         instances = vector.get("instances", [])
         x0, y0, x1, y1 = bounds(scope, slide.width0, slide.height0)
         selected = [item for item in instances if len(item.get("centroid", [])) >= 2

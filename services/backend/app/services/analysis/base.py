@@ -32,6 +32,8 @@ class AnalysisContext:
     log: Callable[[str], None] | None = None
 
     local_weights: str | None = None
+    worker_name: str = 'local'
+    assisting: bool = False
 
     def report(self, phase: str, done: int, total: int) -> None:
         if self.progress:

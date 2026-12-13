@@ -80,7 +80,8 @@ def _evidence(report, slide, job, index: int, selection: dict) -> dict:
         vector = read_vector(job) or {}
         colors = {row["key"]: row["color"] for row in vector.get("types", [])}
         draw = ImageDraw.Draw(layer)
-        for instance in vector.get("instances", []):
+        from app.services.analysis.tiled_nuclei import instances
+        for instance in instances(job, vector, (x,y,x+width,y+height)):
             points = [((p[0] - x) * base.width / width, (p[1] - y) * base.height / height) for p in instance.get("points", [])]
             if len(points) >= 3:
                 draw.polygon(points, outline=colors.get(instance.get("type"), "#f59e0b"))

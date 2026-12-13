@@ -84,6 +84,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
         {t(creating ? '正在提交' : checkingJob ? '正在查询任务' : isAnalysisBusy(pendingJob) ? '任务处理中' : wholeSlideBlocked ? '整片暂不可运行' : result?.kind === kind ? '重新识别' : '开始识别')}
       </Button>
     </div>
+    {scope === 'whole_slide' && !issue && (current?.supports_whole_slide_streaming && kind === 'nuclei_segmentation' || ['tissue_semantic', 'tumor_heatmap'].includes(kind)) ? <p className="text-xs text-ink-500">{t('后台自动分块，空闲 GPU 可协同处理大切片。')}</p> : null}
     <details className="text-xs text-ink-500"><summary className="cursor-pointer font-medium text-pine-700">{t('更多设置与模型信息')}</summary>
     <div className="mt-3 flex flex-wrap items-end gap-2 text-xs">
       <Field label={t('选择模型')}><Select aria-label={t('选择模型')} value={kind} disabled={busy} onChange={event => { setKind(event.target.value); onKindChange?.(event.target.value) }}>
@@ -97,7 +98,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       <span>{t('本次范围')}：{region ? `${region.width} × ${region.height} px · ${number(region.width * region.height)} px` : t('尚未框选')}</span>
       {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <span>{t('整片分块识别（后台）')}</span> : current?.max_region_pixels ? <span>{t('单次上限')}：{number(current.max_region_pixels)} px</span> : null}
     </div>
-    {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <p className="text-xs text-ink-500">{t(kind==='fine_tissue' ? '自动识别整张切片的所有图块并拼接分类图层，无需手动框选。完成后自动加载新结果，视野保持不变；关闭页面不会中断任务。' : '按原始分辨率分块识别，输出完整 TIFF。可离开页面，在任务中心查看进度或取消。')}</p> : null}
+    {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <p className="text-xs text-ink-500">{t(kind==='nuclei_segmentation' ? '全片统计细胞核，放大查看局部轮廓。可离开页面，在任务中心查看进度或取消。' : kind==='fine_tissue' ? '自动识别整张切片的所有图块并拼接分类图层，无需手动框选。完成后自动加载新结果，视野保持不变；关闭页面不会中断任务。' : '按原始分辨率分块识别，输出完整 TIFF。可离开页面，在任务中心查看进度或取消。')}</p> : null}
     <details className="text-xs text-ink-500"><summary className="cursor-pointer font-medium text-pine-700">{t('如何切换自己训练的模型？')}</summary>
       <p className="mt-2">{t('同一功能类别的模型训练完成后，需独立评估通过并发布到当前环境，才会出现在上方模型版本列表。选择版本后，点击开始或重新识别；已保存的旧结果不会自动重算。')}</p>
       <p className="mt-1">{t('在新页面完成发布后，回到这里点击刷新可用版本，再选择需要的模型。')}</p>

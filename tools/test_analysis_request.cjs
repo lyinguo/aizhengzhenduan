@@ -4,6 +4,12 @@ const moduleScope = {exports:{}}
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root, 'apps/web/src/viewer/analysisRequest.ts'), 'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,moduleScope)
 const {analysisRegion, analysisIssue, analysisBody, analysisStatus, isAnalysisBusy, savedAnalysisRegion} = moduleScope.exports
 const slide={width:87647,height:74788,mpp_x:.2527,mpp_y:.2527}
+const nuclei={kind:'nuclei_segmentation',target_mpp:.5,max_inference_pixels:8000000,max_region_pixels:32000000,supports_whole_slide_streaming:true}
+const large={width:129479,height:70141,mpp_x:.2527,mpp_y:.2527}
+const region=analysisRegion('whole_slide',null,large)
+assert.equal(analysisIssue(nuclei,region,large,'whole_slide'),null)
+assert.match(analysisIssue(nuclei,region,large,'rect'),/上限/)
+assert.match(analysisIssue({...nuclei,supports_whole_slide_streaming:false},region,large,'whole_slide'),/上限/)
 const shg={kind:'virtual_shg',max_region_pixels:16000000}
 assert.equal(analysisRegion('rect',null,slide),null)
 assert.match(analysisIssue(shg,null,slide),/ROI/)

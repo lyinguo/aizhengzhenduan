@@ -109,6 +109,8 @@ export interface NucleusInstance {
 export interface NucleiVector {
   types: LegendItem[]
   instances: NucleusInstance[]
+  tiled?: boolean
+  sampled?: boolean
 }
 
 export interface SimilarMatch {
@@ -285,7 +287,7 @@ export interface ViewerSource {
   getSlideOptions(): Promise<SlideOption[]>
   getSlide(): Promise<ViewerSlide>
   getResults(): Promise<JobResult[]>
-  getVector(jobId: string): Promise<VectorPayload | null>
+  getVector(jobId: string, box?: string): Promise<VectorPayload | null>
   interpret?(body: InterpretRequest): Promise<Interpretation>
   statistics(body: InterpretRequest): Promise<{ scope: unknown; items: ResultSummary[] }>
 

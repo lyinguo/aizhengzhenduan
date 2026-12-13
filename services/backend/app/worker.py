@@ -288,6 +288,7 @@ class WorkerLoop:
                 log=lambda msg: print(f"[{self.name}] {msg}", flush=True),
             )
 
+            ctx.worker_name = self.name
             with SessionLocal() as db:
                 if kind in {"virtual_shg", "virtual_her2", "nuclei_segmentation"}:
                     from app.services.local_presets import selected_path
@@ -356,6 +357,8 @@ class WorkerLoop:
             if (result.device_info or {}).get("type") != "cuda":
                 raise RuntimeError("GPU_RESULT_DEVICE_MISMATCH")
             info = {**result.device_info, **self.accelerator, "worker": self.name}
+            if result.summary.get("gpu_blocks"):
+                info["workers"] = sorted(result.summary["gpu_blocks"])
             result.device_info = info
             result.summary["device"] = info
             write_json(work_dir / "summary.json", result.summary)
@@ -597,8 +600,19 @@ class WorkerLoop:
                         self.heartbeat(db)
                         job=self.claim_job(db)
                         job_id=job.id if job else None
-                    if job_id:self.run_job(job_id)
-                    else:time.sleep(self.poll)
+                        from app.services.analysis import cooperative
+                        target = cooperative.idle_target(db, self.kinds, settings) if not job and self.mixed_scopes else None
+                    if job_id:
+                        self.run_job(job_id)
+                    elif target:
+                        try:
+                            cooperative.assist(self, target, SessionLocal, settings)
+                        except RuntimeError as exc:
+                            if str(exc) != "CANCELLED":
+                                raise
+                        time.sleep(.25)
+                    else:
+                        time.sleep(self.poll)
                     continue
                 with SessionLocal() as db:
                     report_id = db.scalar(select(AnalysisReport.id).where(AnalysisReport.state == "queued")

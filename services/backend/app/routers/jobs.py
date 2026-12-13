@@ -214,6 +214,13 @@ def create_job(
         elif requested > maximum:
             raise AppError("SCOPE_TOO_LARGE", f"模型分析区域 {requested:,} 像素，超过单次上限 {maximum:,} 像素；请缩小 ROI。没有启动新任务，也没有截取部分区域代替分析。", 422,
                            {"requested_pixels": requested, "max_region_pixels": maximum})
+    if (payload.kind == "nuclei_segmentation" and scope["type"] == "whole_slide"
+            and settings.wsi_streaming_enabled and settings.research_models_enabled
+            and settings.hovernext_base_url and settings.hovernext_profile in hovernext.CONTRACTS):
+        from app.services.wsi_streaming import plan
+        from app.services.wsi_storage import lock_storage
+        lock_storage(db)
+        streaming_plan = plan(payload.kind, slide.width0, slide.height0)
     device = choose_device(payload.kind, bool(streaming_plan))
     input_json = {
         "scope": scope,
@@ -251,7 +258,7 @@ def create_job(
             raise AppError("MODEL_NOT_DEPLOYED", "尚无已部署的分类模型，请先在模型管理中部署", 503)
         payload.model_version_id=deployment.model_version_id
 
-    if payload.kind == "nuclei_segmentation":
+    if payload.kind == "nuclei_segmentation" and not streaming_plan:
         area = _roi_pixel_area(scope) or slide.width0 * slide.height0
         if settings.research_models_enabled and settings.hovernext_base_url:
             if scope.get("roi_type") == "polygon":
@@ -533,10 +540,12 @@ def get_vector(
     job_id: str,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
+    box: str | None = None,
 ) -> dict:
     require_project_access(project_id, db, user)
     job = _get_job(db, project_id, job_id)
-    payload = read_vector(job)
+    from app.services.analysis.tiled_nuclei import viewport
+    payload = viewport(job, read_vector(job), box)
     if payload is None:
         raise AppError("NOT_FOUND", "该结果没有矢量产物", 404)
     return payload
@@ -574,7 +583,8 @@ def export_job(
     if job.state != "succeeded" or not job.artifact_dir:
         raise AppError("RESULT_NOT_READY", "任务尚未成功发布结果", 409)
     root = Path(job.artifact_dir)
-    buffer = io.BytesIO()
+    from tempfile import SpooledTemporaryFile
+    buffer = SpooledTemporaryFile(max_size=8*1024**2)
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
         summary = job_result(job, db)["summary"] or {}
         zf.writestr("summary.json", json.dumps(summary, ensure_ascii=False, indent=2))
@@ -589,6 +599,9 @@ def export_job(
             path = root / extra
             if path.exists():
                 zf.writestr(extra, path.read_bytes())
+        if job.kind == "nuclei_segmentation" and summary.get("tiling"):
+            for block in sorted((root / "blocks").glob("*.json.gz")):
+                zf.write(block,"blocks/"+block.name,compress_type=zipfile.ZIP_STORED)
         overlay_dir = root / "overlay"
         if overlay_dir.exists() and not streaming:
             for level_dir in sorted(overlay_dir.iterdir(), key=lambda p: int(p.name), reverse=True):
@@ -610,8 +623,14 @@ def export_job(
         resource_id=job.id,
     )
     db.commit()
-    return Response(
-        content=buffer.getvalue(),
+    from fastapi.responses import StreamingResponse
+    def download():
+        with buffer:
+            buffer.seek(0)
+            while chunk := buffer.read(1024*1024):
+                yield chunk
+    return StreamingResponse(
+        download(),
         media_type="application/zip",
         headers={
             "Content-Disposition": f'attachment; filename="lamina-job-{job.id[:8]}.zip"',
@@ -715,7 +734,10 @@ def list_kinds(
                 "available_devices": ["cuda"] if (kind,False) in routes else [],
                 "streaming_devices": ["cuda"] if (kind,True) in routes else [],
                 "scope_note": scope_notes.get(kind),
-                "supports_whole_slide_streaming": (settings.wsi_streaming_enabled and kind in {'virtual_shg','virtual_her2','fine_tissue'}),
+                "supports_whole_slide_streaming": bool(settings.wsi_streaming_enabled and (
+                    kind in {'virtual_shg','virtual_her2','fine_tissue'} or (
+                        kind == 'nuclei_segmentation' and settings.research_models_enabled
+                        and settings.hovernext_base_url and settings.hovernext_profile in hovernext.CONTRACTS))),
                 "max_region_pixels": {
                     "virtual_shg": settings.shg_max_pixels,
                     "virtual_her2": settings.virtual_stain_max_pixels,

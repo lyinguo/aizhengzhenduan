@@ -1,4 +1,5 @@
 /** 查看器数据加载：模型页签、切片、结果列表、标注与矢量产物。 */
+import { viewportStore } from './viewportStore'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ANALYSIS_MODELS,
@@ -123,6 +124,26 @@ export function useVectorData(
       return
     }
     let cancelled = false
+    let unsubscribe: (() => void) | undefined
+    let timer: ReturnType<typeof setTimeout>
+    let sequence = 0
+    let previous = ''
+    const requestViewport = () => {
+      const b = viewportStore.get()?.bounds
+      if (!b) return
+      // Fetch a padded window, not millions of polygons. Retain the current
+      // geometry during gestures; discard out-of-order replies.
+      const box = [Math.floor(b.x-b.width/8), Math.floor(b.y-b.height/8),
+        Math.ceil(1.25*b.width), Math.ceil(1.25*b.height)].join(',')
+      if (box === previous) return
+      previous = box
+      const request = ++sequence
+      source.getVector(jobId, box).then(data => {
+        if (!cancelled && request === sequence) { setVector(data); setError(null) }
+      }).catch(e => {
+        if (!cancelled && request === sequence) { previous = ''; setError(e) }
+      })
+    }
     setLoading(true)
     setError(null)
     setVector(null)
@@ -131,6 +152,13 @@ export function useVectorData(
       .then((payload) => {
         if (cancelled) return
         setVector(payload)
+        if (payload && 'tiled' in payload && payload.tiled) {
+          unsubscribe = viewportStore.subscribe(() => {
+            clearTimeout(timer)
+            timer = setTimeout(requestViewport, 160)
+          })
+          requestViewport()
+        }
         setLoading(false)
       })
       .catch((err) => {
@@ -141,6 +169,8 @@ export function useVectorData(
       })
     return () => {
       cancelled = true
+      clearTimeout(timer)
+      unsubscribe?.()
     }
   }, [source, jobId, enabled])
 

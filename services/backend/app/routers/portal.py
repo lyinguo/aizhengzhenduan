@@ -200,9 +200,10 @@ def demo_overlay(
 
 
 @router.get("/demo/jobs/{job_id}/vector")
-def demo_vector(job_id: str, db: Annotated[Session, Depends(get_db)]) -> dict:
+def demo_vector(job_id: str, db: Annotated[Session, Depends(get_db)], box: str | None = None) -> dict:
     job = _demo_job(db, job_id)
-    payload = read_vector(job)
+    from app.services.analysis.tiled_nuclei import viewport
+    payload = viewport(job, read_vector(job), box)
     if payload is None:
         raise AppError("NOT_FOUND", "该结果没有矢量产物", 404)
     return payload

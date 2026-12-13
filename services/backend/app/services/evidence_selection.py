@@ -135,10 +135,12 @@ def _raster(job, slide, scope: dict, summary: dict, overlay: dict, area: tuple, 
 def _nuclei(job, scope: dict, area: tuple, size: tuple[int, int]) -> dict | None:
     vector = read_vector(job) or {}
     x0, y0, x1, y1 = area
-    points = [row.get("centroid", []) for row in vector.get("instances", [])]
-    points = [p for p in points if len(p) >= 2 and x0 <= p[0] < x1 and y0 <= p[1] < y1]
-    if not points:
-        return None
+    from app.services.analysis.tiled_nuclei import instances
+    def points(rect):
+        for row in instances(job,vector,rect):
+            p = row.get("centroid", [])
+            if len(p)>=2 and rect[0]<=p[0]<rect[2] and rect[1]<=p[1]<rect[3]:
+                yield p
     # A bounded density grid avoids a quadratic scan over detected nuclei.
     step = max(1, min(size) / 8)
     width, height = math.ceil((x1 - x0) / step), math.ceil((y1 - y0) / step)
@@ -146,13 +148,15 @@ def _nuclei(job, scope: dict, area: tuple, size: tuple[int, int]) -> dict | None
     step *= stride
     width, height = math.ceil((x1 - x0) / step), math.ceil((y1 - y0) / step)
     hist = np.zeros((height, width), dtype=np.int32)
-    for p in points:
+    for p in points(area):
         hist[min(height - 1, int((p[1] - y0) / step)), min(width - 1, int((p[0] - x0) / step))] += 1
     ww, wh = min(width, max(1, math.ceil(size[0] / step))), min(height, max(1, math.ceil(size[1] / step)))
+    if not hist.any():
+        return None
     counts = _window_sums(hist, wh, ww)
     row, column = np.unravel_index(int(counts.argmax()), counts.shape)
     geometry = _geometry(x0 + column * step, y0 + row * step, size, area)
-    exact_count = sum(geometry["min_x"] <= p[0] < geometry["max_x"] and geometry["min_y"] <= p[1] < geometry["max_y"] for p in points)
+    exact_count = sum(1 for _ in points((geometry["min_x"],geometry["min_y"],geometry["max_x"],geometry["max_y"])))
     if not exact_count:
         return None
     return {"geometry": geometry,

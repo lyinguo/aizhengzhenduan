@@ -2,6 +2,7 @@
 """Device-aware adapter to the real HoVer-NeXt PanNuke learned instance and class heads."""
 from functools import lru_cache
 import hashlib
+import inspect
 import os
 from pathlib import Path
 
@@ -19,6 +20,9 @@ from profiles import PANNUKE, get_profile
 WEIGHTS_SHA256 = PANNUKE['sha256']
 TYPES = PANNUKE['types']
 MAX_PIXELS = PANNUKE['source_pixels']
+# scikit-image 0.26 uses an inclusive maximum. Keep the <128 pixel cutoff.
+HOLE_LIMIT = ({'max_size': 127} if 'max_size' in inspect.signature(remove_small_holes).parameters
+              else {'area_threshold': 128})
 
 
 @lru_cache(maxsize=2)
@@ -54,20 +58,22 @@ def probabilities(model, rgb, profile=None, device="cpu"):
     result = np.zeros((count+3, height, width), np.float32)
     padded = np.pad(rgb, ((16, 256), (16, 256), (0, 0)), constant_values=255)
     with torch.inference_mode():
-        for y in range(0, height, 224):
-            for x in range(0, width, 224):
-                patch = padded[y:y + 256, x:x + 256]
-                tensor = torch.from_numpy(patch.copy()).permute(2, 0, 1).float()[None] / 255
-                logits = model(tensor.to(device))
-                if logits.device.type != device:
-                    raise RuntimeError("HOVERNEXT_DEVICE_MISMATCH")
-                if logits.shape != (1, count+6, 256, 256) or not torch.isfinite(logits).all():
-                    raise RuntimeError("HOVERNEXT_INVALID_MODEL_OUTPUT")
-                h, w = min(224, height - y), min(224, width - x)
-                # Instance channels 2,3,4 are background, interior, boundary.
-                inst = logits[:, 2:5].softmax(1)[0, :2, 16:16+h, 16:16+w].cpu().numpy()
-                classes = logits[:, 5:].softmax(1)[0, :, 16:16+h, 16:16+w].cpu().numpy()
-                result[:, y:y+h, x:x+w] = np.concatenate((inst, classes), axis=0)
+        coords = [(y, x) for y in range(0, height, 224) for x in range(0, width, 224)]
+        batch = 8 if device == "cuda" else 1
+        for offset in range(0, len(coords), batch):
+            positions = coords[offset:offset+batch]
+            patches = np.stack([padded[y:y+256, x:x+256] for y,x in positions])
+            tensor = torch.from_numpy(patches).to(device).permute(0,3,1,2).float() / 255
+            logits = model(tensor)
+            if logits.device.type != device:
+                raise RuntimeError("HOVERNEXT_DEVICE_MISMATCH")
+            if logits.shape != (len(positions), count+6, 256, 256) or not torch.isfinite(logits).all():
+                raise RuntimeError("HOVERNEXT_INVALID_MODEL_OUTPUT")
+            predictions = torch.cat((logits[:,2:5].softmax(1)[:,:2],
+                                     logits[:,5:].softmax(1)), dim=1)[:,:,16:240,16:240].cpu().numpy()
+            for (y,x), tile in zip(positions, predictions):
+                h, w = min(224, height-y), min(224, width-x)
+                result[:, y:y+h, x:x+w] = tile[:, :h, :w]
     return result
 
 
@@ -88,7 +94,7 @@ def instances_from_probabilities(values, sx=1., sy=1., calibrated=False, profile
         predicted_class = int(classes[:, y0:y1, x0:x1][:, mask].sum(1).argmax())
         if prop.area < profile["min_area"][predicted_class] or prop.area > profile["max_area"][predicted_class]:
             continue
-        mask = remove_small_holes(mask, area_threshold=128)
+        mask = remove_small_holes(mask, **HOLE_LIMIT)
         # Padding closes border-touching contours instead of dropping edge nuclei.
         contours = find_contours(np.pad(mask, 1).astype(np.uint8), .5)
         if not contours:

@@ -148,8 +148,8 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null)
     },
     getResultHistory: history,
     selectResult(jobId) { preferredId = jobId },
-    async getVector(jobId) {
-      return api.artifact<VectorPayload>(`/portal/demo/jobs/${jobId}/vector`)
+    async getVector(jobId, box) {
+      return api.artifact<VectorPayload>(`/portal/demo/jobs/${jobId}/vector` + (box ? `?box=${encodeURIComponent(box)}` : ''))
     },
     async statistics(body: InterpretRequest) {
       return api.post(`${base}/statistics`, body)
@@ -257,8 +257,8 @@ export function createProjectSource(projectId: string, slideId: string, selected
       }))
     },
     selectResult(jobId) { preferredId = jobId },
-    async getVector(jobId) {
-      return api.artifact<VectorPayload>(`/projects/${projectId}/jobs/${jobId}/vector`)
+    async getVector(jobId, box) {
+      return api.artifact<VectorPayload>(`/projects/${projectId}/jobs/${jobId}/vector` + (box ? `?box=${encodeURIComponent(box)}` : ''))
     },
     async interpret(body: InterpretRequest) {
       return api.post(`${slideBase}/interpret`, body)

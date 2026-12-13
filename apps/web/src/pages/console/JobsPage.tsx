@@ -340,6 +340,7 @@ export default function JobsPage() {
                   render: (row) => (
                     <span className="font-mono text-xs uppercase text-ink-500">
                       {row.actual_device?.backend==='rocm' ? 'AMD GPU' : row.requested_device==='cuda' ? 'GPU' : 'CPU'}
+                      {row.actual_device?.workers && row.actual_device.workers.length > 1 ? ` × ${row.actual_device.workers.length}` : ''}
                     </span>
                   ),
                 },

@@ -63,6 +63,9 @@ def run(ctx):
     settings = get_settings()
     if not settings.research_models_enabled or not settings.hovernext_base_url:
         raise RuntimeError("未启用真实研究细胞模型，不使用规则替代其分型结果")
+    if ctx.params.get("_whole_slide_streaming") and not ctx.roi:
+        from . import tiled_nuclei
+        return tiled_nuclei.run(ctx)
     if ctx.roi and ctx.roi.get("type") == "polygon":
         raise RuntimeError("细胞模型目前支持矩形 ROI")
     x0, y0, x1, y1 = roi_bounds(ctx.roi, ctx.width0, ctx.height0)

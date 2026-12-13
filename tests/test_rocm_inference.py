@@ -28,7 +28,10 @@ def test_offline_gpu_api_worker():
     from sqlalchemy import inspect
     assert not inspect(engine).get_table_names()
     raw=tifffile.imread(os.environ["TEST_GPU_PATCH"])
-    assert raw.shape==(512,512,3) and raw.dtype==np.uint8
+    coop = os.getenv("TEST_GPU_COOP") == "1"
+    if not coop:
+        assert raw.shape==(512,512,3)
+    assert raw.ndim == 3 and raw.shape[2] == 3 and raw.dtype==np.uint8
 
     Base.metadata.create_all(engine)
     path="/data/models/presets/tissue_semantic/pretrained/model.pth"
@@ -43,7 +46,7 @@ def test_offline_gpu_api_worker():
      u=User(username="qa",password_hash="unused")
      project=Project(name='gpu QA')
      db.add_all([m,project,u]);db.flush()
-     s=Slide(project_id=project.id,name="public",state="ready",width0=512,height0=512,source_path=os.environ['TEST_GPU_PATCH'])
+     s=Slide(project_id=project.id,name="public",state="ready",width0=raw.shape[1],height0=raw.shape[0],source_path=os.environ['TEST_GPU_PATCH'])
      v=ModelVersion(model_id=m.id,version="seed-1.0",source="trained",weights_path=path,params_json=dict(labels=info['labels'],arch='resnet18',input_size=224,patch_size_level0=64))
      db.add_all([s,v,Membership(project_id=project.id,user_id=u.id,role='researcher')]);db.flush()
      db.add(Deployment(name="base",device="cpu",endpoint="cpu",state="healthy",model_version_id=v.id))
@@ -55,6 +58,13 @@ def test_offline_gpu_api_worker():
      app.dependency_overrides[get_current_user]=lambda:u
      app.dependency_overrides[get_db]=lambda:db
      client=TestClient(app)
+     if coop:
+      import time
+      Path("/qa/owner").touch()
+      for _ in range(180):
+       if Path("/qa/peer").exists():break
+       time.sleep(.5)
+      assert Path("/qa/peer").exists()
      if "tissue_semantic" in tasks:
       samples=[raw[y:y+64,x:x+64] for y in range(0,512,64) for x in range(0,512,64)]
       a=load_bundle(v,'cpu')[0].predict_proba(samples,64)
@@ -71,8 +81,8 @@ def test_offline_gpu_api_worker():
       assert np.allclose(a,b,atol=1e-4)
      for kind in tasks:
       loop.heartbeat(db)
-      scope={'type':'whole_slide'} if stream or kind in ['tissue_semantic','tumor_heatmap','patch_index'] else dict(type='rect',geometry=dict(min_x=0,min_y=0,max_x=384,max_y=384))
-      res=client.post(f"/projects/{project.id}/slides/{s.id}/jobs",json={"kind":kind,"scope":scope,"device":"cpu","params":{"whole_slide_streaming":stream, "patch_size":128}})
+      scope={'type':'whole_slide'} if coop or stream or kind in ['tissue_semantic','tumor_heatmap','patch_index'] else dict(type='rect',geometry=dict(min_x=0,min_y=0,max_x=384,max_y=384))
+      res=client.post(f"/projects/{project.id}/slides/{s.id}/jobs",json={"kind":kind,"scope":scope,"device":"cpu","params":{"whole_slide_streaming":stream, "patch_size":16 if coop else 128}})
       assert res.status_code==202,(kind,res.status_code,res.text[:400])
       key=res.json()['id']
       db.expire_all()
@@ -97,6 +107,22 @@ def test_offline_gpu_api_worker():
       assert (Path(j.artifact_dir)/'summary.json').is_file()
       if kind != 'patch_index':
        assert (Path(j.artifact_dir)/'manifest.json').is_file()
+      if coop:
+       blocks=j.result_json['gpu_blocks']
+       print('verified parallel blocks',kind,blocks)
+       assert len(blocks)>=2 and all(n>0 for n in blocks.values())
+       if kind=='nuclei_segmentation':
+        assert sum(blocks.values())==j.result_json['tiling']['chunks']
+        from app.services.jobview import read_vector
+        from app.services.analysis.tiled_nuclei import instances
+        cells=list(instances(j, read_vector(j)))
+        assert len(cells)==j.result_json['total_nuclei']==sum(r['count'] for r in j.result_json['counts'])
+        assert len({x['id'] for x in cells})==len(cells)
+        reply=client.get(f"/projects/{project.id}/jobs/{key}/vector?box=0,0,512,512")
+        assert reply.status_code==200
+        visible=reply.json()
+        assert visible['tiled'] and not visible['sampled']
+        assert len(visible['instances'])==sum(x['centroid'][0]<512 and x['centroid'][1]<512 for x in cells)
       if kind=='nuclei_segmentation':
        assert '@cuda' in j.algorithm_version
        print('verified nuclei',j.result_json['total_nuclei'])
