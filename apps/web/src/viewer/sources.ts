@@ -81,6 +81,7 @@ function normalizeResult(raw: Record<string, any>): JobResult {
     created_at: raw.created_at,
     kind: String(raw.kind),
     state: typeof raw.state === 'string' ? raw.state : undefined,
+    model_version_id: raw.model_version_id ?? null,
     algorithm_version: raw.algorithm_version ?? null,
     device: (raw.device as Record<string, unknown>) ?? null,
     summary: (raw.summary as Record<string, any>) ?? null,
@@ -234,7 +235,7 @@ export function createProjectSource(projectId: string, slideId: string, selected
             const path = `/projects/${projectId}/jobs/${id}/result`
             const detail = await (id === preferredId ? api.get : api.artifact)<Record<string, any>>(path)
             const brief = list.find(item => item.id === id)
-            return normalizeResult({ ...detail, created_at: brief?.created_at, job_id: detail.job_id || id, kind: detail.kind || kind })
+            return normalizeResult({ ...detail, model_version_id: detail.model_version_id ?? brief?.model_version_id, created_at: brief?.created_at, job_id: detail.job_id || id, kind: detail.kind || kind })
           } catch (error) {
             // Never silently replace a selected historical run with another result.
             if (id === preferredId) throw error

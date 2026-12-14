@@ -6,7 +6,7 @@ from PIL import Image
 from sqlalchemy import select
 from app.core.errors import AppError
 from app.models.entities import ModelVersion,MLModel,TrainingRun
-from app.models.lifecycle import EvaluationRun,DatasetRevision,ModelProfile,ModelRelease,PortalModelBinding
+from app.models.lifecycle import EvaluationRun,DatasetRevision,ModelProfile,ModelRelease,PortalModelBinding,ModelEdition
 from app.services.dataset_versions import sha
 from app.services.lifecycle_training import verified_revision,load_trained,VersionedSamples
 from app.services.model_catalog import check_version
@@ -140,8 +140,9 @@ def rollback(db,row,expected_generation):
     row.state='rolled_back';row.checks={**row.checks,'rollback_target':prior.id if prior else 'original-configured-model'}
     binding.release_id=prior.id if prior else None;binding.generation+=1;db.commit();return binding
 
-# Only these two core workbench tasks execute trained checkpoints on project slides.
-SLIDE_TRAINED_KINDS = {"tissue_semantic", "tumor_heatmap"}
+# These tasks have project-slide adapters for the trained checkpoint.
+# Stain and nuclei fine-tunes still require the separate preview pipeline.
+SLIDE_TRAINED_KINDS = SUPPORTED
 
 
 def analysis_options(db, environment):
@@ -155,8 +156,6 @@ def analysis_options(db, environment):
         # Preview-only releases cannot be run against arbitrary user slides.
         if kind in tune.SPECS:
             current = next(iter(versions), None)
-        elif kind not in SLIDE_TRAINED_KINDS:
-            versions = [v for v in binding["versions"] if v["state"] != "rolled_back"]
         options[kind] = dict(model_environment=environment, current_model=current, model_versions=versions)
 
     # Explicit trials run under the demo release, never via a production binding.
@@ -181,6 +180,14 @@ def analysis_options(db, environment):
             versions.append(dict(model_version_id=vid, release_id=release_id, state=state,
                                  version=number, model_name=model, training_name=name,
                                  weights_sha256=digest, origin="published", environment=env))
+    # Use the same V numbers as the catalog, including legacy training runs.
+    entries = [v for item in options.values() for v in item["model_versions"]]
+    ids = {v["model_version_id"] for v in entries}
+    if ids:
+        editions = {row.version_id: row.number for row in db.scalars(
+            select(ModelEdition).where(ModelEdition.version_id.in_(ids)))}
+        for entry in entries:
+            entry["number"] = editions.get(entry["model_version_id"])
     return options
 
 

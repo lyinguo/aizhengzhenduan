@@ -8,7 +8,7 @@ function compile(file,imports={}){
 }
 
 const steps=compile('apps/web/src/lib/releaseSteps.ts')
-for(const kind of ['tissue_semantic','tumor_heatmap']){
+for(const kind of ['tissue_semantic','tumor_heatmap','fine_tissue','lung_segmentation']){
  assert.equal(steps.canAnalyze(kind),true)
  assert.equal(steps.pendingRelease({kind,state:'listed'}),false)
  assert.equal(steps.pendingRelease({kind,state:'approved'}),true)

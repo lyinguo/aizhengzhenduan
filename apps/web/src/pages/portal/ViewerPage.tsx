@@ -8,13 +8,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { PanelRightOpen } from 'lucide-react'
 import { api, ApiError } from '../../lib/api'
-import { analysisIssue, analysisRegion, analysisStatus, isAnalysisBusy } from '../../viewer/analysisRequest'
+import { analysisVersions, analysisIssue, analysisRegion, analysisStatus, isAnalysisBusy } from '../../viewer/analysisRequest'
 import { useModelJobs } from '../../viewer/useModelJobs'
 import { useTaskFeed } from '../../components/TaskNotifications'
 import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
 import InfoBar from '../../viewer/InfoBar'
 import ModelTabs from '../../viewer/ModelTabs'
-import { analysisName, slideLabel } from '../../lib/clinicalPresentation'
+import { analysisName, slideLabel, modelCategory } from '../../lib/clinicalPresentation'
 import { modelHistory, resultFileName } from '../../viewer/resultSelection'
 import { resolveModel, primaryModels, isBaseKind } from '../../viewer/modelSelection'
 import { savedResultCoverage, showSavedResult } from '../../viewer/overlayGeometry'
@@ -117,10 +117,12 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
   const savedKind = !modelKey && (requestedResult?.kind || (!isProject &&
     primaryModels(models).find(model => results.some(item => item.kind === model.kind))?.kind))
   const selectedModel = resolveModel(models, savedKind || modelKey)
-  // Old specialist links may open their saved outputs, never change the analysis task behind a base tab.
-  const activeModel = selectedModel && !isBaseKind(selectedModel.kind) && !loading &&
+  // Specialist tasks stay under their parent card. The portal remains read-only.
+  const projectTask = (kind: string) => isBaseKind(modelCategory(kind))
+  const historyOnlyKind = selectedModel && !(isProject ? projectTask(selectedModel.kind) : isBaseKind(selectedModel.kind))
+  const activeModel = selectedModel && historyOnlyKind && !loading &&
     !results.some(item => item.kind === selectedModel.kind) ? primaryModels(models)[0] : selectedModel
-  const historicalOnly = Boolean(activeModel && !isBaseKind(activeModel.kind))
+  const historicalOnly = Boolean(historyOnlyKind && activeModel === selectedModel)
 
   const records = useMemo(() => modelHistory(history, activeModel?.kind || ''), [history, activeModel?.kind])
   const handleModelSelect = useCallback(
@@ -309,6 +311,13 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     }catch(err){if(currentSource.current===source)setJobError('刷新模型版本失败：'+errorMessage(err))}
     finally{if(currentSource.current===source)setRefreshingModels(false)}
   }
+  // Returning from the release center should not require a full page reload.
+  useEffect(() => {
+    if (!isProject || !source?.getKinds || kindsLoading) return
+    const refresh = () => { if (!document.hidden) void handleRefreshModels() }
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [source, isProject, refreshingModels, kindsLoading])
   const [jobError, setJobError] = useState<string | null>(null)
   const currentSource = useRef(source)
   currentSource.current = source
@@ -378,7 +387,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     lastActive.current = [...active]
     for (const item of feed?.items || []) {
       if (item.project_id === projectId && item.slide_id === slideParam &&
-          item.state === 'succeeded' && isBaseKind(item.kind)) changed.push(item.id)
+          item.state === 'succeeded' && projectTask(item.kind)) changed.push(item.id)
     }
     const missing = changed.filter(id => !savedIds.has(id) && !refreshed.current.has(id))
     if (!missing.length) return
@@ -399,7 +408,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
   }
 
   const handleCreateJob = (body: JobCreate) => {
-    if (!isBaseKind(body.kind)) return
+    if (!projectTask(body.kind) || body.kind !== activeModel?.kind) return
     setJobError(null)
     stopPlayback()
     void submit(body)
@@ -709,6 +718,9 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
             return { status: t(analysisStatus(job, kind, null, creating)) + progress }
           }
           const config = kinds.find(item => item.kind === kind)
+          // A one-click default would bypass the version picker for this card.
+          if (kinds.some(item => modelCategory(item.kind) === modelCategory(kind) &&
+              (item.kind !== kind || analysisVersions(item).alternatives.length))) return {}
           const region = { x: 0, y: 0, width: slide.width, height: slide.height }
           if (!config || roi || refreshingModels || analysisIssue(config, region, slide, 'whole_slide')) return {}
           return { start: () => {
@@ -737,14 +749,27 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
 
       {historicalOnly ? <p role="status" className="border-b border-sand-300 px-3 py-2 text-sm text-ink-600">
         {t('专项历史结果')} · {t(activeModel?.title || '')}
-      </p> : isProject && slide ? !pendingJob && kindsLoading ? <div className="p-3"><Spinner label={t('正在检查模型与分析权限…')} /></div> : kinds.length || pendingJob ? <ProjectPanel
+      </p> : isProject && slide ? kindsLoading ? <div className="p-3"><Spinner label={t('正在检查模型与分析权限…')} /></div> : kinds.length || pendingJob ? <ProjectPanel
         key={`${source?.mode}:${source?.slideId}:${activeModel?.kind}`}
         kinds={kinds} defaultKind={activeModel?.kind || ''} roi={roi} slide={slide}
         creating={creatingJob} pendingJob={pendingJob} result={result} error={jobError || jobQueryError}
         onRefreshModels={()=>void handleRefreshModels()} refreshingModels={refreshingModels}
         onCancelJob={()=>void handleCancelJob()} cancellingJob={cancellingJob}
         checkingJob={checkingJob}
-        requestedVersion={searchParams.get('model_version_id') || undefined}
+        requestedVersion={searchParams.get('model_version_id') || (requestedJob && result?.model_version_id) || undefined}
+        onChooseVersion={(kind, id) => {
+          const target = models.find(m => m.kind === kind)
+          if (!target || modelCategory(kind) !== modelCategory(activeModel?.kind || '')) return
+          stopPlayback()
+          setJobError(null)
+          const next = new URLSearchParams(searchParams)
+          next.set('model', target.key)
+          if (id) next.set('model_version_id', id)
+          else next.delete('model_version_id')
+          next.delete('analysis_job')
+          source?.selectResult?.(null)
+          navigate({search:'?' + next.toString(), hash:location.hash}, {replace:true})
+        }}
         onCreateJob={handleCreateJob} onUseSavedRegion={region => { stopPlayback(); setRoi(region); setRoiTool(false) }}
         onExportJob={handleExportJob} exporting={exporting} canExport={Boolean(result)}
       /> : kindsError ? <ErrorNotice error={kindsError} /> : <EmptyState title={t('暂无可用模型')} /> : null}

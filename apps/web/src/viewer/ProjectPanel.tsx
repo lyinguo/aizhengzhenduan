@@ -6,6 +6,7 @@ import { Button, Field, Select, Spinner } from '../components/ui'
 import { analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, savedAnalysisRegion, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
 import { savedResultLabel } from './overlayGeometry'
 import type { JobBrief, JobCreate, JobKindItem, JobResult, RoiRect, ViewerSlide } from './types'
+import { clinicalTask, modelCategory } from '../lib/clinicalPresentation'
 import { t, useI18n } from '../lib/i18n'
 
 interface ProjectPanelProps {
@@ -29,10 +30,11 @@ interface ProjectPanelProps {
   cancellingJob?: boolean
   checkingJob?: boolean
   requestedVersion?: string
+  onChooseVersion?: (kind: string, id: string) => void
 }
 
 export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating, pendingJob, onCreateJob,
-  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onUseSavedRegion, onRefreshModels, refreshingModels = false, onCancelJob, cancellingJob = false, checkingJob = false, requestedVersion }: ProjectPanelProps) {
+  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onUseSavedRegion, onRefreshModels, refreshingModels = false, onCancelJob, cancellingJob = false, checkingJob = false, requestedVersion, onChooseVersion }: ProjectPanelProps) {
   useI18n()
   const kind = defaultKind
   const [scope, setScope] = useState<'whole_slide' | 'rect'>('whole_slide')
@@ -41,16 +43,32 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   const { defaultVersion, alternatives } = analysisVersions(current)
   const [choice, setChoice] = useState<{kind: string; id: string} | null>(null)
   useEffect(() => { setChoice(null) }, [kind, requestedVersion])
-  const requested = choice?.kind === kind ? choice.id : requestedVersion
+  const groups = kinds.filter(item => modelCategory(item.kind) === modelCategory(kind))
+    .sort((a,b) => Number(a.kind !== modelCategory(kind)) - Number(b.kind !== modelCategory(kind)))
+    .map(item => {
+      const { defaultVersion, alternatives } = analysisVersions(item)
+      const versions = defaultVersion ? [defaultVersion, ...alternatives] : alternatives
+      return { kind: item.kind, versions, defaultVersion }
+    }).filter(group => group.versions.length)
+  const multiple = groups.length > 1 || alternatives.length > 0 || groups.some(group => group.kind !== kind)
+  const actual = pendingJob?.model_version_id
+  const requested = choice?.kind === kind ? choice.id : requestedVersion || requestedAnalysisVersion(current, actual || undefined)
   const version = requestedAnalysisVersion(current, requested)
   const unavailable = Boolean(requested && !version)
   const selected = alternatives.find(v => v.model_version_id === version) || defaultVersion
   const environment = selected?.environment || current?.model_environment || 'production'
   const versionLabel = (v: NonNullable<typeof defaultVersion>) => {
-    if (v.origin === 'installed') return [t('预置版本'), v.version.includes('@') ? v.model_name : v.version].join(' · ')
-    const label = v.environment === 'portal_demo' ? '门户试用' : '已上架训练版本'
-    return [t(label), v.training_name || v.model_name, v.version].filter(Boolean).join(' · ')
+    const number = v.number || (/^v\d+$/i.test(v.version) ? v.version : '')
+    if (v.origin === 'installed') return [t('预置版本'), number].filter(Boolean).join(' · ')
+    const name = v.training_name || v.model_name
+    return [t(v.environment === 'portal_demo' ? '门户试用' : '已上架'), number || v.version, name].filter(Boolean).join(' · ')
   }
+  const choose = (id: string) => {
+    const target = groups.find(group => group.versions.some(v => v.model_version_id === id))
+    if (onChooseVersion) onChooseVersion(target?.kind || kind, id)
+    else setChoice({kind, id})
+  }
+  const differentResult = result?.kind === kind && result.model_version_id && selected && result.model_version_id !== selected.model_version_id
   const streaming = scope==='whole_slide' && current?.supports_whole_slide_streaming
   const gpu = Boolean((streaming ? current?.streaming_devices : current?.available_devices)?.includes('cuda'))
   const region = analysisRegion(scope, roi, slide)
@@ -81,7 +99,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   const submit = (reuse = true) => {
     if (busy || issue || unavailable || !region) return
     if (!reuse && !window.confirm(t('重新识别将新建任务，已有结果会保留。确认继续？'))) return
-    onCreateJob({...analysisBody(kind, scope, region), reuse_existing:reuse, model_version_id:version || (alternatives.length ? defaultVersion?.model_version_id : undefined),
+    onCreateJob({...analysisBody(kind, scope, region), reuse_existing:reuse, model_version_id:version || (multiple ? defaultVersion?.model_version_id : undefined),
       params:{model_environment:environment,whole_slide_streaming:scope==='whole_slide'&&Boolean(current?.supports_whole_slide_streaming)}})
   }
   return <section id="model-analysis-controls" aria-label={t('模型识别控制栏')} className="space-y-3 border-b border-sand-300 bg-pine-50/60 p-3">
@@ -96,15 +114,16 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       </Select></Field>
       <Field label={t('模型版本')}>
         <Select aria-label={t('模型版本')} value={unavailable ? 'unavailable' : version || defaultVersion?.model_version_id || ''}
-          disabled={busy || (!alternatives.length && !unavailable)} onChange={event => setChoice({kind, id: event.target.value})}>
+          disabled={busy || (!multiple && !unavailable)} onChange={event => choose(event.target.value)}>
           {unavailable && <option value="unavailable" disabled>{t('所选版本不可用，请重新选择')}</option>}
-          <option value={defaultVersion?.model_version_id || ''}>
-            {defaultVersion ? versionLabel(defaultVersion) : t('当前配置模型（资源未核验）')}
-            {defaultVersion && alternatives.length > 0 ? ' · ' + t('默认') : ''}
-          </option>
-          {alternatives.map(v => <option value={v.model_version_id} key={v.model_version_id}>
-            {versionLabel(v)}
-          </option>)}
+          {!defaultVersion && <option value="">{t('当前配置模型（资源未核验）')}</option>}
+          {groups.map(group => {
+            const task = clinicalTask(group.kind, t)
+            const options = group.versions.map(v => <option value={v.model_version_id} key={v.model_version_id}>
+              {task} · {versionLabel(v)}{v === group.defaultVersion && group.versions.length > 1 ? ' · ' + t('默认') : ''}
+            </option>)
+            return groups.length > 1 ? <optgroup label={task} key={group.kind}>{options}</optgroup> : options
+          })}
         </Select>
       </Field>
       <Button size="sm" variant="primary" onClick={() => submit()} loading={creating} disabled={busy || unavailable || Boolean(issue) || (scope === 'rect' && current?.supports_roi === false)}
@@ -114,14 +133,17 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
     </div>
     {unavailable ? (
       <p role="alert" className="text-xs text-coral-600">{t('所选版本不可用，请重新选择')}</p>
+    ) : differentResult ? (
+      <p role="status" className="text-xs text-pine-700">{t('当前显示的是其他版本的历史结果，请点击识别查看所选版本。')}</p>
     ) : selected?.environment === 'portal_demo' ? (
       <p className="text-xs text-pine-700">{t('本次试用门户版本，不更改正式分析默认模型。')}</p>
-    ) : alternatives.length > 0 ? (
+    ) : multiple ? (
       <p className="text-xs text-ink-500">{t('选择仅用于本次识别，不更改默认模型或历史结果。')}</p>
-    ) : null}
+    ) : defaultVersion ? <p className="text-xs text-ink-500">{t('当前仅有一个可用于切片识别的版本。')}</p> : null}
     {scope === 'whole_slide' && !issue && kinds.some(item => item.kind === 'nuclei_segmentation' && item.supports_whole_slide_streaming) && ['nuclei_segmentation', 'tissue_semantic', 'tumor_heatmap'].includes(kind) ? <p className="text-xs text-ink-500">{t('后台自动分块，空闲 GPU 可协同处理大切片。')}</p> : null}
     <details className="text-xs text-ink-500"><summary className="cursor-pointer font-medium text-pine-700">{t('更多设置与模型信息')}</summary>
     <div className="mt-3 flex flex-wrap items-end gap-2 text-xs">
+      {selected && <span>{t('所选权重')} · {selected.training_name || selected.model_name} · {selected.version}</span>}
       {result && <Button size="sm" variant="secondary" disabled={busy || unavailable || Boolean(issue)}
         onClick={() => submit(false)}>{t('强制重新识别')}</Button>}
       <Button size="sm" variant="secondary" disabled={busy||!onRefreshModels} loading={refreshingModels} onClick={onRefreshModels}>{t('刷新可用版本')}</Button>

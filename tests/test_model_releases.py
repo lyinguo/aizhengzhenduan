@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from app.core.errors import AppError
 from app.models.entities import TrainingRun,ModelVersion,MLModel
-from app.models.lifecycle import EvaluationRun,ModelRelease
+from app.models.lifecycle import EvaluationRun,ModelRelease,ModelEdition
 from app.services import lifecycle_training as training
 from app.services import lifecycle_evaluation as evaluation
 from app.services import model_releases as release
@@ -160,3 +160,43 @@ def test_select_listed_for_one_slide_without_switching_defaults(tmp_path, monkey
         with pytest.raises(AppError) as failure:
             release.resolve_release_version(db, body.kind, environment, vid)
         assert failure.value.code == "EVALUATION_REQUIRED"
+
+
+def test_specialists_are_explicit_trials_only(tmp_path, monkeypatch):
+    sessions, _ = setup(tmp_path, monkeypatch)
+    with sessions() as db:
+        model = db.query(MLModel).first()
+        for ordinal, kind in enumerate(("fine_tissue", "lung_segmentation", "virtual_shg", "virtual_her2", "nuclei_segmentation"), 1):
+            version = ModelVersion(model_id=model.id, version=kind, source="trained", status="evaluated")
+            db.add(version)
+            db.flush()
+            db.add(ModelEdition(model_id=model.id, version_id=version.id, ordinal=ordinal))
+            evaluation = EvaluationRun(model_version_id=version.id, dataset_revision_id="test",
+                                       state="passed", created_by="admin")
+            db.add(evaluation)
+            db.flush()
+            row = ModelRelease(kind=kind, model_version_id=version.id, evaluation_id=evaluation.id,
+                               environment="portal_demo", state="listed", created_by="admin",
+                               checks={"publish_smoke": {"api_smoke": True}})
+            db.add(row)
+            db.flush()
+            def choices():
+                entry = release.analysis_options(db, "production")[kind]
+                assert not entry["current_model"] or entry["current_model"]["model_version_id"] != version.id
+                return [v for v in entry["model_versions"] if v["model_version_id"] == version.id]
+
+            if kind in ("fine_tissue", "lung_segmentation"):
+                assert choices()[0]["number"] == f"V{ordinal}"
+                assert choices()[0]["environment"] == "portal_demo"
+                row.state = "published"
+                db.flush()
+                assert choices()[0]["state"] == "published"
+                version.status = "archived"
+                db.flush()
+                assert not choices()
+                version.status = "evaluated"
+                row.state = "rolled_back"
+                db.flush()
+            assert not choices()
+            with pytest.raises(AppError):
+                release.resolve_release_version(db, kind, "portal_demo", version.id)

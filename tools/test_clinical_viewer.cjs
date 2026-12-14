@@ -11,7 +11,7 @@ const i18n={t:v=>v,useI18n:()=>({locale:'zh'})},ui=compile('components/ui.tsx',{
 let slots=[],cursor=0
 const hooks={...React,useEffect:()=>{},useState:initial=>{const i=cursor++;if(!(i in slots))slots[i]=typeof initial==='function'?initial():initial;return [slots[i],value=>{slots[i]=typeof value==='function'?value(slots[i]):value}]}}
 const logic=compile('viewer/analysisRequest.ts'),geometry=compile('viewer/overlayGeometry.ts')
-const Panel=compile('viewer/ProjectPanel.tsx',{'react':hooks,'../components/ui':ui,'../lib/i18n':i18n,'./analysisRequest':logic,'./overlayGeometry':geometry}).default
+const Panel=compile('viewer/ProjectPanel.tsx',{'../lib/clinicalPresentation':compile('lib/clinicalPresentation.ts',{}),'react':hooks,'../components/ui':ui,'../lib/i18n':i18n,'./analysisRequest':logic,'./overlayGeometry':geometry}).default
 function walk(node,includeClosed=false,rows=[]){
  if(Array.isArray(node)){node.forEach(child=>walk(child,includeClosed,rows));return rows}
  if(!React.isValidElement(node))return rows
@@ -121,6 +121,25 @@ walk(render(trialProps)).find(row=>row.type===ui.Button).props.onClick()
 assert.equal(submissions.at(-1).model_version_id,'seed')
 assert.equal(submissions.at(-1).params.model_environment,'production')
 
+// A specialist is a separate task with its own version and history, under one of five cards.
+const fineBase={...base,model_version_id:'fine-base'}
+const fineTrial={...listed,model_version_id:'fine-v2'}
+const fineKind={...tissue,kind:'fine_tissue',current_model:fineBase,model_versions:[fineBase,fineTrial]}
+const switches=[]
+const grouped={...trialProps,kinds:[...trialProps.kinds,fineKind,kind],onChooseVersion:(...args)=>switches.push(args)}
+const selector=versionField(render(grouped))
+assert.deepEqual(walk(selector).filter(x=>x.type==='option').map(x=>x.props.value),['seed','listed-id','fine-base','fine-v2'])
+const countBefore=submissions.length
+selector.props.onChange({target:{value:'fine-v2'}})
+assert.deepEqual(switches,[['fine_tissue','fine-v2']])
+assert.equal(submissions.length,countBefore)
+const fineView=render({...grouped,defaultKind:'fine_tissue',requestedVersion:'fine-v2'})
+walk(fineView).find(x=>x.type===ui.Button).props.onClick()
+assert.equal(submissions.at(-1).kind,'fine_tissue')
+assert.equal(submissions.at(-1).params.model_environment,'portal_demo')
+assert.equal(submissions.at(-1).model_version_id,'fine-v2')
+assert.ok(walk(render({...grouped,defaultKind:'fine_tissue',requestedVersion:'listed-id'})).find(x=>x.type===ui.Button).props.disabled)
+slots=[]
 if(process.env.LIVE_MODEL_BINDINGS){
  const kinds=JSON.parse(process.env.LIVE_MODEL_BINDINGS)
  for(const entry of types.DEFAULT_MODELS){
@@ -128,10 +147,11 @@ if(process.env.LIVE_MODEL_BINDINGS){
   assert.ok(cur.current_model)
   const field=versionField(render({defaultKind:entry.kind,kinds}))
   assert.equal(field.props.value,cur.current_model.model_version_id)
-  assert.equal(field.props.disabled,true)
-  assert.equal(walk(field).filter(e=>e.type==='option').length,1)
+  const options=walk(field).filter(e=>e.type==='option')
+  assert.equal(field.props.disabled,options.length===1)
+  assert.equal(new Set(options.map(o=>o.props.value)).size,options.length)
  }
- console.log('PASS: five production bindings each have one distinct option in their own field')
+ console.log('PASS: five production cards expose distinct compatible versions')
 }
 console.log('PASS: five fixed primary tabs, version-only selection, explicit whole-slide/version submission, busy progress and cancellation')
 
