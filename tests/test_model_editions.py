@@ -6,7 +6,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from app.core.db import Base
 from app.models.entities import MLModel, ModelVersion, TrainingRun
-from app.models.lifecycle import ModelEdition
+from app.models.lifecycle import LocalPreset, ModelEdition
 from app.routers import lifecycle_models as api
 from app.services.model_editions import reserve, index_existing, history
 from app.services.dataset_versions import sha
@@ -128,3 +128,27 @@ def test_two_training_outputs_and_replay_are_independent(tmp_path,monkeypatch):
         assert sha(path)==original==rows[1]['weights_sha256']
         assert all(r['original']==r['number'] and r['dataset_version']=='v1'
                    and r['revision_id']==revision and r['metrics']['validation'] for r in rows[:2])
+
+
+def test_history_preserves_both_preset_bindings_only_on_shared_version(lifecycle_app):
+    client, db, _ = lifecycle_app
+    client.app.include_router(api.router, prefix='/api/v1')
+    model = MLModel(key='shared', name='classifier', task='classification')
+    db.add(model)
+    db.flush()
+    for number in ('V1', 'V2'):
+        version = ModelVersion(model_id=model.id, version=number,
+                               params_json={'lifecycle_kind': 'tissue_semantic'})
+        db.add(version)
+        db.flush()
+        if number == 'V1':
+            for kind in ('tissue_semantic', 'tumor_heatmap'):
+                db.add(LocalPreset(kind=kind, version_id=version.id, directory='/models/' + kind, evidence={}))
+    db.commit()
+    response = client.get('/api/v1/lifecycle/version-history')
+    assert response.status_code == 200
+    rows = [r for r in response.json()['items'] if r['model_id'] == model.id]
+    assert len(rows) == 2
+    assert rows[0]['number'] == 'V2' and rows[0]['preset_kinds'] == []
+    assert rows[1]['number'] == 'V1' and rows[1]['preset_kinds'] == ['tissue_semantic', 'tumor_heatmap']
+    assert rows[1]['weights_path'].startswith('/models/tissue_semantic/')

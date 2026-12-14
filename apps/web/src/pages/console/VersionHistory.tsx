@@ -4,6 +4,8 @@ import { Button, Card, ErrorNotice, SectionTitle } from '../../components/ui'
 import { api } from '../../lib/api'
 import { t, useI18n } from '../../lib/i18n'
 import { lifecycleState } from '../../lib/lifecycleState'
+import { analysisName } from '../../lib/clinicalPresentation'
+import { coreKinds } from '../../lib/releaseSteps'
 import { evaluationUrl } from '../../lib/evaluationSelection'
 
 type Edition = {
@@ -11,7 +13,8 @@ type Edition = {
   model_id: string
   model_name: string
   number: string
-  kind: string
+  kind: string | null
+  preset_kinds?: string[]
   status: string
   original?: string
   version_id?: string
@@ -35,6 +38,14 @@ type Edition = {
   tag_revision: number
   taggable: boolean
 }
+function editionKinds(row: Edition) {
+  const kinds = [row.kind, ...(row.preset_kinds ?? [])].filter((k): k is string => !!k)
+  return [...new Set(kinds)]
+}
+
+const kindName = (kind: string) => t(analysisName(kind, kind))
+const rank = (kind: string) => coreKinds.includes(kind) ? coreKinds.indexOf(kind) : coreKinds.length
+
 const input = 'min-w-0 rounded-lg border border-sand-300 bg-white p-2 text-sm'
 const splitTags = (text: string) =>
   text
@@ -191,6 +202,7 @@ export default function VersionHistory() {
   useI18n()
   const [query, setQuery] = useSearchParams()
   const model = query.get('model_id') || ''
+  const kind = model ? '' : query.get('kind') || ''
   const [tag, setTag] = useState('')
   const [rows, setRows] = useState<Edition[] | null>(null)
   const [error, setError] = useState<unknown>()
@@ -226,11 +238,19 @@ export default function VersionHistory() {
     const timer = setInterval(() => void load().catch(setError), 4000)
     return () => clearInterval(timer)
   }, [polling, load])
-  const models = Array.from(new Map((rows || []).map((r) => [r.model_id, r.model_name])))
-  const tags = Array.from(new Set((rows || []).flatMap((r) => r.disease_tags))).sort()
-  const visible = (rows || []).filter(
-    (r) => (!model || r.model_id === model) && (!tag || !tags.includes(tag) || r.disease_tags.includes(tag)),
-  )
+  const editions = rows ?? []
+  const kinds = [...new Set(editions.flatMap(editionKinds))].sort((a, b) => rank(a) - rank(b))
+  const models = [...new Map(editions.map(r => [r.model_id, r.model_name]))].map(([id, name]) => {
+    const versions = editions.filter(r => r.model_id === id)
+    const supported = [...new Set(versions.flatMap(editionKinds))].sort((a, b) => rank(a) - rank(b))
+    return { id, name, supported }
+  }).sort((a, b) => rank(a.supported[0]) - rank(b.supported[0]))
+  // Keep model-specific links and distinguish independent models in the same category.
+  const specificModels = models.filter(m => m.id === model || !m.supported.length ||
+    m.supported.some(k => models.some(other => other.id !== m.id && other.supported.includes(k))))
+  const tags = Array.from(new Set(editions.flatMap(r => r.disease_tags))).sort()
+  const visible = editions.filter(r => (!model || r.model_id === model) &&
+    (!kind || editionKinds(r).includes(kind)) && (!tag || !tags.includes(tag) || r.disease_tags.includes(tag)))
   const archive = async (r: Edition) => {
     if (r.status !== 'archived' && !window.confirm(t('确定归档此模型版本？'))) return
     setBusy(true)
@@ -250,15 +270,23 @@ export default function VersionHistory() {
         <select
           aria-label={t('筛选模型')}
           className={input + ' max-w-full'}
-          value={model}
-          onChange={(e) => setQuery(e.target.value ? { model_id: e.target.value } : {}, { replace: true })}
+          value={model || kind}
+          onChange={(e) => {
+            const value = e.target.value
+            setQuery(!value ? {} : kinds.includes(value) ? { kind: value } : { model_id: value }, { replace: true })
+          }}
         >
           <option value="">{t('全部模型')}</option>
-          {models.map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
+          {kinds.map(k => <option key={k} value={k}>{kindName(k)}</option>)}
+          {specificModels.length > 0 && (
+            <optgroup label={t('具体模型')}>
+              {specificModels.map(({ id, name, supported }) => (
+                <option key={id} value={id}>
+                  {supported.length ? supported.map(kindName).join(' / ') + ' · ' : ''}{name}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
         <select
           aria-label={t('筛选疾病标签')}
@@ -281,14 +309,20 @@ export default function VersionHistory() {
       {error ? <ErrorNotice error={error} /> : null}
       {!rows && !error ? <p>{t('加载中…')}</p> : null}
       {rows && !visible.length && <p>{t('暂无符合条件的版本')}</p>}
-      {models.map(([id, name]) => {
+      {models.map(({ id, name }) => {
         const list = visible.filter((r) => r.model_id === id)
         if (!list.length) return null
+        const functions = [...new Set(list.flatMap(editionKinds))].sort((a, b) => rank(a) - rank(b))
+        const heading = kind ? kindName(kind) : functions.map(kindName).join(' / ') || name
+        const distinguish = specificModels.some(m => m.id === id) && heading !== name
         return (
           <Card key={id} className="space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-semibold">{name}</h2>
-              <Link className="text-xs text-pine-700" to={'/console/catalog/' + id}>
+              <div className="min-w-0">
+                <h2 className="break-words font-semibold">{heading}</h2>
+                {distinguish && <p className="mt-1 break-words text-xs text-ink-500">{name}</p>}
+              </div>
+              <Link className="shrink-0 text-xs text-pine-700" to={'/console/catalog/' + id}>
                 {t('管理模型')}
               </Link>
             </div>
@@ -299,6 +333,11 @@ export default function VersionHistory() {
                   <span className="text-sm font-medium">
                     {row.preset ? t('原始预置模型') : row.task || row.original}
                   </span>
+                  {functions.length > 1 && (
+                    <span className="text-xs text-pine-700">
+                      {editionKinds(row).map(kindName).join(' / ')}{editionKinds(row).length > 1 && t('共用')}
+                    </span>
+                  )}
                   <span className="text-xs text-ink-500">
                     {t(row.status === 'running' ? '训练中' : lifecycleState(row.status))}
                   </span>
@@ -349,6 +388,7 @@ export default function VersionHistory() {
                 </div>
                 <details className="text-xs">
                   <summary className="cursor-pointer text-ink-500">{t('权重、训练参数与评估记录')}</summary>
+                  <p className="mt-2 break-words">{t('模型名称')} · {name}</p>
                   <p>{row.original}</p>
                   <p className="mt-2 break-all">{row.weights_path || t('暂无本地权重路径')}</p>
                   <p className="break-all">SHA-256 · {row.weights_sha256 || '—'}</p>

@@ -84,3 +84,33 @@ assert.match(form,/value="saved" selected=/)
 assert.doesNotMatch(form,/切换模型并使用此版本|待上传|版本不匹配|未保存版本/)
 assert.doesNotMatch(fineForm(query+'-stale'),/value="saved"/)
 console.log('PASS: verified local weights, default eligible data, explicit choice and stale response isolation')
+
+
+// The feature picker must match the five cards even when two share a single checkpoint.
+const editions = ['virtual_her2', 'virtual_shg', 'nuclei_segmentation', 'tissue_semantic'].map(kind => ({
+  id:kind, kind, model_id:kind+'-model', model_name:'technical-'+kind, number:'V1',
+  preset:true, status:'ready', metrics:{}, disease_tags:[], created_at:'2026-01-01T00:00:00Z',
+  preset_kinds:kind==='tissue_semantic' ? [kind,'tumor_heatmap'] : [kind]
+}))
+editions.push({...editions[3],id:'trained',number:'V2',preset:false,preset_kinds:[]})
+const history = query => view('VersionHistory','/console/model-versions'+query,{1:editions})
+const all = history('')
+const optionsHtml = all.split('</select>')[0].replace(/\s/g,'')
+const titles = ['组织分析','虚拟SHG成像','细胞核分析','HER2虚拟染色','肿瘤分析']
+let previous = -1
+for (const title of titles) {
+  const position = optionsHtml.indexOf(title)
+  assert.ok(position>previous, title)
+  previous=position
+}
+assert.equal(all.match(/<article/g).length,5)
+const tumor = history('?kind=tumor_heatmap')
+assert.match(tumor,/共用/)
+assert.match(tumor,/>V1</)
+assert.doesNotMatch(tumor,/>V2</)
+assert.match(tumor,/catalog\/tissue_semantic-model/)
+const shg = history('?model_id=virtual_shg-model')
+assert.match(shg,/虚拟 SHG 成像/)
+assert.match(shg,/technical-virtual_shg/)
+assert.doesNotMatch(shg,/technical-tissue_semantic/)
+console.log('PASS: version labels, exact shared preset, original model links and distinct history')

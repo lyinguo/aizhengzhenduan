@@ -124,7 +124,10 @@ def set_tags(db, version_id, values, expected):
 
 def history(db):
     # Avoid loading dataset manifests, image data and unbounded logs into the list.
-    presets = {p.version_id:p for p in db.scalars(select(LocalPreset))}
+    # One checkpoint can serve more than one card. Keep the exact version bindings.
+    presets = {}
+    for preset in db.scalars(select(LocalPreset).order_by(LocalPreset.kind)):
+        presets.setdefault(preset.version_id, {})[preset.kind] = preset
     names = dict(db.execute(select(Dataset.id, Dataset.name)).all())
     revisions = dict(db.execute(select(DatasetRevision.id, DatasetRevision.version)).all())
     latest = {}
@@ -144,7 +147,9 @@ def history(db):
         dataset = version.dataset_id if version else run.dataset_id if run else None
         revision = params.get("dataset_revision_id") or config.get("dataset_revision_id")
         metrics = (version.metrics_json or {}) if version else (run.metrics_json or {}) if run else {}
-        local = presets.get(item.version_id)
+        bindings = presets.get(item.version_id, {})
+        task_kind = params.get("lifecycle_kind") or config.get("task_kind") or kind
+        local = bindings.get(task_kind) or next(iter(bindings.values()), None)
         path = version.weights_path if version else None
         digest = version.weights_sha256 if version else None
         if local:
@@ -153,7 +158,7 @@ def history(db):
             digest = digest or local.evidence.get("weights_sha256")
         rows.append({
             "id":item.id, "model_id":item.model_id, "model_name":name,
-            "kind":params.get("lifecycle_kind") or config.get("task_kind") or kind,
+            "kind":task_kind, "preset_kinds":list(bindings),
             "number":item.number, "version_id":item.version_id, "original":version.version if version else None,
             "preset":bool(local or (version and (version.source=="pretrained" or params.get("runtime")))),
             "status":version.status if version else run.state if run else "deleted",
