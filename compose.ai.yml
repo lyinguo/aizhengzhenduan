@@ -11,7 +11,7 @@ services:
       LLAMA_API_KEY: ${REPORT_LLM_API_KEY:-}
     volumes:
       - ${REPORT_LLM_MODEL_PATH:-./runtime/report.gguf}:/models/report.gguf:ro
-    command: ["-m", "/models/report.gguf", "--host", "0.0.0.0", "--port", "8000", "--alias", "lamina-report", "--ctx-size", "8192", "--parallel", "1", "--threads", "8", "--threads-batch", "16", "--jinja", "--chat-template-kwargs", '{"enable_thinking":false}']
+    command: ["-m", "/models/report.gguf", "--host", "0.0.0.0", "--port", "8000", "--alias", "lamina-report", "--ctx-size", "8192", "--parallel", "1", "--threads", "8", "--threads-batch", "16", "--jinja", "--chat-template-kwargs", '{"enable_thinking":false}', "--sleep-idle-seconds", "${REPORT_LLM_IDLE_SECONDS:-60}"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
       interval: 15s
