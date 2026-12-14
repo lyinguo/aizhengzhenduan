@@ -4,6 +4,7 @@ import { ChevronRight, Eraser, Maximize2, BookmarkPlus } from 'lucide-react'
 import { Button, EmptyState, Input, Tabs, ErrorNotice, Spinner, type TabItem } from '../components/ui'
 import { MAX_NUCLEI } from './nucleiSelection'
 import InterpretationPanel from './InterpretationPanel'
+import { taskNotices } from './analysisNotices'
 import ProjectPanel from './ProjectPanel'
 import ReportPanel from './ReportPanel'
 import IntensityDistribution from './IntensityDistribution'
@@ -180,7 +181,6 @@ function LayersTab({
 
   return (
     <div className="space-y-4">
-      {overlay?.type === 'rgb' ? <p className="text-xs text-coral-600">{t(result.summary?.note)}</p> : null}
       {t(overlay ? (
         <>
           <div>
@@ -307,7 +307,6 @@ function StatsTab({ result, visibleClasses, onSelectClass, intensityRange, onSel
 
   if (kind === 'virtual_her2' || kind === 'virtual_shg') return <div className="space-y-3">
     <IntensityDistribution key={result.job_id} summary={summary} selected={intensityRange} onSelect={onSelectIntensity} />
-    <p className="text-xs text-coral-600">{t(summary.note)}</p>
     <details className="text-xs text-ink-500"><summary className="cursor-pointer">{t('计算详情')}</summary>
     <StatRow label={t('原任务输出像素')} value={formatInt(summary.output_pixels)} />
     <StatRow label={t('耗时')} value={`${summary.elapsed_seconds}s`} />
@@ -361,7 +360,9 @@ function StatsTab({ result, visibleClasses, onSelectClass, intensityRange, onSel
 
         {kind === 'tumor_heatmap' && <section className="rounded-xl border border-sand-300/70 bg-white px-3 py-2" aria-label={t('热图来源与数值定义')}>
           <p className="lamina-label">{t('热图来源与数值定义')}</p>
-          {summary.model?.training_data?.demo_only ? <p className="text-xs font-semibold text-coral-600">{t('样例训练指标，不代表真实病理性能')} · {t(summary.model.training_data.name || '—')}</p> : null}
+          {summary.model?.training_data?.demo_only && (
+            <StatRow label={t('训练样例')} value={t(summary.model.training_data.name || '—')} />
+          )}
           <StatRow label={t('算法')} value={summary.algorithm_version || '—'} />
           <StatRow label={t('模型')} value={summary.model?.name || summary.model?.arch || '—'} />
           <StatRow label={t('版本')} value={summary.model?.version || '—'} />
@@ -401,7 +402,9 @@ function StatsTab({ result, visibleClasses, onSelectClass, intensityRange, onSel
             </button>
           }))}
         </div>}
-        <p className="text-[11px] leading-relaxed text-ink-400">{t(summary.note)}</p>
+        {kind !== 'tissue_semantic' && kind !== 'tumor_heatmap' && summary.note && (
+          <p className="text-[11px] leading-relaxed text-ink-400">{t(summary.note)}</p>
+        )}
       </div>
     )
   }
@@ -477,7 +480,6 @@ function StatsTab({ result, visibleClasses, onSelectClass, intensityRange, onSel
           <p className="text-[11px] leading-relaxed text-coral-600">
             {t("实例数量超过上限，结果已按置信度截断。")}</p>
         ) : null)}
-        <p className="text-[11px] leading-relaxed text-ink-400">{t(summary.note)}</p>
       </div>
     )
   }
@@ -799,7 +801,7 @@ export default function RightPanel({
               {t(result.summary.unannotated_pixels != null ? <StatRow label={t("未分类像素（标签0）")} value={formatInt(result.summary.unannotated_pixels)} /> : null)}
               <p className="text-[11px] text-ink-400">{t(result.summary.sampling.resolution_note)}</p>
             </div> : null)}
-            {t((result?.summary?.warnings || []).map((warning: string) => <p key={warning} className="text-xs text-coral-600">{t(warning)}</p>))}
+            {t(taskNotices(result?.summary?.warnings || []).map((warning) => <p key={warning} className="text-xs text-coral-600">{t(warning)}</p>))}
             {!result && isAnalysisBusy(pendingJob)
               ? <p className="text-sm text-ink-500">{t('任务正在后台处理，完成后自动显示结果。')}</p>
               : <StatsTab result={result} visibleClasses={visibleClasses} onSelectClass={onSelectClass} intensityRange={intensityRange} onSelectIntensity={onSelectIntensity} />}

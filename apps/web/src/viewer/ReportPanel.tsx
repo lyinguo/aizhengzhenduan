@@ -1,3 +1,4 @@
+import { previewNarrative } from './analysisNotices'
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, api, apiFetch, apiUrl, withToken } from '../lib/api'
 import { downloadBlob } from '../lib/download'
@@ -181,7 +182,9 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence }: 
           </details>
         </div>
         {detail.result.translation?.machine_translation ? <p className="text-xs text-ink-500">{t('机器翻译须人工复核，原始报告已保留。')}</p> : null}
-        <p className="whitespace-pre-wrap text-xs leading-relaxed">{reportText(detail.result.narrative)}</p>
+        <p className="whitespace-pre-wrap text-xs leading-relaxed">
+          {showOriginal ? detail.result.narrative : t(previewNarrative(detail.result.narrative, t('结果提示')))}
+        </p>
         {detail.result.measurements?.length ? <div className="overflow-auto">
           <h4 className="text-xs font-semibold">{t('原始分析指标')}</h4>
           <table className="mt-2 w-full text-left text-xs"><thead><tr><th>{t('证据')}</th><th>{t('指标')}</th><th>{t('数值')}</th></tr></thead>
@@ -216,7 +219,7 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence }: 
           </details> : null}
           {onLocateEvidence ? <Button size="sm" onClick={() => onLocateEvidence(evidence.geometry, evidence.kind)}>{t('定位证据区域')}</Button> : null}
         </figure>))}
-        <p className="text-xs text-coral-600">{reportText(detail.result.disclaimer)}</p>
+        {showOriginal && <p className="text-xs text-coral-600">{detail.result.disclaimer}</p>}
       </article> : null)}
     </section>
   )

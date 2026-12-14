@@ -1,4 +1,5 @@
-/** AI 辅助解读：findings / observations / suggestions / limitations 与免责声明。 */
+/** 快速解读显示关键指标、观察、建议及当前任务的有效提示。 */
+import { taskNotices } from './analysisNotices'
 import { FileText } from 'lucide-react'
 import { Button, ErrorNotice, Spinner } from '../components/ui'
 import { formatDateTime } from './format'
@@ -94,11 +95,7 @@ export default function InterpretationPanel({
 
           <BulletList title={t("观察")} items={data.observations} tone="pine" />
           <BulletList title={t("建议")} items={data.suggestions} tone="neutral" />
-          <BulletList title={t("局限")} items={data.limitations} tone="coral" />
-
-          <p className="rounded-xl border border-coral-500/30 bg-coral-100/60 px-3 py-2 text-[11px] leading-relaxed text-coral-600">
-            {t(data.disclaimer)}
-          </p>
+          <BulletList title={t('结果提示')} items={taskNotices(data.limitations)} tone="coral" />
         </div>
       ) : null)}
 
