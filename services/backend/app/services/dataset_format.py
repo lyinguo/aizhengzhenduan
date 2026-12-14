@@ -74,10 +74,13 @@ def parse_manifest(manifest, profile, task, existing):
         for field, expected in required.items():
             if manifest.get(field) != expected:
                 raise ValueError(f"manifest.json 的 {field} 应为 {expected}，请重新下载本数据集模板")
-        origin = manifest.get("provenance")
+        origin = manifest.get("provenance", {})
+        if not isinstance(origin, dict):
+            raise ValueError("manifest.json 的 provenance 应为对象")
         for key in ("source", "license"):
-            if not isinstance(origin, dict) or not info.get(key) or origin.get(key) != info[key]:
-                raise ValueError(f"manifest.json 的 provenance.{key} 应与数据集来源、授权一致")
+            value = origin.get(key, "")
+            if not isinstance(value, str) or (info.get(key) and value != info[key]):
+                raise ValueError(f"manifest.json 的 provenance.{key} 与数据集记录不符，请重新下载模板")
         if labels(manifest.get("classes")) != labels(profile.label_schema):
             raise ValueError("manifest.json 的 classes 与数据集不一致，请按模板填写类别")
     seen = dict(existing)

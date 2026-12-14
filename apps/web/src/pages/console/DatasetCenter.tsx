@@ -26,11 +26,8 @@ function DatasetList() {
     [busy, setBusy] = useState(false)
   const [name, setName] = useState(''),
     [kind, setKind] = useState('tissue_semantic'),
-    [source, setSource] = useState(''),
-    [license, setLicense] = useState(''),
     [labels, setLabels] = useState('')
-  const [description, setDescription] = useState(''),
-    [draft, setDraft] = useState('v1')
+  const [description, setDescription] = useState('')
   const [query, setQuery] = useState(''),
     [filter, setFilter] = useState('')
   const [trash, setTrash] = useState(false),
@@ -43,6 +40,7 @@ function DatasetList() {
         setItems(list.items)
         setCategories(kinds.items)
         const requested = kinds.items.find((c: any) => c.kind === requestedKind)
+        if (!requested) setLabels(current => current || (kinds.items.find((c: any) => c.kind === kind)?.classes || []).join('\n'))
         if (requested) {
           setKind(requested.kind)
           setLabels((requested.classes || []).join('\n'))
@@ -61,16 +59,17 @@ function DatasetList() {
   const target = categories.find((c) => c.kind === kind)
   const needsLabels = requiresDatasetLabels(target?.task)
   const [attempted, setAttempted] = useState(false)
-  const { issues, schema } = validateDatasetDraft({ name, source, license, version: draft, kind, task: target?.task, labels })
+  const { issues, schema } = validateDatasetDraft({ name, datasets: items, kind, task: target?.task, labels })
+  const showIssue = (key: string) => (attempted || (key === 'name' && !!name.trim())) && !!issues[key]
   const field = (key: string) => {
-    const invalid = attempted && !!issues[key]
+    const invalid = showIssue(key)
     return {
       name: key, required: true, 'aria-invalid': invalid,
       'aria-describedby': invalid ? 'dataset-error-' + key : undefined,
       className: invalid ? input + ' !border-coral-500 ring-1 ring-coral-500' : input,
     }
   }
-  const message = (key: string) => attempted && issues[key] && (
+  const message = (key: string) => showIssue(key) && (
     <span id={'dataset-error-' + key} className="mt-1 block text-xs text-coral-600">{t(issues[key])}</span>
   )
   const chooseKind = (value: string) => {
@@ -135,8 +134,8 @@ function DatasetList() {
           }
           void run(async () => {
             const row = await api.post<any>('/lifecycle/datasets', {
-              name: name.trim(), kind, description, version: draft.trim(), data_type: dataType,
-              source_info: { source: source.trim(), license: license.trim(), synthetic: false },
+              name: name.trim(), kind, description, version: 'v1', data_type: dataType,
+              source_info: { synthetic: false },
               label_schema: schema,
             })
             navigate('/console/data-center/' + row.id)
@@ -169,59 +168,39 @@ function DatasetList() {
                 ))}
               </select>
             </Field>
-            <Field label="数据来源" required>
-              <input
-                aria-label={t('数据来源')}
-                {...field('source')}
-                placeholder={t('来源单位、数据集名称或出处网址')}
-                value={source}
-                onChange={(e) => setSource(e.target.value)}
-              />
-              {message('source')}
-              <span className="mt-1 block text-xs text-ink-500">{t('仅记录出处，不会读取路径或下载文件。创建后请添加样本。')}</span>
-            </Field>
-            <Field label="许可证或授权说明" required>
-              <input
-                aria-label={t('许可证或授权说明')}
-                {...field('license')}
-                placeholder={t('按实际授权填写，如 CC BY 4.0')}
-                value={license}
-                onChange={(e) => setLicense(e.target.value)}
-              />
-              {message('license')}
-            </Field>
-            <Field label="数据集版本" required>
-              <input
-                aria-label={t('数据集版本')}
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                maxLength={64}
-                {...field('version')}
-              />
-              {message('version')}
-            </Field>
-            <Field label="数据类型" required>
-              <select
-                required
-                className={input}
-                aria-label={t('数据类型')}
-                value={dataType}
-                onChange={(e) => setDataType(e.target.value)}
-              >
-                {['patch', 'wsi', 'image', 'annotation'].map((x) => (
-                  <option key={x} value={x}>
-                    {t(
-                      (
-                        { patch: '图块', wsi: '全切片', image: '图片', annotation: '带标注图片' } as Record<
-                          string,
-                          string
-                        >
-                      )[x],
-                    )}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            <div className="md:col-span-2">
+              <Field label="数据类型" required>
+                <select
+                  required
+                  className={input}
+                  aria-label={t('数据类型')}
+                  value={dataType}
+                  onChange={(e) => setDataType(e.target.value)}
+                >
+                  {['patch', 'wsi', 'image', 'annotation'].map((x) => (
+                    <option key={x} value={x}>
+                      {t(
+                        (
+                          { patch: '图块', wsi: '全切片', image: '图片', annotation: '带标注图片' } as Record<
+                            string,
+                            string
+                          >
+                        )[x],
+                      )}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <p className="mt-1 text-xs text-ink-500">
+                {t(dataType === 'wsi' ? '全切片用 ZIP 导入，训练前需先提取带标签的图块。'
+                  : target?.task === 'paired_image' ? '用 ZIP 导入原图和一一对应的目标图。'
+                  : target?.task === 'instance' ? '用 ZIP 导入图片和细胞轮廓标注。'
+                  : target?.task === 'segmentation' ? '用 ZIP 导入图片和对应的分割掩码。'
+                  : dataType === 'annotation' ? '用 ZIP 导入图片和类别清单。'
+                  : dataType === 'patch' ? '适合从切片裁出的小图，可批量上传或从切片提取。'
+                  : '适合已准备好的独立图片，可按类别批量上传。')}
+              </p>
+            </div>
           </div>
           <Field label="数据集说明（选填）">
             <textarea
@@ -253,7 +232,7 @@ function DatasetList() {
           )}
           {error ? <ErrorNotice error={error} /> : null}
           <Button type="submit" disabled={busy || !target}>
-            {t('创建数据集')}
+            {t('创建并添加样本')}
           </Button>
         </form>
       </Modal>

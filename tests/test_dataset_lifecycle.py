@@ -38,7 +38,7 @@ def archive(duplicate=False,leak=False,corrupt=False):
             samples.append({'image':name,'label':'a' if i<2 else 'b','split':split,'group_id':'same' if leak else f'group{i}'})
         z.writestr('manifest.json',json.dumps({'samples':samples}))
     output.seek(0);return output
-def create(client):return client.post('/api/v1/lifecycle/datasets',json={'name':'dataset','kind':'tissue_semantic','source_info':{'source':'isolated software test','license':'synthetic'},'label_schema':['a','b']}).json()['id']
+def create(client,name='dataset'):return client.post('/api/v1/lifecycle/datasets',json={'name':name,'kind':'tissue_semantic','source_info':{'source':'isolated software test','license':'synthetic'},'label_schema':['a','b']}).json()['id']
 
 def test_actual_decode_snapshot_hash_preprocessing_and_archive(lifecycle_app):
     client,db,user=lifecycle_app;id=create(client)
@@ -141,7 +141,7 @@ def test_compact_dataset_list_counts_samples_and_versions_without_manifests(life
     from sqlalchemy import event
     client, db, _ = lifecycle_app
     base = '/api/v1/lifecycle/datasets'
-    first, empty = create(client), create(client)
+    first, empty = create(client), create(client, 'empty')
     assert client.post(f'{base}/{first}/import', files={'file': ('data.zip', archive())}).status_code == 201
     for name in ('v1','v2'):
         assert client.post(f'{base}/{first}/revisions', json={'version':name}).status_code == 201

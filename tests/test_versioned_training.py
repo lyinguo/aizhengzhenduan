@@ -15,13 +15,13 @@ from app.services.dataset_versions import make_revision
 from app.services import lifecycle_training as service
 from app.routers import lifecycle_training as routes
 
-def setup(tmp_path,monkeypatch):
+def setup(tmp_path,monkeypatch,*,with_license=True):
     monkeypatch.setattr(get_settings(),'data_root',tmp_path)
     engine=create_engine('sqlite://',connect_args={'check_same_thread':False},poolclass=StaticPool);Base.metadata.create_all(engine)
     sessions=sessionmaker(bind=engine,expire_on_commit=False);monkeypatch.setattr(service,'SessionLocal',sessions)
     with sessions() as db:
         data=Dataset(name='synthetic engineering test',task_type='classification',state='ready');model=MLModel(key='test-resnet',name='real ResNet18',task='classification');db.add_all([data,model]);db.flush()
-        db.add(DatasetProfile(dataset_id=data.id,kind='tissue_semantic',label_schema=['a','b'],source_info={'source':'synthetic engineering fixtures','license':'synthetic','synthetic':True}))
+        db.add(DatasetProfile(dataset_id=data.id,kind='tissue_semantic',label_schema=['a','b'],source_info=({'source':'synthetic engineering fixtures','license':'synthetic','synthetic':True} if with_license else {'synthetic':True})))
         db.add(ModelProfile(model_id=model.id,kind='tissue_semantic',adapter='resnet18',contract={'input_size':32,'normalization':'imagenet','labels':['a','b']}));db.flush()
         for i in range(12):
             p=tmp_path/f'{i}.png';Image.fromarray(np.random.default_rng(i).integers(0,255,(32,32,3),dtype=np.uint8)).save(p)

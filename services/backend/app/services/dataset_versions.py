@@ -147,7 +147,6 @@ def validate_items(items,profile):
                                'reason':f"{split} 缺少类别 {', '.join(missing)}，请补充独立来源样本"})
     if strict and profile.kind=='tumor_heatmap' and 'tumor' not in labels:
         errors.append({'code':'TUMOR_REQUIRED','reason':'肿瘤概率图需要 tumor 类别和至少一种非肿瘤类别'})
-    if not source.get('source') or not source.get('license'):errors.append({'code':'SOURCE_AND_LICENSE_REQUIRED'})
     warnings.append('来源分组由上传者提供，请核实同一患者未跨划分。')
     if mode=='paired_image':
         warnings.append('已核对配对文件与尺寸，请人工复核组织位置是否配准。')
@@ -215,6 +214,7 @@ def import_archive(db,dataset,stream):
                 raise ValueError(f"{sorted(orphan)[0]} 未列入清单，请补充对应样本或移除多余文件")
         provenance=manifest.get('provenance') or {}
         if not isinstance(provenance,dict) or len(canonical(provenance))>65536:raise ValueError('INVALID_PROVENANCE')
+        first_package = strict and not db.scalar(select(DatasetItem.id).where(DatasetItem.dataset_id==dataset.id).limit(1))
         for entry in manifest['samples']:
             def asset(key):
                 value=entry.get(key)
@@ -242,7 +242,15 @@ def import_archive(db,dataset,stream):
         profile=profile_for(db,dataset)
         history=list((profile.source_info or {}).get('imports',[]))
         history.append({'manifest_sha256':sha(root/'manifest.json'),'provenance':provenance,'samples':len(created)})
-        profile.source_info={**(profile.source_info or {}),'imports':history}
+        info = dict(profile.source_info or {})
+        # Only the initial package can supply dataset-wide provenance.
+        # A later batch cannot grant rights to earlier unlicensed samples.
+        if first_package:
+            for key in ("source", "license"):
+                value = provenance.get(key, "").strip()
+                if value and not info.get(key):
+                    info[key] = value
+        profile.source_info={**info,'imports':history}
         db.flush();dataset.source='upload';dataset.item_count=db.query(DatasetItem).filter_by(dataset_id=dataset.id).count()
         report=check_batch(db,dataset,created)
         return len(created), report

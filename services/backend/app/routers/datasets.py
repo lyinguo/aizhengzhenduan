@@ -15,6 +15,7 @@ from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.deps import get_current_user, record_audit, require_project_access
 from app.core.errors import AppError
+from app.services.dataset_names import checked_name
 from app.models.entities import Dataset, DatasetItem, Membership, Slide, User
 from app.models.lifecycle import DatasetProfile
 from app.services.synthetic import generate_slide, sample_patches
@@ -217,7 +218,7 @@ def create_dataset(
         require_project_access(payload.project_id, db, user, min_role="researcher")
     dataset = Dataset(
         project_id=payload.project_id,
-        name=payload.name,
+        name=checked_name(db, payload.name),
         description=payload.description,
         task_type=payload.task_type,
         labels_json=[],
@@ -267,7 +268,7 @@ def update_dataset(
     dataset = _get_dataset(db, dataset_id)
     _require_write(db, user, dataset)
     if payload.name is not None:
-        dataset.name = payload.name
+        dataset.name = checked_name(db, payload.name, dataset_id)
     if payload.description is not None:
         dataset.description = payload.description
     record_audit(

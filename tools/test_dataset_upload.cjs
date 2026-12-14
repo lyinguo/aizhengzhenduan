@@ -7,11 +7,15 @@ function compile(file,imports={}){
  return scope.exports
 }
 const helper=compile('apps/web/src/lib/datasetInput.ts')
-const draftInput={name:'Test',kind:'tissue_semantic',task:'classification',version:'v1',source:'https://example.org/data',license:'internal',labels:'a\nb'}
+const draftInput={name:'Test',kind:'tissue_semantic',task:'classification',labels:'a\nb'}
 const checkDraft=fields=>helper.validateDatasetDraft({...draftInput,...fields})
 assert.equal(Object.keys(checkDraft({}).issues).length,0)
-for(const key of ['name','source','license','labels','version']) assert.ok(checkDraft({[key]:'  '}).issues[key])
-for(const version of ['v 1','-draft','a'.repeat(65)]) assert.ok(checkDraft({version}).issues.version)
+for(const key of ['name','labels']) assert.ok(checkDraft({[key]:'  '}).issues[key])
+const existing=[{name:' test ',id:'first',state:'ready'}]
+assert.match(checkDraft({datasets:existing}).issues.name,/已存在/)
+assert.equal(helper.datasetNameError('Test',existing,'first'),'')
+for(const [state,word] of [['deleted','回收站'],['archived','归档']])
+ assert.ok(helper.datasetNameError('TEST',[{...existing[0],state}]).includes(word))
 for(const labels of ['[]','a\na','[bad','，']) assert.ok(checkDraft({labels}).issues.labels)
 for(const task of ['segmentation','instance']) assert.ok(checkDraft({task,labels:''}).issues.labels)
 assert.ok(checkDraft({kind:'tumor_heatmap'}).issues.labels)
@@ -79,4 +83,5 @@ assert.match(show(ready),/dataset_revision_id=frozen&amp;model_id=classifier/)
 assert.match(show(ready,'versions'),/使用此版本训练/)
 assert.doesNotMatch(show({...ready,state:'archived'}),/配置训练|添加样本|重新划分/)
 assert.match(show(draft,'settings'),/归档数据集/)
+assert.doesNotMatch(show(draft,'settings'),/许可证或授权说明|name="license"/)
 console.log('PASS: empty, invalid, trainable and archived dataset views, training handoff and separate management actions')

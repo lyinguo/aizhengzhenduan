@@ -13,17 +13,25 @@ export function requiresDatasetLabels(task?: string) {
   return ['classification', 'segmentation', 'instance'].includes(task || '')
 }
 
+export function datasetNameError(
+  name: string, datasets: { id: string; name: string; state: string }[], currentId?: string,
+) {
+  const key = name.trim().toLowerCase()
+  if (!key) return '请填写数据集名称'
+  const match = datasets.find(row => row.id !== currentId && row.name.trim().toLowerCase() === key)
+  if (!match) return ''
+  if (match.state === 'deleted') return '回收站中已有同名数据集，请恢复或更换名称。'
+  if (match.state === 'archived') return '同名数据集已归档，请恢复或更换名称。'
+  return '数据集名称已存在，请更换名称或在原数据集中保存新版本。'
+}
+
 export function validateDatasetDraft(draft: {
-  name: string; source: string; license: string; version: string
+  name: string; datasets?: { id: string; name: string; state: string }[]
   kind: string; task?: string; labels: string
 }) {
   const issues: Record<string, string> = {}
-  if (!draft.name.trim()) issues.name = '请填写数据集名称'
-  if (!draft.source.trim()) issues.source = '请填写来源单位、数据集名称或出处网址'
-  if (!draft.license.trim()) issues.license = '请填写实际许可证或授权说明'
-  if (!draft.version.trim()) issues.version = '请填写数据集版本'
-  else if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(draft.version.trim()))
-    issues.version = '请用字母或数字开头，仅可包含英文字母、数字、点、下划线和短横线'
+  const nameError = datasetNameError(draft.name, draft.datasets || [])
+  if (nameError) issues.name = nameError
   let schema: ReturnType<typeof parseDatasetLabels> = []
   if (requiresDatasetLabels(draft.task)) {
     try {
@@ -48,5 +56,5 @@ export function datasetValidationMessage(code: string) {
   return ({EMPTY_DATASET:'尚未上传样本。',INDEPENDENT_SPLITS_REQUIRED:'需要独立的训练、验证和测试划分。',
     AT_LEAST_TWO_CLASSES_REQUIRED:'分类训练至少需要两个类别。',MISSING_SOURCE_GROUP:'样本缺少来源分组。',
     DUPLICATE_IMAGE:'存在重复图片，请移除重复样本。',GROUP_SPLIT_LEAKAGE:'同一来源分组跨越多个划分，需要调整。',
-    SOURCE_AND_LICENSE_REQUIRED:'请补充数据来源和许可证。',INVALID_SAMPLE:'有图片或标注无法读取，或类别不匹配。'} as Record<string,string>)[code] || code
+    SOURCE_AND_LICENSE_REQUIRED:'请重新校验数据集。',INVALID_SAMPLE:'有图片或标注无法读取，或类别不匹配。'} as Record<string,string>)[code] || code
 }

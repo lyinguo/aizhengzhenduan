@@ -170,3 +170,68 @@ def test_missing_split_class_is_saved_but_not_freezable(lifecycle_app):
     assert report["state"]=="invalid"
     assert any(e.get("split")=="test" and e.get("missing")==["tumor"] for e in report["errors"])
     assert client.post(endpoint+"/revisions",json={"version":"v1","preprocess":{}}).status_code==422
+
+
+def test_name_conflicts_include_trash_and_allow_own_name(lifecycle_app):
+    client, _, _ = lifecycle_app
+    payload = dict(name="  Batch A  ", kind="tissue_semantic", version="v1", label_schema=["normal","tumor"])
+    first = client.post(ROOT, json=payload)
+    assert first.status_code == 201 and first.json()["name"] == "Batch A"
+    endpoint = ROOT + "/" + first.json()["id"]
+    assert client.patch(endpoint, json=payload).status_code == 200
+    assert client.post(ROOT, json={**payload, "name":"  "}).status_code == 422
+    same = {**payload, "name":" batch a", "kind":"tumor_heatmap"}
+    assert client.post(ROOT, json=same).status_code == 409
+    second = client.post(ROOT, json={**payload, "name":"B"}).json()
+    assert client.patch(ROOT + "/" + second["id"], json=payload).status_code == 409
+    assert client.get(ROOT + "/" + second["id"]).json()["name"] == "B"
+    for action in ("archive", "trash"):
+        assert client.post(endpoint + "/" + action, json={"archived": True}).status_code == 200
+        assert client.post(ROOT, json=same).status_code == 409
+
+
+def test_optional_provenance_and_version_snapshots(lifecycle_app):
+    client, _, _ = lifecycle_app
+    payload = dict(name="My patches", kind="tissue_semantic", version="v1", label_schema=["normal","tumor"])
+    endpoint = ROOT + "/" + client.post(ROOT, json=payload).json()["id"]
+    manifest = dict(schema_version=2, kind=payload["kind"], data_type="patch", version="v1",
+                    classes=payload["label_schema"])
+    invalid = client.post(endpoint+"/import", files=package({**manifest,"version":"v2"}))
+    assert invalid.status_code == 422
+    result = client.post(endpoint+"/import", files=package(manifest))
+    assert result.status_code == 201 and result.json()["validation"]["state"] == "ready"
+    first = client.post(endpoint+"/revisions", json={"version":"v1"})
+    assert first.status_code == 201 and not first.json()["validation"]["source"].get("license")
+    assert client.post(endpoint+"/revisions", json={"version":"v1"}).status_code == 409
+    assert client.patch(endpoint, json={**payload, "source_info":{"source":"local lab"}}).status_code == 200
+    assert client.post(endpoint+"/revisions", json={"version":"v2"}).status_code == 201
+    versions = {r["version"]:r for r in client.get(endpoint).json()["revisions"]}
+    assert not versions["v1"]["validation"]["source"].get("source")
+    assert versions["v2"]["validation"]["source"]["source"] == "local lab"
+    assert versions["v1"]["manifest_sha256"] == first.json()["manifest_sha256"]
+
+
+def test_zip_provenance_survives_edit_and_conflicts_are_rejected(lifecycle_app):
+    client, _, _ = lifecycle_app
+    payload = dict(name="Package", kind="tissue_semantic", version="v1", label_schema=["normal","tumor"])
+    endpoint = ROOT + "/" + client.post(ROOT, json=payload).json()["id"]
+    manifest = dict(schema_version=2, kind=payload["kind"], data_type="patch", version="v1",
+                    classes=payload["label_schema"], provenance={"source":"lab","license":"research only"})
+    assert client.post(endpoint+"/import", files=package(manifest)).status_code == 201
+    edit = client.patch(endpoint, json={**payload,"description":"new"})
+    assert edit.json()["source_info"]["license"] == "research only"
+    assert edit.json()["source_info"]["source"] == "lab"
+    manifest["provenance"]["license"] = "different"
+    conflict = client.post(endpoint+"/import", files=package(manifest))
+    assert conflict.status_code == 422 and "provenance.license" in conflict.text
+
+
+def test_old_dataset_api_cannot_bypass_name_check(lifecycle_app):
+    from app.routers.datasets import router
+    client, _, _ = lifecycle_app
+    client.app.include_router(router, prefix="/api/v1")
+    old = "/api/v1/datasets"
+    assert client.post(ROOT, json={"name":"Test","kind":"tissue_semantic"}).status_code == 201
+    assert client.post(old, json={"name":" TEST"}).status_code == 409
+    row = client.post(old, json={"name":"Another"}).json()
+    assert client.patch(old+"/"+row["id"], json={"name":"test"}).status_code == 409

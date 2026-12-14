@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.deps import get_current_user,record_audit
 from app.core.errors import AppError
+from app.services.dataset_names import checked_name
 from app.models.entities import Dataset,DatasetItem,User,TrainingRun,ModelVersion,Slide
 from app.models.lifecycle import DatasetProfile,DatasetRevision
 from app.services.dataset_versions import KINDS,profile_for,validate_dataset,import_archive,make_revision,revision_payload,root_for
@@ -64,13 +65,18 @@ def metadata_for(body,previous=None):
         keys=labels(body.label_schema)
     except ValueError as exc:
         raise AppError("INVALID_CLASSES",str(exc),422) from exc
-    info=dict(body.source_info)
+    info = {**(previous or {}), **body.source_info}
     if previous:
         info["imports"]=previous.get("imports",[])
+    for key in ("source", "license"):
+        if key in info:
+            if not isinstance(info[key], str):
+                raise AppError("INVALID_PROVENANCE", "数据出处和授权记录应为文字", 422)
+            info[key] = info[key].strip()
+    if previous and previous.get("license") and not info.get("license"):
+        info["license"] = previous["license"]
     if body.version or (previous or {}).get("format_version")==2:
-        info.update(format_version=2,draft_version=body.version or previous["draft_version"])
-        if not body.name.strip() or any(not isinstance(info.get(k),str) or not info[k].strip() for k in ("source","license")):
-            raise AppError("SOURCE_REQUIRED","请填写数据集名称、数据来源和使用授权",422)
+        info.update(format_version=2,draft_version=body.version or previous.get("draft_version", "v1"))
         if KINDS[body.kind] in ("classification","instance","segmentation") and not keys:
             raise AppError("MISSING_LABELS","请填写类别表或使用预置标签",422)
         if body.kind=="tumor_heatmap" and "tumor" not in keys:
@@ -124,7 +130,7 @@ def listing(db: DB, user: Admin, compact: bool = False):
 def create(body:Create,db:DB,user:Admin):
     if body.kind not in KINDS:raise AppError('INVALID_CATEGORY','只能使用现有功能类别',422)
     info=metadata_for(body)
-    row=Dataset(name=body.name.strip(),description=body.description,task_type=KINDS[body.kind],state='pending',source='upload',created_by=user.id)
+    row=Dataset(name=checked_name(db,body.name),description=body.description,task_type=KINDS[body.kind],state='pending',source='upload',created_by=user.id)
     db.add(row);db.flush();db.add(DatasetProfile(dataset_id=row.id,kind=body.kind,data_type=body.data_type,source_info=info,label_schema=body.label_schema))
     audit(db,user,'dataset.lifecycle.create',row.id);db.commit();return payload(db,row)
 @router.get('/datasets/{id}')
@@ -141,9 +147,10 @@ def detail(id:str,db:DB,user:Admin):
     return result
 @router.patch('/datasets/{id}')
 def update(id:str,body:Create,db:DB,user:Admin):
+    name=checked_name(db,body.name,id)
     row=editable(db,id);p=profile_for(db,row)
     if body.kind!=p.kind:raise AppError('CATEGORY_IMMUTABLE','数据集类别不能变更，请创建新的数据集',422)
-    row.name=body.name.strip();row.description=body.description;p.source_info=metadata_for(body,p.source_info);p.label_schema=body.label_schema;p.data_type=body.data_type;p.validation={};row.state='pending'
+    row.name=name;row.description=body.description;p.source_info=metadata_for(body,p.source_info);p.label_schema=body.label_schema;p.data_type=body.data_type;p.validation={};row.state='pending'
     audit(db,user,'dataset.lifecycle.update',id);db.commit();return payload(db,row)
 @router.post('/datasets/{id}/import',status_code=201)
 def upload(id:str,db:DB,user:Admin,file:Annotated[UploadFile,File()]):

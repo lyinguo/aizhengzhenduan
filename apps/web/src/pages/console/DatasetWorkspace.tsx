@@ -6,7 +6,7 @@ import { api } from '../../lib/api'
 import { Button, Card, ErrorNotice, Field, pushToast } from '../../components/ui'
 import { t, useI18n } from '../../lib/i18n'
 import DatasetImageUpload from '../../components/console/DatasetImageUpload'
-import { parseDatasetLabels, datasetTrainingLink, requiresDatasetLabels } from '../../lib/datasetInput'
+import { datasetNameError, parseDatasetLabels, datasetTrainingLink, requiresDatasetLabels } from '../../lib/datasetInput'
 import { formatDateTime } from '../../components/console/data-format'
 import { slideLabel } from '../../lib/clinicalPresentation'
 const input = 'w-full rounded-lg border border-sand-300 bg-white p-2 text-sm'
@@ -62,6 +62,9 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
     [pending, setPending] = useState(false)
   const [catalog, setCatalog] = useState<any[] | null>(null)
   const models = catalog || []
+  const [otherDatasets, setOtherDatasets] = useState<{ id: string; name: string; state: string }[]>([])
+  const [editingName, setEditingName] = useState<string | null>(null)
+  const renameIssue = editingName === null ? '' : datasetNameError(editingName, otherDatasets, datasetId)
   const [version, setVersion] = useState('v1'),
     [size, setSize] = useState('28'),
     [patch, setPatch] = useState(''),
@@ -107,6 +110,9 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
       )
     if (page === 'settings')
       jobs.push(
+        api.get<any>('/lifecycle/datasets', { compact: true }).then((r) => {
+          if (active) setOtherDatasets(r.items)
+        }),
         api.get<any>('/lifecycle/categories').then((r) => {
           if (active) setCategories(r.items)
         }),
@@ -123,6 +129,7 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
           if (active) setCatalog(r.items)
         }),
       )
+    if (page !== 'settings') setEditingName(null)
     setPending(!!jobs.length)
     void Promise.all(jobs)
       .catch((e) => {
@@ -190,7 +197,7 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
       data_type: detail.data_type,
       description: String(f.get('description')),
       version: detail.source_info.draft_version ? String(f.get('version')) : undefined,
-      source_info: { ...detail.source_info, source: String(f.get('source')), license: String(f.get('license')) },
+      source_info: { source: String(f.get('source') || '').trim() },
       label_schema: parseDatasetLabels(String(f.get('labels'))),
     })
   const back = (
@@ -461,6 +468,7 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
       )}
       {page === 'versions' && (
         <>
+          <p className="text-sm text-ink-500">{t('每个版本保存当时的样本、标签、数据划分和预处理设置。另存为 v2 后，使用 v1 的训练记录不变。')}</p>
           {detail.revisions.map((rev: any) => (
             <Card key={rev.id} className="space-y-3 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -605,7 +613,9 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
               ) : (
                 <p>{t('当前仅可保存原始数据版本。')}</p>
               )}
-              <p className="text-xs text-ink-500">{t('新版本会保留当前样本和设置，后续修改不会影响它。')}</p>
+              {!detail.source_info?.license && (
+                <p className="text-xs text-ink-500">{t('未记录授权的版本可用于训练和评估，无法通过上架检查。')}</p>
+              )}
               <Button
                 disabled={
                   busy ||
@@ -680,6 +690,7 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
                 className="grid gap-3 sm:grid-cols-2"
                 onSubmit={(e) => {
                   e.preventDefault()
+                  if (renameIssue) return
                   const f = new FormData(e.currentTarget)
                   void run(() => apiFetchDraft(f), detail.item_count ? 'samples' : 'upload')
                 }}
@@ -690,23 +701,24 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
                     required
                     maxLength={128}
                     aria-label={t('编辑数据集名称')}
-                    className={input}
-                    defaultValue={detail.name}
+                    aria-invalid={!!renameIssue}
+                    className={renameIssue ? input + ' !border-coral-500' : input}
+                    value={editingName ?? detail.name}
+                    onChange={e => setEditingName(e.target.value)}
                   />
+                  {renameIssue && <span role="alert" className="mt-1 block text-xs text-coral-600">{t(renameIssue)}</span>}
                 </Field>
-                <Field label="数据来源" required={versioned}>
-                  <input name="source" required={versioned} className={input} defaultValue={detail.source_info?.source} />
-                  <span className="mt-1 block text-xs text-ink-500">{t('仅记录出处，不会读取路径或下载文件。')}</span>
-                </Field>
-                <Field label="许可证或授权说明" required={versioned}>
-                  <input name="license" required={versioned} className={input} defaultValue={detail.source_info?.license} />
+                <Field label="数据出处（选填）">
+                  <input name="source" className={input} defaultValue={detail.source_info?.source} />
+                  <span className="mt-1 block text-xs text-ink-500">{t('仅供追溯。请在“添加样本”中上传文件。')}</span>
                 </Field>
                 <Field label="数据集说明（选填）">
                   <textarea name="description" className={input} defaultValue={detail.description} />
                 </Field>
                 {detail.source_info.draft_version && (
-                  <Field label="数据集版本" required>
-                    <input name="version" required maxLength={64} className={input} defaultValue={detail.source_info.draft_version} />
+                  <Field label="上传模板版本" required>
+                    <input name="version" required pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*" maxLength={64} className={input} defaultValue={detail.source_info.draft_version} />
+                    <span className="mt-1 block text-xs text-ink-500">{t('需与 ZIP 清单中的 version 一致，不改变已保存的训练版本。')}</span>
                   </Field>
                 )}
                 <div className="sm:col-span-2">
@@ -734,7 +746,7 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
                   </Button>
                 )}
                 {!locked && (
-                  <Button type="submit" disabled={busy}>
+                  <Button type="submit" disabled={busy || !!renameIssue}>
                     {t('保存设置')}
                   </Button>
                 )}

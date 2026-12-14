@@ -20,8 +20,8 @@ def demo(db,tmp_path):
  db.add(DemoSlide(slide_id='public',title='Synthetic',visible=True))
  db.commit()
 
-def ready(tmp_path,monkeypatch):
- sessions,(id,rid)=setup(tmp_path,monkeypatch);monkeypatch.setattr(evaluation,'SessionLocal',sessions)
+def ready(tmp_path,monkeypatch,*,with_license=True):
+ sessions,(id,rid)=setup(tmp_path,monkeypatch,with_license=with_license);monkeypatch.setattr(evaluation,'SessionLocal',sessions)
  with sessions() as db:
   demo(db,tmp_path)
   row=db.get(TrainingRun,id);row.config_json={**row.config_json,'pause_requested':False,'epochs':1};m=db.get(MLModel,row.model_id);m.license='BSD-3-Clause';db.commit()
@@ -95,3 +95,14 @@ def test_invisible_demo_aborts_switch_and_rolls_back_transaction(tmp_path,monkey
   assert second.state=='failed' and second.checks['binding_unchanged']
   binding=release.binding_for(db,first.kind,first.environment)
   assert binding.generation==1 and binding.release_id==first.id
+
+
+def test_no_license_allows_training_and_evaluation_but_blocks_publication(tmp_path, monkeypatch):
+    sessions, vid, eid = ready(tmp_path, monkeypatch, with_license=False)
+    with sessions() as db:
+        assert db.get(EvaluationRun, eid).state == "passed"
+        row = ModelRelease(kind="tissue_semantic", model_version_id=vid, evaluation_id=eid,
+                           environment="portal_demo")
+        with pytest.raises(AppError) as error:
+            release.license_check(db, row, "research")
+        assert error.value.code == "LICENSE_UNSPECIFIED"
