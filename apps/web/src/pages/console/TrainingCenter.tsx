@@ -16,6 +16,42 @@ const phaseNames: Record<string, string> = {
   gpu_busy: '等待可用显存',
   worker_busy: '等待前序任务完成',
 }
+const requiredData: Record<string, string> = {
+  tissue_semantic: '组织图块和类别标签，每组至少包含相同的两类组织。',
+  tumor_heatmap: '肿瘤和其他组织图块，肿瘤类别标记为 tumor。',
+  virtual_shg: '同一区域配准的 H&E 图和单通道 SHG 原图。',
+  virtual_her2: '同一区域配准的 H&E 图和 HER2 免疫组化彩图。',
+  nuclei_segmentation: '每张图的细胞核轮廓和分型标注，各组都要有细胞实例。',
+  fine_tissue: '结直肠组织图块，每组覆盖九类组织。',
+}
+
+// A local specialist dataset can be opened directly without adding a sixth preset.
+function LocalTissueLink({ models }: { models: any[] }) {
+  const kind = 'fine_tissue'
+  const model = models.find((m) => m.kind === kind && m.adapter === 'pathmnist_resnet18'
+    && m.contract.training_modes.includes('head')
+    && m.versions.some((v: any) => v.source === 'pretrained' && v.weights_state === 'verified-local' && v.status !== 'archived'))
+  const bases = trainingBases(models, model, kind).filter((v) => v.source === 'pretrained')
+  const query = bases.length === 1 ? trainingDataQuery(model.id, kind, 'head', bases[0].id, false) : ''
+  const [match, setMatch] = useState<{ query: string; id: string }>()
+  useEffect(() => {
+    if (!query) return
+    let live = true
+    void api.get<any>(query).then(({ items }) => {
+      const id = preferredRevision(items, '')
+      if (live && id) setMatch({ query, id })
+    }).catch(() => { if (live) setMatch(undefined) })
+    return () => { live = false }
+  }, [query])
+  if (!match || match.query !== query) return null
+  const params = new URLSearchParams({ kind, model_id: model.id, dataset_revision_id: match.id })
+  return (
+    <Link className="block text-pine-700 underline" to={'/console/training?' + params}>
+      {t('使用本机结直肠九分类数据训练')}
+    </Link>
+  )
+}
+
 function trainingState(run: any) {
   const label = t(
     run.state === 'running' ? '训练中' : run.state === 'queued' ? '排队中' : lifecycleState(run.state),
@@ -34,7 +70,7 @@ export default function TrainingCenter() {
   const [presets, setPresets] = useState<any[]>([])
   const [advanced, setAdvanced] = useState(false)
   const [models, setModels] = useState<any[]>([]),
-    [data, setData] = useState<{ query: string; items: any[]; error?: unknown } | null>(null),
+    [data, setData] = useState<{ query: string; items: any[]; problems?: string[]; error?: unknown } | null>(null),
     [runs, setRuns] = useState<any[]>([]),
     [devices, setDevices] = useState<any>({}),
     [error, setError] = useState<unknown>(null),
@@ -171,7 +207,7 @@ export default function TrainingCenter() {
     let live = true
     setData(null)
     void api.get<any>(query).then(
-      ({ items }) => { if (live) setData({ query, items }) },
+      ({ items, problems }) => { if (live) setData({ query, items, problems }) },
       (error) => { if (live) setData({ query, items: [], error }) },
     )
     return () => { live = false }
@@ -179,6 +215,7 @@ export default function TrainingCenter() {
   const checking = !!query && data?.query !== query
   const revisions = query && data?.query === query ? data.items : []
   const selectedRevision = preferredRevision(revisions, revisionId)
+  const selected = revisions.find((r) => r.id === selectedRevision)
   const problem = !model ? '请选择可训练的模型'
     : !activeMode ? '当前模型不支持微调'
     : activeMode !== 'scratch' && !activeBase ? '请选择基础权重版本'
@@ -366,17 +403,31 @@ export default function TrainingCenter() {
               </select>
             </label>
           </div>
-          {simple && kind === 'tumor_heatmap' && (
-            <p className="text-xs">{t('肿瘤分析与组织分析共用分类器，使用含 tumor 标签的肿瘤分析数据版本。')}</p>
+          {selected?.splits && (
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm" role="status">
+              <span>{t('训练')} {selected.splits.train} · {t('验证')} {selected.splits.val} · {t('测试')} {selected.splits.test}</span>
+              <Link className="text-pine-700 underline" to={'/console/data-center/' + selected.dataset_id}>
+                {t('查看样本与标注')}
+              </Link>
+            </div>
+          )}
+          {revisionId && !checking && !selected && revisions.length > 0 && (
+            <p role="alert">{t('指定的数据版本不可用，请重新选择。')}</p>
           )}
           {query && !checking && (data?.error ? <ErrorNotice error={data.error} /> : !revisions.length ? (
-            <p className="text-sm">
-              {t('当前模型没有可用的数据版本。')}{' '}
-              <Link className="text-pine-700 underline" to={'/console/data-center?new=1&kind=' + encodeURIComponent(kind)}>
-                {t('新建匹配数据集')}
-              </Link>
-            </p>
+            <div className="space-y-1 text-sm" role="status">
+              <p>{data?.problems?.length ? data.problems.map((msg) => t(msg)).join(' ')
+                : t('没有匹配的本地版本。请准备训练、验证、测试三组数据，校验后生成版本。')}</p>
+              {requiredData[kind] && <p>{t(requiredData[kind])}</p>}
+              <div className="flex flex-wrap gap-4 text-pine-700 underline">
+                <Link to={'/console/data-center?new=1&kind=' + encodeURIComponent(kind)}>
+                  {t('新建匹配数据集')}
+                </Link>
+                <Link to="/console/data-center">{t('管理已有数据集')}</Link>
+              </div>
+            </div>
           ) : null)}
+          {simple && <LocalTissueLink models={models} />}
           {!trainable.length && (
             <Link className="block text-pine-700" to={'/console/catalog?kind=' + encodeURIComponent(kind)}>
               {t('本类别暂不可训练，查看模型要求')}

@@ -104,16 +104,24 @@ def training_data(db:DB,user:Admin,model_id:str,kind:str,base_version_id:str|Non
         DatasetRevision.kind==kind,DatasetRevision.state=='ready',Dataset.state.notin_(['archived','deleted'])
     ).order_by(DatasetRevision.created_at.desc(),DatasetRevision.id.desc())
     items=[]
+    problems=[]
     for revision_id,name in db.execute(candidates).all():
         revision=db.get(DatasetRevision,revision_id)
         try:
             manifest=verified_revision(revision)
             check_data(profile,revision,manifest)
-        except (AppError,OSError,KeyError,TypeError,ValueError):
+        except (AppError,OSError,KeyError,TypeError,ValueError) as exc:
+            # Do not expose file paths or show rejected versions as selectable.
+            message = exc.message if isinstance(exc, AppError) else '请核对本地文件及标注是否完整'
+            if message not in problems:
+                problems.append(message)
             continue
-        items.append({'id':revision.id,'dataset_name':name,'version':revision.version,
+        splits = {part: sum(s['split'] == part for s in manifest['samples'])
+                  for part in ('train','val','test')}
+        items.append({'id':revision.id,'dataset_id':revision.dataset_id,'dataset_name':name,
+                      'version':revision.version,'splits':splits,
                       'samples':len(manifest['samples']),'synthetic':bool(manifest['validation']['source'].get('synthetic'))})
-    return {'items':items}
+    return {'items':items, 'problems':problems if not items else []}
 
 
 @router.get('/training')

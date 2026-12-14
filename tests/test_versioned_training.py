@@ -84,7 +84,8 @@ def test_training_data_uses_actual_files_and_the_submission_contract(tmp_path,mo
         dataset=db.get(Dataset,run.dataset_id)
         def choices(kind='tissue_semantic'):
             return routes.training_data(db,user,run.model_id,kind)['items']
-        assert choices()==[dict(id=revision_id,dataset_name=dataset.name,version='v1',samples=12,synthetic=True)]
+        assert choices()==[dict(id=revision_id,dataset_id=dataset.id,dataset_name=dataset.name,version='v1',
+                                splits={'train':4,'val':4,'test':4},samples=12,synthetic=True)]
         assert not choices('tumor_heatmap')
         dataset.state='archived'
         db.flush()
@@ -98,6 +99,7 @@ def test_training_data_uses_actual_files_and_the_submission_contract(tmp_path,mo
         assert choices()
         Path(revision.manifest_json['samples'][0]['image_path']).write_bytes(b'corrupted test copy')
         assert not choices()
+        assert routes.training_data(db,user,run.model_id,'tissue_semantic')['problems'] == ['不可变版本文件缺失或已改变']
 
 
 def test_rocm_assignment_keeps_a_single_process_per_card():

@@ -64,6 +64,8 @@ const fine={...catalog[1],id:'fine',kind:'fine_tissue',adapter:'pathmnist_resnet
  versions:[{id:'initial',source:'pretrained',weights_state:'verified-local',version:'v1'}]}
 const saved={...revision,id:'saved',kind:fine.kind,preprocess:fine.contract,
  validation:{state:'ready',task:'classification',labels:{a:4,b:4}}}
+saved.dataset_id='public-set'
+saved.splits={train:107,val:111,test:127}
 const rowsForModel=[{...saved,synthetic:true,id:'demo'},saved,{...saved,id:'older'}]
 assert.equal(preferredRevision(rowsForModel,''),'saved')
 assert.equal(preferredRevision(rowsForModel,'older'),'older')
@@ -81,6 +83,13 @@ const fineForm=(query)=>view('TrainingCenter','/console/training?kind=fine_tissu
 const form=fineForm(query)
 assert.match(form,/value="initial" selected=/)
 assert.match(form,/value="saved" selected=/)
+assert.match(form,/训练 107 · 验证 111 · 测试 127/)
+assert.match(form,/href="\/console\/data-center\/public-set"/)
+const rejected = view('TrainingCenter','/console/training?kind=fine_tissue&model_id=fine',
+  {0:[preset],2:[...catalog,fine],3:{query,items:[],problems:['不可变版本文件缺失或已改变']}})
+assert.match(rejected,/不可变版本文件缺失或已改变/)
+assert.match(rejected,/新建匹配数据集/)
+assert.doesNotMatch(rejected,/value="saved"/)
 assert.doesNotMatch(form,/切换模型并使用此版本|待上传|版本不匹配|未保存版本/)
 assert.doesNotMatch(fineForm(query+'-stale'),/value="saved"/)
 console.log('PASS: verified local weights, default eligible data, explicit choice and stale response isolation')
