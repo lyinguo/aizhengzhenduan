@@ -44,7 +44,12 @@ function editionKinds(row: Edition) {
 }
 
 const kindName = (kind: string) => t(analysisName(kind, kind))
-const rank = (kind: string) => coreKinds.includes(kind) ? coreKinds.indexOf(kind) : coreKinds.length
+const byVersion = (a: Edition, b: Edition) => a.number.localeCompare(b.number, 'en', { numeric: true })
+const versionType = (row: Edition) => {
+  if (row.preset_kinds?.length) return t('原始预置权重')
+  if (row.preset) return t('预置版本')
+  return t(row.version_id ? '历史训练权重' : '训练任务')
+}
 
 const input = 'min-w-0 rounded-lg border border-sand-300 bg-white p-2 text-sm'
 const splitTags = (text: string) =>
@@ -83,11 +88,6 @@ function Tags({ row, suggestions, reload }: { row: Edition; suggestions: string[
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        {row.disease_tags.map((tag) => (
-          <span key={tag} className="rounded-full bg-pine-50 px-3 py-1 text-pine-700">
-            {tag}
-          </span>
-        ))}
         {!draft && (
           <button
             className="font-medium text-pine-700 hover:underline"
@@ -202,7 +202,7 @@ export default function VersionHistory() {
   useI18n()
   const [query, setQuery] = useSearchParams()
   const model = query.get('model_id') || ''
-  const kind = model ? '' : query.get('kind') || ''
+  const requested = query.get('kind') || ''
   const [tag, setTag] = useState('')
   const [rows, setRows] = useState<Edition[] | null>(null)
   const [error, setError] = useState<unknown>()
@@ -239,18 +239,22 @@ export default function VersionHistory() {
     return () => clearInterval(timer)
   }, [polling, load])
   const editions = rows ?? []
-  const kinds = [...new Set(editions.flatMap(editionKinds))].sort((a, b) => rank(a) - rank(b))
-  const models = [...new Map(editions.map(r => [r.model_id, r.model_name]))].map(([id, name]) => {
-    const versions = editions.filter(r => r.model_id === id)
-    const supported = [...new Set(versions.flatMap(editionKinds))].sort((a, b) => rank(a) - rank(b))
-    return { id, name, supported }
-  }).sort((a, b) => rank(a.supported[0]) - rank(b.supported[0]))
-  // Keep model-specific links and distinguish independent models in the same category.
-  const specificModels = models.filter(m => m.id === model || !m.supported.length ||
-    m.supported.some(k => models.some(other => other.id !== m.id && other.supported.includes(k))))
-  const tags = Array.from(new Set(editions.flatMap(r => r.disease_tags))).sort()
-  const visible = editions.filter(r => (!model || r.model_id === model) &&
-    (!kind || editionKinds(r).includes(kind)) && (!tag || !tags.includes(tag) || r.disease_tags.includes(tag)))
+  // Keep the immutable version IDs and numbers. A shared checkpoint can appear
+  // under both bound functions without copying its task-specific descendants.
+  const forKind = (key: string) => editions.filter(row => editionKinds(row).includes(key))
+  const selectedModel = model ? editions.filter(row => row.model_id === model) : []
+  const defaultKind = coreKinds.find(key => forKind(key).length) || coreKinds[0]
+  const kind = model ? selectedModel[0]?.kind || '' : requested || defaultKind
+  const source = model ? selectedModel : forKind(kind)
+  const tags = Array.from(new Set(source.flatMap(r => r.disease_tags))).sort()
+  const visible = source.filter(r => !tags.includes(tag) || r.disease_tags.includes(tag))
+  const models = [...new Set(visible.map(r => r.model_id))]
+  const extras = [...new Set(editions.flatMap(editionKinds))].filter(key => !coreKinds.includes(key))
+  const uncategorized = [...new Set(editions.filter(row => !editionKinds(row).length).map(row => row.model_id))]
+  const choose = (value: { kind: string } | { model_id: string }) => {
+    setTag('')
+    setQuery(value, { replace: true })
+  }
   const archive = async (r: Edition) => {
     if (r.status !== 'archived' && !window.confirm(t('确定归档此模型版本？'))) return
     setBusy(true)
@@ -266,130 +270,135 @@ export default function VersionHistory() {
   return (
     <div className="space-y-5">
       <SectionTitle title={t('模型版本')} />
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-5" role="group" aria-label={t('筛选模型')}>
+        {coreKinds.map(key => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={kind === key}
+            onClick={() => choose({ kind: key })}
+            className={'rounded-lg border px-3 py-4 text-left text-sm ' +
+              (kind === key ? 'border-pine-600 bg-pine-50 text-pine-700' : 'border-sand-300 bg-white')}
+          >
+            <strong>{kindName(key)}</strong>
+            <span className="mt-1 block text-xs">{rows ? forKind(key).length + ' ' + t('个版本') : '…'}</span>
+          </button>
+        ))}
+      </div>
       <div className="flex flex-wrap items-center gap-3">
-        <select
-          aria-label={t('筛选模型')}
-          className={input + ' max-w-full'}
-          value={model || kind}
-          onChange={(e) => {
-            const value = e.target.value
-            setQuery(!value ? {} : kinds.includes(value) ? { kind: value } : { model_id: value }, { replace: true })
-          }}
-        >
-          <option value="">{t('全部模型')}</option>
-          {kinds.map(k => <option key={k} value={k}>{kindName(k)}</option>)}
-          {specificModels.length > 0 && (
-            <optgroup label={t('具体模型')}>
-              {specificModels.map(({ id, name, supported }) => (
-                <option key={id} value={id}>
-                  {supported.length ? supported.map(kindName).join(' / ') + ' · ' : ''}{name}
-                </option>
-              ))}
-            </optgroup>
-          )}
-        </select>
-        <select
-          aria-label={t('筛选疾病标签')}
-          className={input}
-          value={tags.includes(tag) ? tag : ''}
-          onChange={(e) => setTag(e.target.value)}
-        >
-          <option value="">{t('全部疾病标签')}</option>
-          {tags.map((v) => (
-            <option key={v}>{v}</option>
-          ))}
-        </select>
+        {model && kind && (
+          <button type="button" className="text-sm text-pine-700" onClick={() => choose({ kind })}>
+            {t('查看该功能全部版本')}
+          </button>
+        )}
+        {tags.length > 0 && (
+          <select
+            aria-label={t('筛选疾病标签')}
+            className={input + ' max-w-full'}
+            value={tags.includes(tag) ? tag : ''}
+            onChange={(e) => setTag(e.target.value)}
+          >
+            <option value="">{t('全部疾病标签')}</option>
+            {tags.map(v => <option key={v}>{v}</option>)}
+          </select>
+        )}
         <Button size="sm" variant="secondary" onClick={() => void load().catch(setError)}>
           {t('刷新')}
         </Button>
-        <Link to="/console/training/new" className="ml-auto text-sm font-medium text-pine-700">
+        <Link
+          to={kind ? '/console/training?kind=' + encodeURIComponent(kind) + (model ? '&model_id=' + encodeURIComponent(model) : '') : '/console/training/new'}
+          className="ml-auto text-sm font-medium text-pine-700"
+        >
           {t('微调训练')}
         </Link>
       </div>
       {error ? <ErrorNotice error={error} /> : null}
       {!rows && !error ? <p>{t('加载中…')}</p> : null}
       {rows && !visible.length && <p>{t('暂无符合条件的版本')}</p>}
-      {models.map(({ id, name }) => {
-        const list = visible.filter((r) => r.model_id === id)
-        if (!list.length) return null
-        const functions = [...new Set(list.flatMap(editionKinds))].sort((a, b) => rank(a) - rank(b))
-        const heading = kind ? kindName(kind) : functions.map(kindName).join(' / ') || name
-        const distinguish = specificModels.some(m => m.id === id) && heading !== name
+      {models.map((id, index) => {
+        const list = visible.filter(r => r.model_id === id).sort(byVersion)
+        const title = kind ? kindName(kind) : t('其他历史版本')
         return (
-          <Card key={id} className="space-y-4">
+          <Card key={id} className="min-w-0 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <h2 className="break-words font-semibold">{heading}</h2>
-                {distinguish && <p className="mt-1 break-words text-xs text-ink-500">{name}</p>}
-              </div>
+              <h2 className="break-words font-semibold">
+                {title}{models.length > 1 && ' · ' + t('模型') + ' ' + (index + 1)}
+              </h2>
               <Link className="shrink-0 text-xs text-pine-700" to={'/console/catalog/' + id}>
                 {t('管理模型')}
               </Link>
             </div>
-            {list.map((row) => (
-              <article key={row.id} className="space-y-3 border-t border-sand-200 pt-4">
+            {list.map(row => (
+              <article key={row.id} className="space-y-2 border-t border-sand-200 pt-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <strong className="rounded-lg bg-pine-50 px-3 py-2 text-pine-700">{row.number}</strong>
-                  <span className="text-sm font-medium">
-                    {row.preset ? t('原始预置模型') : row.task || row.original}
-                  </span>
-                  {functions.length > 1 && (
-                    <span className="text-xs text-pine-700">
-                      {editionKinds(row).map(kindName).join(' / ')}{editionKinds(row).length > 1 && t('共用')}
-                    </span>
+                  <span className="text-sm font-medium">{versionType(row)}</span>
+                  {editionKinds(row).length > 1 && (
+                    <span className="text-xs text-pine-700">{editionKinds(row).map(kindName).join(' / ')}{t('共用')}</span>
                   )}
+                  {model && row.kind && row.kind !== kind && <span className="text-xs">{kindName(row.kind)}</span>}
                   <span className="text-xs text-ink-500">
                     {t(row.status === 'running' ? '训练中' : lifecycleState(row.status))}
                   </span>
-                  <time className="ml-auto text-xs text-ink-500">{new Date(row.created_at).toLocaleString()}</time>
+                  {row.disease_tags.map(tag => (
+                    <span key={tag} className="rounded-full bg-pine-50 px-2 py-1 text-xs text-pine-700">{tag}</span>
+                  ))}
+                  <time className="ml-auto text-xs text-ink-500" dateTime={row.created_at}>
+                    {new Date(row.created_at).toLocaleDateString()}
+                  </time>
                 </div>
-
-                {row.dataset_id && (
-                  <p className="text-sm">
-                    {t('数据集')} · {row.dataset_name || row.dataset_id} · {row.dataset_version || t('未记录版本')}
-                  </p>
-                )}
                 {!row.version_id && active(row) && (
                   <progress max={1} value={row.progress || 0} className="w-full" />
                 )}
                 {row.error && <p className="break-all text-xs text-coral-600">{row.error}</p>}
-                <Scores row={row} />
-                <Tags row={row} suggestions={tags} reload={load} />
-                <div className="flex flex-wrap items-center gap-4 text-xs text-pine-700">
-                  {row.version_id && row.taggable && row.weights_path && (
-                    <button disabled={busy} onClick={() => void check(row.version_id!)}>
-                      {t('实际加载并试推理')}
-                    </button>
-                  )}
-                  {row.version_id && row.weights_sha256 && verified[row.version_id] === row.weights_sha256 && (
-                    <span role="status">{t('检查通过')}</span>
-                  )}
-                  {row.version_id && row.status === 'evaluated' && (
-                    <Link to={'/console/releases?version=' + row.version_id}>{t('申请上架')}</Link>
-                  )}
-                  {row.run_id && row.revision_id && (
-                    <Link to={'/console/training/' + row.run_id}>{t('查看训练记录')}</Link>
-                  )}
-                  {row.evaluation && (
-                    <Link to={'/console/evaluations/' + row.evaluation.id}>
-                      {t('评估详情')} · {t(lifecycleState(row.evaluation.state))}
-                    </Link>
-                  )}
-                  {row.version_id && row.revision_id && row.status !== 'archived' && (
-                    <Link to={evaluationUrl({ version: row.version_id, revision: row.revision_id })}>
-                      {t('独立模型评估')}
-                    </Link>
-                  )}
-                  {row.taggable && (
-                    <button disabled={busy} onClick={() => void archive(row)}>
-                      {t(row.status === 'archived' ? '恢复模型版本' : '归档模型版本')}
-                    </button>
-                  )}
-                </div>
                 <details className="text-xs">
-                  <summary className="cursor-pointer text-ink-500">{t('权重、训练参数与评估记录')}</summary>
-                  <p className="mt-2 break-words">{t('模型名称')} · {name}</p>
-                  <p>{row.original}</p>
+                  <summary className="cursor-pointer font-medium text-pine-700">{t('版本详情')}</summary>
+                  {(row.taggable || row.evaluation || row.revision_id || row.status === 'evaluated') && (
+                    <div className="mt-3 space-y-3 rounded-lg bg-sand-50 p-3">
+                      <Tags row={row} suggestions={tags} reload={load} />
+                      <div className="flex flex-wrap items-center gap-4 text-xs text-pine-700">
+                        {row.version_id && row.taggable && row.weights_path && (
+                          <button disabled={busy} onClick={() => void check(row.version_id!)}>
+                            {t('实际加载并试推理')}
+                          </button>
+                        )}
+                        {row.version_id && row.weights_sha256 && verified[row.version_id] === row.weights_sha256 && (
+                          <span role="status">{t('检查通过')}</span>
+                        )}
+                        {row.version_id && row.status === 'evaluated' && (
+                          <Link to={'/console/releases?version=' + row.version_id}>{t('申请上架')}</Link>
+                        )}
+                        {row.run_id && row.revision_id && (
+                          <Link to={'/console/training/' + row.run_id}>{t('查看训练记录')}</Link>
+                        )}
+                        {row.evaluation && (
+                          <Link to={'/console/evaluations/' + row.evaluation.id}>
+                            {t('评估详情')} · {t(lifecycleState(row.evaluation.state))}
+                          </Link>
+                        )}
+                        {row.version_id && row.revision_id && row.status !== 'archived' && (
+                          <Link to={evaluationUrl({ version: row.version_id, revision: row.revision_id })}>
+                            {t('独立模型评估')}
+                          </Link>
+                        )}
+                        {row.taggable && (
+                          <button disabled={busy} onClick={() => void archive(row)}>
+                            {t(row.status === 'archived' ? '恢复模型版本' : '归档模型版本')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  <div className="mt-3 space-y-2 break-all">
+                    <p>{t('原始模型名称')} · <span translate="no">{row.model_name}</span></p>
+                    {row.original && <p>{t('原始版本名')} · <span translate="no">{row.original}</span></p>}
+                    {row.task && <p>{t('训练任务名称')} · {row.task}</p>}
+                    {row.dataset_id && (
+                      <p>{t('数据集')} · {row.dataset_name || row.dataset_id} · {row.dataset_version || t('未记录版本')}</p>
+                    )}
+                    <p>{t('创建时间')} · {new Date(row.created_at).toLocaleString()}</p>
+                    <Scores row={row} />
+                  </div>
                   <p className="mt-2 break-all">{row.weights_path || t('暂无本地权重路径')}</p>
                   <p className="break-all">SHA-256 · {row.weights_sha256 || '—'}</p>
                   <pre className="mt-2 max-h-72 overflow-auto rounded bg-sand-50 p-3">
@@ -411,6 +420,21 @@ export default function VersionHistory() {
           </Card>
         )
       })}
+      {(extras.length > 0 || uncategorized.length > 0) && (
+        <details className="text-sm text-ink-500">
+          <summary className="cursor-pointer">{t('其他历史版本')}</summary>
+          <div className="mt-3 flex flex-wrap gap-4 text-pine-700">
+            {extras.map(key => (
+              <button key={key} type="button" onClick={() => choose({ kind: key })}>{kindName(key)}</button>
+            ))}
+            {uncategorized.map((id, index) => (
+              <button key={id} type="button" onClick={() => choose({ model_id: id })}>
+                {t('未分类模型')} {index + 1}
+              </button>
+            ))}
+          </div>
+        </details>
+      )}
     </div>
   )
 }
