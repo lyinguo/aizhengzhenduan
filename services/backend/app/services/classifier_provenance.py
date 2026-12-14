@@ -14,7 +14,13 @@ def dataset_snapshot(dataset):
 def training_data(db, version):
     if not version:return dataset_snapshot(None)
     snapshot=(version.params_json or {}).get("training_data")
-    if snapshot:return deepcopy(snapshot)
+    if isinstance(snapshot, dict) and snapshot:
+        # Frozen lifecycle manifests store source information, not the legacy
+        # dataset snapshot. Keep their original fields and never mutate JSON.
+        origin = {**dataset_snapshot(None), **deepcopy(snapshot)}
+        origin["demo_only"] = bool(origin["demo_only"] or origin["source"] == "sample"
+                                   or origin["synthetic"] is True)
+        return origin
     dataset_id=version.dataset_id
     if not dataset_id and version.training_run_id:
         run=db.get(TrainingRun,version.training_run_id)
