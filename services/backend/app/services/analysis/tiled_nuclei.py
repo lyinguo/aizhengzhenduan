@@ -1,6 +1,7 @@
 """Bounded HoVer-NeXt WSI inference. Each core owns its centroids in level-0 pixels."""
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+import logging
 import json
 import math
 from pathlib import Path
@@ -12,10 +13,14 @@ import tempfile
 import time
 
 from app.core.config import get_settings
+from app.core.errors import AppError
 from app.services.slide_io import get_reader
 from app.services.nuclear_area import nuclear_area_statistics
 from . import cooperative, hovernext
 from .base import AnalysisResult, write_json
+
+
+logger = logging.getLogger(__name__)
 
 
 def windows(width, height, mx, my, profile, limit):
@@ -34,55 +39,104 @@ def windows(width, height, mx, my, profile, limit):
                                         min(width,right+halo),min(height,bottom+halo)))
 
 
-def receive(sock, n):
-    output = bytearray()
-    while len(output) < n:
-        chunk = sock.recv(min(n-len(output), 1024*1024))
-        if not chunk:
-            raise EOFError
-        output.extend(chunk)
-    return output
+BLOCK_TIMEOUT = 300
+_WAIT_SLICE = 2.0
+
+
+def _exchange(sock, rgb, cancelled, timeout):
+    """One bounded request. Never reuse a partial frame after a timeout."""
+    deadline = time.monotonic() + timeout
+
+    def transfer(stage, operation):
+        while True:
+            if cancelled():
+                raise RuntimeError("CANCELLED")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(stage)
+            sock.settimeout(min(_WAIT_SLICE, remaining))
+            try:
+                value = operation()
+            except TimeoutError:
+                continue
+            if not value:
+                raise EOFError(stage)
+            return value
+
+    def receive(n, stage):
+        output = bytearray()
+        while len(output) < n:
+            output.extend(transfer(stage, lambda: sock.recv(min(n-len(output), 1024*1024))))
+        return output
+
+    h, w = rgb.shape[:2]
+    pending = memoryview(struct.pack(">II", w, h) + rgb.tobytes())
+    while pending:
+        pending = pending[transfer("send", lambda: sock.send(pending)):]
+    size, = struct.unpack(">I", receive(4, "header"))
+    if not 0 < size <= 128*1024**2:
+        raise RuntimeError("细胞核分块结果长度异常")
+    return json.loads(receive(size, "payload"))
 
 
 @contextmanager
-def predictor(settings, params):
-    """Start lazily (helpers may find no work); zero CPU inference fallback."""
-    weights = settings.models_path / "presets" / params["preset"] / "pretrained/model.pth"
-    if not weights.is_file():
-        raise RuntimeError("未找到本地 GPU 细胞核权重")
-    args = [sys.executable, "/opt/hovernext/gpu_predict.py", str(weights),
-            settings.hovernext_profile, json.dumps(dict(params, stream=True))]
+def _stream(args):
     with tempfile.TemporaryFile() as errors:
         parent, child = socket.socketpair()
-        parent.settimeout(300)
-        proc = None
-        def predict(rgb):
-            nonlocal proc
-            if proc is None:
-                proc = subprocess.Popen(args, stdin=child, stdout=child, stderr=errors)
-                child.close()
-            h,w = rgb.shape[:2]
-            try:
-                parent.sendall(struct.pack(">II",w,h)+rgb.tobytes())
-                size, = struct.unpack(">I",receive(parent,4))
-                if not 0 < size <= 128*1024**2:
-                    raise RuntimeError("细胞核分块结果长度异常")
-                return json.loads(receive(parent,size))
-            except (EOFError, OSError) as exc:
-                errors.seek(0)
-                error = errors.read().decode(errors="replace").strip().splitlines()
-                raise RuntimeError("GPU 细胞核分块失败 " + (error[-1][:250] if error else str(exc))) from exc
-        try:
-            yield predict
-        finally:
-            parent.close()
+        with parent, child:
+            proc = subprocess.Popen(args, stdin=child, stdout=child, stderr=errors)
             child.close()
-            if proc:
+            try:
+                yield parent, errors
+            finally:
+                parent.close()
                 try:
                     proc.wait(timeout=3)
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
+
+
+@contextmanager
+def predictor(settings, params, ctx):
+    """Start lazily. Retry only the interrupted block on a fresh GPU stream."""
+    weights = settings.models_path / "presets" / params["preset"] / "pretrained/model.pth"
+    if not weights.is_file():
+        raise RuntimeError("未找到本地 GPU 细胞核权重")
+    args = [sys.executable, "/opt/hovernext/gpu_predict.py", str(weights),
+            settings.hovernext_profile, json.dumps(dict(params, stream=True))]
+    with ExitStack() as stack:
+        sock = errors = None
+
+        def predict(rgb, index):
+            nonlocal sock, errors
+            for attempt in (1, 2):
+                if ctx.cancelled():
+                    raise RuntimeError("CANCELLED")
+                cold = sock is None
+                if cold:
+                    sock, errors = stack.enter_context(_stream(args))
+                try:
+                    return _exchange(sock, rgb, ctx.cancelled, BLOCK_TIMEOUT)
+                except TimeoutError as exc:
+                    logger.warning("HoVer-NeXt timeout job=%s worker=%s block=%d stage=%s "
+                                   "cold=%s attempt=%d seconds=%s", ctx.job_id, ctx.worker_name,
+                                   index, exc, cold, attempt, BLOCK_TIMEOUT)
+                    stack.close()
+                    sock = None
+                    if ctx.cancelled():
+                        raise RuntimeError("CANCELLED") from exc
+                    if attempt == 2:
+                        raise AppError("NUCLEI_GPU_TIMEOUT",
+                                       "细胞核识别分块连续两次等待 GPU 超时，已停止本次任务。请稍后重试。", 503) from exc
+                    ctx.write_log(f"细胞核分块 {index+1} 等待 GPU 超时，正在重新加载并重试该块")
+                except (EOFError, OSError) as exc:
+                    errors.seek(0)
+                    error = errors.read().decode(errors="replace").strip().splitlines()
+                    logger.error("HoVer-NeXt job=%s worker=%s block=%d exited: %s", ctx.job_id,
+                                 ctx.worker_name, index, error[-1][:250] if error else type(exc).__name__)
+                    raise AppError("NUCLEI_GPU_IO", "细胞核识别进程连接中断，请稍后重试。", 503) from exc
+        yield predict
 
 
 def project(data, core, rect, mx, my, profile, preset):
@@ -133,7 +187,9 @@ def run(ctx):
               if ctx.local_weights else "nuclei_segmentation"}
     start = time.monotonic()
     reader = get_reader(str(ctx.slide_path))
-    with predictor(settings,params) as infer:
+    if not ctx.assisting:
+        ctx.report("compute", 0, len(work))
+    with predictor(settings,params,ctx) as infer:
         def compute(i):
             core, rect = work[i]
             x,y,r,b = rect
@@ -141,7 +197,7 @@ def run(ctx):
             rgb = reader.read_region(x,y,r-x,b-y,0)[:,:,:3]
             if rgb.shape != (b-y,r-x,3):
                 raise RuntimeError("细胞核分块读取不完整")
-            data = infer(rgb)
+            data = infer(rgb, i)
             cells = project(data,core,rect,mx,my,profile,params["preset"])
             for j,row in enumerate(cells):
                 row["id"] = i*20000+j+1
@@ -220,7 +276,6 @@ def viewport(job, vector, box=None):
         return vector
     rect = None
     if box:
-        from app.core.errors import AppError
         try:
             x,y,w,h = map(float, box.split(","))
             if not all(map(math.isfinite, [x,y,w,h,x+w,y+h])) or w<=0 or h<=0:

@@ -104,6 +104,10 @@ def idle_target(db, kinds, settings):
     ).order_by(Job.created_at))
     for job in jobs:
         path = settings.results_path / job.id / f"attempt-{job.attempt}" / "blocks" / "active"
+        # Let the owner load HoVer-NeXt and publish its first block before
+        # idle GPUs start additional copies of the model on the same host.
+        if job.kind == "nuclei_segmentation" and not block_path(path.parent, 0).is_file():
+            continue
         if path.is_file() and gpu_ready():
             import psutil
             if psutil.virtual_memory().available < settings.gpu_assist_min_host_bytes:

@@ -20,6 +20,7 @@ from app.core.errors import AppError
 from app.services.analysis_devices import live_analysis_gpus
 from app.services.gpu_admission import reported_limit
 from app.services.job_cancellation import LEASE_GRACE
+from app.services.jobview import analysis_error_message
 from app.models.entities import Job, JobAttempt, JobNotificationRead, Membership, Project, ShowcaseModel, User, utcnow
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
@@ -69,7 +70,7 @@ def payload(job, read_at, models):
             "kind": job.kind, "state": job.state,
             "requested_device": job.requested_device, "done_units": job.done_units, "total_units": job.total_units,
             "error_code": job.error_code,
-            "error_message": re.sub(r"(?i)\bTCGA-[\w.-]+\.svs\b", "切片", job.error_message) if job.error_message else None,
+            "error_message": re.sub(r"(?i)\bTCGA-[\w.-]+\.svs\b", "切片", analysis_error_message(job)) if job.error_message else None,
             "created_at": timestamp(job.created_at), "finished_at": timestamp(job.finished_at),
             "read_at": timestamp(read_at), "viewer_url": "/console/viewer?" + urlencode(params) if supports_viewer else None,
             "tasks_url": tasks_url}

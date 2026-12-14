@@ -91,6 +91,25 @@ def test_no_eta_for_incomplete_samples_or_changed_units(phase, elapsed, done, to
     assert notifications.remaining_seconds(job, now) is None
 
 
+@pytest.mark.parametrize("code,message,explanation", [
+    ("GPU 细胞核分块失败 timed out", "GPU 细胞核分块失败 timed out", "等待 GPU 分块响应超时"),
+    ("NUCLEI_GPU_TIMEOUT", "NUCLEI_GPU_TIMEOUT:连续两次超时", "连续两次超时"),
+    ("INTERNAL_ERROR", "INTERNAL_ERROR:GDC公开切片服务暂不可用，请重试", "无法从 GDC 读取公开切片"),
+])
+def test_known_analysis_failures_keep_history_and_explain_stage(context, code, message, explanation):
+    from app.services.jobview import job_brief
+    c = context
+    c.failed.kind = "nuclei_segmentation"
+    c.failed.error_code = code
+    c.failed.error_message = message
+    c.db.commit()
+    feed = c.client.get("/notifications/jobs").json()
+    item = next(item for item in feed["items"] if item["id"] == c.failed.id)
+    assert item["state"] == "failed"
+    assert explanation in item["error_message"] == job_brief(c.failed)["error_message"]
+    assert item["error_code"] == code and c.failed.error_message == message
+
+
 def test_notification_omits_slide_filenames_but_keeps_result_links(context):
     c = context
     c.slide.name = "TCGA-TEST-01.DEMO.svs"

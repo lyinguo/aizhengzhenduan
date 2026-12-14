@@ -20,6 +20,20 @@ def algorithm_version(job: Job) -> str | None:
     return stored if stored and stored != app and stored != "1.0.0" else None
 
 
+def analysis_error_message(job: Job) -> str | None:
+    """Explain known failures without rewriting the job or its attempt history."""
+    message = job.error_message
+    if job.state != "failed" or not message:
+        return message
+    if job.kind == "nuclei_segmentation" and message == "GPU 细胞核分块失败 timed out":
+        return "细胞核识别等待 GPU 分块响应超时。请先查看该切片是否已有后续成功结果。"
+    if message.startswith("INTERNAL_ERROR:GDC公开切片服务暂不可用"):
+        return "当时无法从 GDC 读取公开切片，分析中断。请查看后续结果或重新识别。"
+    if job.error_code in {"NUCLEI_GPU_TIMEOUT", "NUCLEI_GPU_IO", "GDC_UNAVAILABLE"}:
+        return message.removeprefix(job.error_code + ":")
+    return message
+
+
 def job_brief(job: Job) -> dict:
     return {
         "id": job.id,
@@ -42,7 +56,7 @@ def job_brief(job: Job) -> dict:
         "model_version_id": job.model_version_id,
         "input": job.input_json,
         "error_code": job.error_code,
-        "error_message": job.error_message,
+        "error_message": analysis_error_message(job),
         "created_at": job.created_at.isoformat() if job.created_at else None,
         "started_at": job.started_at.isoformat() if job.started_at else None,
         "finished_at": job.finished_at.isoformat() if job.finished_at else None,
