@@ -87,6 +87,11 @@ async function test(){
  let feedError=false
  uiFeed.active[0].created_at='2026-12-13T12:26:08Z'
  uiFeed.interrupted=[{...row('stalled','running'),kind:'virtual_shg',lease_expired:true}]
+ const slideA='aaaaaaaa-0000-4000-8000-000000000001', slideB='bbbbbbbb-0000-4000-8000-000000000002'
+ Object.assign(uiFeed.items[0],{kind:'virtual_her2',slide_id:slideA})
+ Object.assign(uiFeed.items[1],{slide_id:slideB})
+ Object.assign(uiFeed.active[0],{kind:'virtual_shg',slide_id:slideB})
+ uiFeed.interrupted[0].slide_id=slideA
  Object.assign(uiFeed,{gpu_worker_limit:4,running_count:2,queued_count:1})
  uiFeed.active_count=uiFeed.active.length
  const imports={react:{...React,useContext:()=>({feed:uiFeed,error:feedError,authenticated:true}),useState:initial=>[hook++===0?true:initial,()=>{}],useEffect:()=>{}},
@@ -103,8 +108,12 @@ async function test(){
  assert.ok(html.includes('analysis_job='+uiFeed.active[0].id))
  assert.match(html,/analysis_job=failed/)
  const visible=html.replace(/<[^>]+>/g,'')
- assert.doesNotMatch(visible,/2bf4c1c7|b245ea81|tissue_semantic ·/)
- assert.equal(visible.split('tissue_semantic').length-1,uiFeed.items.length+uiFeed.active.length)
+ assert.doesNotMatch(visible,/2bf4c1c7|b245ea81|virtual_her2|virtual_shg|虚拟染色|aaaaaaaa-0000|bbbbbbbb-0000/)
+ assert.match(visible,/H&amp;E→HER2 · 切片 aaaaaaaa/)
+ assert.match(visible,/H&amp;E→SHG · 切片 aaaaaaaa/)
+ assert.match(visible,/H&amp;E→SHG · 切片 bbbbbbbb/)
+ assert.match(visible,/tissue_semantic · 切片 bbbbbbbb/)
+ assert.equal(visible.split(' · 切片 ').length-1,4,'no fake slide label when slide_id is missing')
  assert.match(visible,/任务心跳已过期/)
  assert.match(visible,/提交时间/)
  assert.match(visible,/全机 GPU 并发上限 4/)
@@ -129,9 +138,10 @@ async function test(){
   componentScope.announce(item)
   const notice=desktop.at(-1)
   const state=taskStateLabel(item.state)
-  assert.deepEqual(toasts.at(-1),[state+' · '+item.kind,item.state==='failed'?'error':'success'])
+  const title=item.state==='failed'?'tissue_semantic · 切片 bbbbbbbb':'H&E→HER2 · 切片 aaaaaaaa'
+  assert.deepEqual(toasts.at(-1),[state+' · '+title,item.state==='failed'?'error':'success'])
   assert.equal(notice.title,state)
-  assert.equal(notice.body,item.kind)
+  assert.equal(notice.body,title)
   assert.equal(notice.tag,'lamina-job-'+item.id)
   notice.onclick()
   assert.equal(opened.at(-1),item.viewer_url)

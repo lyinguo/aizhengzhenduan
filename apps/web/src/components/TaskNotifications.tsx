@@ -20,9 +20,16 @@ function storedSeen(user: string): string[] | null {
   } catch { return null }
 }
 
+// A slide keeps the same identifier across models and repeat analyses.
+function notificationTitle(item: TaskNotice) {
+  const model = item.kind === 'virtual_shg' ? 'H&E→SHG'
+    : item.kind === 'virtual_her2' ? 'H&E→HER2' : t(item.kind)
+  return item.slide_id ? `${model} · ${t('切片')} ${item.slide_id.slice(0, 8)}` : model
+}
+
 function announce(item: TaskNotice) {
   const state = t(taskStateLabel(item.state, item.requested_device))
-  const name = t(item.kind)
+  const name = notificationTitle(item)
   const message = `${state} · ${name}`
   pushToast(message, item.state === 'succeeded' ? 'success' : item.state === 'failed' ? 'error' : 'info')
   if (document.hidden && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
@@ -156,7 +163,10 @@ export default function TaskNotifications() {
           </div>
         )}
         {!error && (feed?.active || []).map(item => <Link key={item.id} to={taskDestination(item)} onClick={openTask} className="mb-2 block rounded-xl bg-pine-50 p-3 text-xs">
-          <span className="font-medium">{t(item.kind)}</span><span className="float-right">{finishingStage(item) || t(taskStateLabel(item.state, item.state === 'running' ? item.actual_device ?? undefined : item.requested_device))}</span>
+          <div className="flex items-start justify-between gap-2">
+            <span className="font-medium">{notificationTitle(item)}</span>
+            <span className="shrink-0">{finishingStage(item) || t(taskStateLabel(item.state, item.state === 'running' ? item.actual_device ?? undefined : item.requested_device))}</span>
+          </div>
           {item.total_units > 0 ? <p className="mt-1 tabular-nums">{item.done_units}/{item.total_units} · {Math.min(100, Math.floor(item.done_units/item.total_units*100))}%</p> : null}
           {item.created_at && <p className="mt-1 text-ink-400">{t('提交时间')} · {new Date(item.created_at).toLocaleString()}</p>}
           <RemainingTime item={item} />
@@ -164,13 +174,16 @@ export default function TaskNotifications() {
         {interrupted.length > 0 && <h3 className="my-2 text-xs font-semibold text-amber-700">{t('任务心跳已过期')}</h3>}
         {interrupted.map(item => <Link key={item.id} to={taskDestination(item)} onClick={openTask}
           className="mb-2 block rounded-xl bg-amber-50 p-3 text-xs text-amber-800">
-          <span className="font-medium">{t(item.kind)}</span>
+          <span className="font-medium">{notificationTitle(item)}</span>
           {item.created_at && <p className="mt-1">{t('提交时间')} · {new Date(item.created_at).toLocaleString()}</p>}
           <p className="mt-1">{t('进度已停止更新，点击查看任务。')}</p>
         </Link>)}
         <h3 className="my-2 text-xs font-semibold">{t('最近任务结果')}</h3>
         {(feed?.items || []).map(item => <Link key={item.id} to={taskDestination(item)} onClick={() => void read(item)} className={`mb-2 block rounded-xl border p-3 text-xs ${item.read_at ? 'border-sand-200' : 'border-pine-600/30 bg-sand-50'}`}>
-          <div className="flex items-center justify-between gap-2"><span className="font-medium">{t(item.kind)}</span><span className={item.state==='failed' ? 'text-coral-600' : 'text-pine-700'}>{t(taskStateLabel(item.state, item.requested_device))}</span></div>
+          <div className="flex items-start justify-between gap-2">
+            <span className="font-medium">{notificationTitle(item)}</span>
+            <span className={item.state === 'failed' ? 'shrink-0 text-coral-600' : 'shrink-0 text-pine-700'}>{t(taskStateLabel(item.state, item.requested_device))}</span>
+          </div>
           {item.error_message ? <p className="mt-1 break-words text-coral-600">{t(item.error_message)}</p> : null}
           <p className="mt-1 text-ink-400">{item.finished_at ? new Date(item.finished_at).toLocaleString() : ''}{!item.read_at ? ' · '+t('未读') : ''}</p>
         </Link>)}
