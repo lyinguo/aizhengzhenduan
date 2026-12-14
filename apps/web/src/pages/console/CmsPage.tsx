@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react'
 import { apiFetch, ApiError } from '../../lib/api'
 import { readCms } from '../../lib/cmsRead'
 import { Button, EmptyState, ErrorNotice, Spinner, Tabs, type TabItem } from '../../components/ui'
+import { ConsolePageHeader } from '../../components/console/ConsolePageHeader'
 import { CrudSection } from '../../components/console/CrudSection'
 import { AnnotationStatsTab } from '../../components/console/AnnotationStatsTab'
 import { PortalSettingsTab } from '../../components/console/PortalSettingsTab'
@@ -135,13 +136,7 @@ export default function CmsPage() {
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">{t("门户内容")}</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink">{t("门户内容管理")}</h1>
-          <p className="mt-1 text-sm text-ink-400">
-            {t("管理前端门户的全部内容：站点设置、区块、统计卡、器官与癌种、标注、模型展示、演示切片与流程步骤。")}</p>
-        </div>
+      <ConsolePageHeader title={t("门户内容")}>
         <Button
           variant="secondary"
           size="sm"
@@ -150,7 +145,7 @@ export default function CmsPage() {
           onClick={() => void load()}
         >
           {t("刷新")}</Button>
-      </header>
+      </ConsolePageHeader>
 
       <Tabs items={tabItems} value={tab} onChange={setTab} />
 

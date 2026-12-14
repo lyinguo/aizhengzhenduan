@@ -4,6 +4,7 @@ import { api } from '../../lib/api'
 import { useSearchParams } from 'react-router-dom'
 import { refreshTaskNotifications } from '../../lib/taskNotifications'
 import { Badge, Button, Card, EmptyState, ErrorNotice, Field, Select, Spinner, pushToast } from '../../components/ui'
+import { ConsolePageHeader } from '../../components/console/ConsolePageHeader'
 import { DataTable } from '../../components/console/DataTable'
 import { JobResultModal } from '../../components/console/JobResultModal'
 import type { JobBrief, JobKindItem, JobListResponse, ProjectItem } from '../../components/console/types'
@@ -232,24 +233,17 @@ function JobList() {
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">{t("任务中心")}</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink">{t("分析任务")}</h1>
-          <p className="mt-1 text-sm text-ink-400">{t("查看项目内分析任务的进度、结果与导出包。")}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          {t(projectId ? <span className="text-xs text-ink-400">{t("每 5 秒自动刷新")}</span> : null)}
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={loading}
-            icon={<RefreshCw className="h-4 w-4" />}
-            onClick={() => void fetchJobs(true)}
-          >
-            {t("刷新")}</Button>
-        </div>
-      </header>
+      <ConsolePageHeader title={t("任务中心")}>
+        {t(projectId ? <span className="text-xs text-ink-400">{t("每 5 秒自动刷新")}</span> : null)}
+        <Button
+          variant="secondary"
+          size="sm"
+          loading={loading}
+          icon={<RefreshCw className="h-4 w-4" />}
+          onClick={() => void fetchJobs(true)}
+        >
+          {t("刷新")}</Button>
+      </ConsolePageHeader>
 
       <Card className="space-y-4">
         {pinnedJob ? (

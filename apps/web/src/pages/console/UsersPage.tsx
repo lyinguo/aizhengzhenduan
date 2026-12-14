@@ -13,6 +13,7 @@ import {
   Spinner,
   pushToast,
 } from '../../components/ui'
+import { ConsolePageHeader } from '../../components/console/ConsolePageHeader'
 import { ConfirmDialog, DataTable } from '../../components/console/DataTable'
 import type { AdminUser } from '../../components/console/types'
 import { errorMessage, formatDateTime } from '../../components/console/utils'
@@ -184,25 +185,18 @@ export default function UsersPage() {
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-pine-600">{t("用户与权限")}</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink">{t("用户与权限")}</h1>
-          <p className="mt-1 text-sm text-ink-400">{t("管理后台账号、密码与超级管理员权限。")}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={loading}
-            icon={<RefreshCw className="h-4 w-4" />}
-            onClick={() => void load(true)}
-          >
-            {t("刷新")}</Button>
-          <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={openCreate}>
-            {t("新建用户")}</Button>
-        </div>
-      </header>
+      <ConsolePageHeader title={t("用户与权限")}>
+        <Button
+          variant="secondary"
+          size="sm"
+          loading={loading}
+          icon={<RefreshCw className="h-4 w-4" />}
+          onClick={() => void load(true)}
+        >
+          {t("刷新")}</Button>
+        <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={openCreate}>
+          {t("新建用户")}</Button>
+      </ConsolePageHeader>
 
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

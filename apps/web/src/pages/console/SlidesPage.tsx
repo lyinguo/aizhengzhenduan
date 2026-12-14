@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate,useSearchParams } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, RefreshCw, Search, Upload } from 'lucide-react'
+import { ConsolePageHeader } from '../../components/console/ConsolePageHeader'
 import { api } from '../../lib/api'
 import {
   Button,
@@ -11,7 +12,6 @@ import {
   Field,
   Input,
   Modal,
-  SectionTitle,
   Select,
   Spinner,
   pushToast,
@@ -174,29 +174,26 @@ export default function SlidesPage() {
   const pageCount = Math.max(1, Math.ceil(total / LIMIT))
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        {search.get('model_version_id')?<p className="w-full text-sm text-pine-700">{t('已携带上架模型版本。选择或上传自己的图片，再打开阅片器开始识别。')}</p>:null}
-        <SectionTitle
-          eyebrow="Slides"
-          title={t("切片与分析")}
-          description={t("上传切片或选择就绪切片，进入阅片与分析。")}
-        />
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="secondary"
-            icon={<RefreshCw className="h-4 w-4" />}
-            onClick={() => void loadSlides()}
-          >
-            {t("刷新")}</Button>
-          <Button
-            icon={<Upload className="h-4 w-4" />}
-            disabled={!projectId || !canUpload}
-            onClick={() => setUploadOpen(true)}
-          >
-            {t("上传切片")}</Button>
-        </div>
-      </div>
+    <div className="space-y-5">
+      <ConsolePageHeader title={t("切片与分析")}>
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={<RefreshCw className="h-4 w-4" />}
+          onClick={() => void loadSlides()}
+        >
+          {t("刷新")}</Button>
+        <Button
+          size="sm"
+          icon={<Upload className="h-4 w-4" />}
+          disabled={!projectId || !canUpload}
+          onClick={() => setUploadOpen(true)}
+        >
+          {t("上传切片")}</Button>
+      </ConsolePageHeader>
+      {search.get('model_version_id') && (
+        <p className="text-sm text-ink-500">{t('已携带上架模型版本。选择或上传自己的图片，再打开阅片器开始识别。')}</p>
+      )}
 
       {t(projectsError ? <ErrorNotice error={projectsError} /> : null)}
 
