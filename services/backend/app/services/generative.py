@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import time
+from collections.abc import Callable
 from decimal import Decimal, ROUND_HALF_UP
 
 import httpx
@@ -12,7 +13,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.core.config import get_settings
 
-PROMPT_VERSION = "pathology-evidence-report-v10"
+PROMPT_VERSION = "pathology-evidence-report-v11"
 
 
 class ReportGenerationError(RuntimeError):
@@ -50,8 +51,10 @@ def evidence_input(interpretation: dict, summaries: list[dict], scope: dict, con
             # Listing zero-area classes as observations led the small model to
             # describe absent tissue as detected. Preserve only measured areas.
             record["class_area_percent_of_classified_pixels"] = [
-                item for item in row.get("distribution", []) if float(item.get("percent") or 0) > 0]
-            record["measurement_definition"] = "已分类区域内的组织像素面积占比，不是细胞计数或细胞比例。"
+                {key: item[key] for key in ("label", "pixels", "percent") if key in item}
+                for item in row.get("distribution", []) if float(item.get("percent") or 0) > 0]
+            # Legacy "cells" duplicates grid pixels. Never pass it as a cell observation.
+            record["measurement_definition"] = "仅描述已分类区域的组织面积构成。以组织区域为主语，指出面积较大的组织类型。"
         if row.get("kind") == "fine_tissue":
             record["class_patch_percent_of_classified_samples"] = [
                 item for item in row.get("distribution", []) if float(item.get("percent") or 0) > 0]
@@ -120,7 +123,25 @@ def validate_grounding(sections: GeneratedSections, source: dict) -> None:
             raise ReportGenerationError("REPORT_UNGROUNDED_METRIC: 模型为未覆盖的结果生成了数量，报告未发布。")
 
 
-def generate_report(interpretation: dict, summaries: list[dict], scope: dict, context: str) -> dict:
+def _model_input(source: dict) -> dict:
+    """Keep full provenance in the report. Send only relevant fields to the writer."""
+    evidence = []
+    for record in source["evidence"]:
+        item = {k: v for k, v in record.items() if k not in {
+            "job_id", "model", "algorithm_version", "sampling", "nuclear_area_sampling"}}
+        model = record.get("model")
+        if isinstance(model, dict) and model.get("training_data"):
+            item["training_data"] = model["training_data"]
+        for field in ("sampling", "nuclear_area_sampling"):
+            if isinstance(record.get(field), dict):
+                item[field] = {k: v for k, v in record[field].items()
+                               if k in ("basis", "resolution_note", "missing_pixels", "denominator", "limitation")}
+        evidence.append(item)
+    return {**source, "evidence": evidence}
+
+
+def generate_report(interpretation: dict, summaries: list[dict], scope: dict, context: str,
+                    *, on_retry: Callable[[], None] | None = None) -> dict:
     settings = get_settings()
     if not settings.report_llm_base_url or not settings.report_llm_model:
         raise ReportGenerationError("REPORT_MODEL_NOT_CONFIGURED: 未配置生成式报告模型。")
@@ -140,16 +161,17 @@ def generate_report(interpretation: dict, summaries: list[dict], scope: dict, co
                 "class_area_percent_of_classified_pixels 是已分类组织内部构成；它与整片/ROI 前景覆盖率不是同一个分母。"
                 "class_patch_percent_of_classified_samples 是分类图块数量占比，不可写成原始切片逐像素面积或细胞比例。"
                 "涉及细组织分类百分比的观察必须明确包含图块一词，或只作不含数字的定性观察。"
-                "对组织语义分类只能写组织区域面积占比，不能写肿瘤细胞占比或细胞数量。"
+                "每条观察只使用对应证据。tissue_semantic 只用组织区域名称描述面积排序，整句禁用‘细胞’一词。"
+                "只有 nuclei_segmentation 可以描述细胞核。虚拟染色只说明已生成预测图，禁止推测图像形态。"
                 "细胞counts是实例数量占比；nuclei_area_distribution是保存实例掩码面积占比，分母不是ROI组织面积，两者不可互换。"
                 "foreground_coverage_percent_of_sampled_pixels 才是前景覆盖率；所有 percent 已经是百分数，不再乘100。"
-                "报告会另外展示原始定量指标表，你的正文优先作不含数字的定性观察，不必重复百分比。"
+                "原始指标表由系统另附。正文只写简短定性观察，禁止复述百分数和计数。每项证据至多一句。"
                 "返回一个 JSON 对象，只能包含 summary（不含数字的简要概述字符串）、"
                 "observations（对象数组，每个对象只能含 evidence_id 和 text，逐条引用一个 E 编号，数值必须来自该编号）、"
                 "recommendations（科研复核建议字符串数组）、limitations（局限字符串数组）、"
                 "evidence_ids（实际引用的 E1/E2 等证据编号数组）。每段简洁，必须注明人工复核。/no_think"
             )},
-            {"role": "user", "content": _canonical(source)},
+            {"role": "user", "content": _canonical(_model_input(source))},
         ],
     }
     started = time.monotonic()
@@ -172,6 +194,8 @@ def generate_report(interpretation: dict, summaries: list[dict], scope: dict, co
                 attempts.append({"request_sha256": request_hash, "response_id": body.get("id"), "validation_error": str(exc)})
                 if attempt:
                     raise
+                if on_retry is not None:
+                    on_retry()
                 payload["messages"] += [{"role": "assistant", "content": choice["message"]["content"]},
                     {"role": "user", "content": "校验未通过：" + str(exc) + "。重新返回完整 JSON。观察优先不写数字，只描述证据中可核验的定性关系；具体数值由原始指标表展示。"}]
             else:

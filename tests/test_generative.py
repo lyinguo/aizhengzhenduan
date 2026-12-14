@@ -65,6 +65,16 @@ def test_invalid_generation_is_rejected_without_rule_fallback(provider, monkeypa
         generative.generate_report(*arguments())
 
 
+def test_report_revising_stage_only_after_rejected_output(provider, monkeypatch):
+    attempts = iter([response(["E99"]), response()])
+    monkeypatch.setattr(generative.httpx, "post", lambda url, **kwargs:
+                        httpx.Response(200, json=next(attempts), request=httpx.Request("POST", url)))
+    stages = []
+    result = generative.generate_report(*arguments(), on_retry=lambda: stages.append("revising"))
+    assert stages == ["revising"]
+    assert len(result["provenance"]["attempts"]) == 2
+
+
 def test_unreachable_model_is_an_explicit_failure(provider, monkeypatch):
     def post(*args, **kwargs):
         raise httpx.ConnectError("private transport detail")
@@ -156,3 +166,17 @@ def test_explicit_absence_of_cell_measurements_is_not_a_false_unit_error():
         result.observations[0].text = invalid
         with pytest.raises(generative.ReportGenerationError, match="REPORT_METRIC_UNIT_MISMATCH"):
             generative.validate_grounding(result, source)
+
+
+def test_tissue_pixels_never_reach_report_as_cell_counts():
+    source = generative.evidence_input({"slide": {}}, [
+        {"job_id": "j", "kind": "tissue_semantic", "model": {"training_data": {"demo_only": True}},
+         "distribution": [{"label": "stroma", "pixels": 21, "cells": 21, "percent": 100}]},
+        {"job_id": "n", "kind": "nuclei_segmentation", "total_nuclei": 103}],
+        {"type": "whole_slide"}, "")
+    tissue, nuclei = generative._model_input(source)["evidence"]
+    assert tissue["class_area_percent_of_classified_pixels"] == [
+        {"label": "stroma", "pixels": 21, "percent": 100}]
+    assert tissue["training_data"]["demo_only"] is True
+    assert nuclei["total_nuclei"] == 103
+    assert source["evidence"][0]["job_id"] == "j"

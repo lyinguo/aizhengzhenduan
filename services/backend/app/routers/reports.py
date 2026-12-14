@@ -63,7 +63,9 @@ def _slide(db: Session, slide_id: str, user: User | None) -> Slide:
 def _payload(report: AnalysisReport, detail: bool = False) -> dict:
     data = {"id": report.id, "slide_id": report.slide_id, "state": report.state, "scope": report.scope_json,
             "created_at": report.created_at.isoformat() + "Z", "expires_at": report.expires_at.isoformat() + "Z",
-            "error_message": report.error_message}
+            "error_message": report.error_message,
+            "elapsed_seconds": max(0, int(((report.finished_at or utcnow()) - report.created_at).total_seconds())),
+            "progress": (report.result_json or {}).get("progress") if report.state == "running" else None}
     if detail:
         data["result"] = report.result_json if report.state == "succeeded" else None
     return data

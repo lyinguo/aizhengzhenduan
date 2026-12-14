@@ -824,7 +824,7 @@ export default function RightPanel({
 
         {t(isProject && tab === 'ai' ? (
           <>
-          {t(source ? <ReportPanel source={source} roi={roi} results={results} onLocateEvidence={onLocateEvidence} /> : null)}
+          {t(source ? <ReportPanel key={source.slideId} source={source} roi={roi} results={results} onLocateEvidence={onLocateEvidence} /> : null)}
           <details open={Boolean(interpretation || interpreting || interpretationError)} className="mt-4 rounded-lg border border-sand-300 p-3 text-xs">
           <summary className="cursor-pointer font-medium">{t('快速解读')}</summary>
           <div className="pt-3">

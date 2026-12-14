@@ -116,9 +116,14 @@ def process_report(report_id: str) -> None:
             report.state = "expired"
             db.commit()
             return
+        def progress(stage: str, done: int = 0, total: int = 0) -> None:
+            # No draft or clinical data is exposed while the job is running.
+            report.result_json = {"progress": {"stage": stage, "done": done, "total": total}}
+            db.commit()
+
         report.state = "running"
         report.started_at = utcnow()
-        db.commit()
+        progress("statistics")
         try:
             slide = db.get(Slide, report.slide_id)
             if not slide or slide.state != "ready":
@@ -132,14 +137,18 @@ def process_report(report_id: str) -> None:
             generated = {}
             settings = get_settings()
             if settings.report_llm_base_url and settings.report_llm_model:
-                generated = generate_report(interpretation, summaries, report.scope_json, report.clinical_context)
+                progress("narrative")
+                generated = generate_report(interpretation, summaries, report.scope_json, report.clinical_context,
+                                            on_retry=lambda: progress("revising"))
                 narrative, engine = generated["narrative"], generated["engine"]
             covered = {summary["job_id"] for summary in summaries if not summary.get("statistics_unavailable")}
             image_jobs = [job for job in jobs if job.id in covered and
                           (job.kind == "nuclei_segmentation" or load_manifest(job.artifact_dir or "").get("overlay"))]
             evidence, evidence_notes = [], []
             by_id = {row["job_id"]: row for row in summaries}
-            for job in image_jobs[:6]:
+            targets = image_jobs[:6]
+            for index, job in enumerate(targets):
+                progress("evidence", index, len(targets))
                 selection = select_evidence(job, slide, report.scope_json, by_id[job.id])
                 if selection:
                     evidence.append(_evidence(report, slide, job, len(evidence), selection))
@@ -147,6 +156,7 @@ def process_report(report_id: str) -> None:
                     evidence_notes.append({"job_id": job.id, "kind": job.kind,
                         "reason": ("虚拟染色图像不作为病灶定位证据；可在对应模型查看并从任务产物导出预测原图。"
                                    if job.kind in {"virtual_her2", "virtual_shg"} else "当前范围未找到可定位的目标预测或完整原生结果；没有用中心截图代替分析证据。")})
+            progress("saving")
             report_data = {"title": "科研辅助分析报告", "slide": interpretation["slide"], "scope": report.scope_json,
                                   "engine": engine, "clinical_context": report.clinical_context,
                                   "provenance": generated.get("provenance"), "sections": generated.get("sections"),
@@ -166,6 +176,7 @@ def process_report(report_id: str) -> None:
             report = db.get(AnalysisReport, report_id)
             if report:
                 report.state = "failed"
+                report.result_json = {}
                 report.error_message = str(exc) if isinstance(exc, ReportGenerationError) else "报告生成失败，请检查切片、结果瓦片或已配置的解读服务。"
                 report.finished_at = utcnow()
                 db.commit()

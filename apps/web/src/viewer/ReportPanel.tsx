@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, apiFetch, apiUrl, withToken } from '../lib/api'
+import { ApiError, api, apiFetch, apiUrl, withToken } from '../lib/api'
 import { downloadBlob } from '../lib/download'
 import { Button, ErrorNotice } from '../components/ui'
 import { scopeForRoi } from './useScopedStatistics'
@@ -15,6 +15,8 @@ interface ReportItem {
   state: 'queued' | 'running' | 'succeeded' | 'failed' | 'expired'
   created_at: string
   expires_at: string
+  elapsed_seconds?: number
+  progress?: { stage: keyof typeof STAGES; done: number; total: number } | null
   error_message?: string
   scope: { type: string }
 }
@@ -36,6 +38,23 @@ interface ReportDetail extends ReportItem {
 }
 const STATES = { queued: '排队中', running: '生成中', succeeded: '已完成', failed: '失败', expired: '已过期' }
 
+const STAGES = { statistics: '汇总分析指标', narrative: '生成并核对正文', revising: '初稿未通过校验，正在重新生成', evidence: '筛选局部证据', saving: '整理并保存报告' }
+const pending = (item?: ReportItem | null) => item?.state === 'running' || item?.state === 'queued'
+
+function ReportStatus({ item }: { item: ReportItem }) {
+  const progress = item.progress
+  const seconds = item.elapsed_seconds
+  return <div role="status" className="space-y-1 rounded-lg bg-pine-50 p-2 text-xs text-pine-800">
+    <div className="flex flex-wrap items-center justify-between gap-1">
+      <strong>{t(progress ? STAGES[progress.stage] : STATES[item.state])}
+        {progress && progress.total > 0 ? ` · ${progress.done}/${progress.total}` : null}</strong>
+      {seconds != null ? <span className="tabular-nums">{t(pending(item) ? '已等待' : '总耗时')} {Math.floor(seconds / 60)}{t('分')}{seconds % 60}{t('秒')}</span> : null}
+    </div>
+    <p>{new Date(item.created_at).toLocaleString()} · {t(item.scope.type === 'roi' ? '局部区域' : '整张切片')}</p>
+    {pending(item) ? <p>{t('离开页面后仍会继续，返回报告页可查看进度。')}</p> : null}
+  </div>
+}
+
 export default function ReportPanel({ source, roi, results, onLocateEvidence }: { source: ViewerSource; roi: RoiRect | null; results: JobResult[];
   onLocateEvidence?: (geometry: Record<string, number>, kind: string) => void }) {
   const { locale } = useI18n()
@@ -43,6 +62,8 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence }: 
   const [translationFallback, setTranslationFallback] = useState(false)
   const [loadingReport, setLoadingReport] = useState(false)
   const reportText = <T,>(value: T): T => showOriginal ? value : t(value)
+  const [reconnecting, setReconnecting] = useState(false)
+  const [historyLoading, setHistoryLoading] = useState(true)
   const [items, setItems] = useState<ReportItem[]>([])
   const [selected, setSelected] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
@@ -58,10 +79,11 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence }: 
     const data = await api.get<{ items: ReportItem[]; retention_hours: number }>('/reports', { slide_id: source.slideId })
     setItems(data.items)
     setRetention(data.retention_hours)
+    setSelected(current => current || data.items.find(pending)?.id || data.items[0]?.id || '')
   }, [source.slideId])
   useEffect(() => {
     setSelected(''); setDetail(null); setItems([]); setContext(''); setError(null); setTranslationFallback(false)
-    void refresh().catch(setError)
+    void refresh().catch(setError).finally(() => setHistoryLoading(false))
     api.get<{ report_service?: { engine: string; configured: boolean; external_transmission: boolean } }>('/capabilities')
       .then((data) => { setEngine(data.report_service?.engine || 'rule-based-v1'); setExternal(!!data.report_service?.external_transmission); setConfigured(!!data.report_service?.configured) })
       .catch(() => { setEngine('rule-based-v1'); setExternal(false); setConfigured(false) })
@@ -76,13 +98,24 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence }: 
         if (stopped) return
         const data = loaded.data
         if (loaded.originalFallback) { setTranslationFallback(true); setShowOriginal(true) }
+        setReconnecting(false)
         setDetail(data)
-        await refresh()
-        if (!stopped && (data.state === 'queued' || data.state === 'running')) timer = window.setTimeout(poll, 2000)
-      } catch (err) { if (!stopped) setError(err) }
+        setItems(previous => previous.map(item => item.id === data.id
+          ? { ...item, state: data.state, elapsed_seconds: data.elapsed_seconds, progress: data.progress } : item))
+        if (pending(data)) timer = window.setTimeout(poll, 2000)
+      } catch (err) {
+        if (stopped) return
+        if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 429) {
+          setReconnecting(false)
+          setError(err)
+        } else {
+          setReconnecting(true)
+          timer = window.setTimeout(poll, 4000)
+        }
+      }
       finally { if (!stopped) setLoadingReport(false) }
     }
-    setDetail(null); setError(null); setLoadingReport(true)
+    setDetail(null); setError(null); setReconnecting(false); setLoadingReport(true)
     void poll()
     return () => { stopped = true; window.clearTimeout(timer) }
   }, [selected, refresh, loadAttempt, locale, showOriginal])
@@ -94,9 +127,10 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence }: 
       setSelected(data.id)
       setShowOriginal(false)
       setTranslationFallback(false)
-      await refresh()
+      setItems(previous => [data, ...previous.filter(item => item.id !== data.id)])
     } catch (err) { setError(err) } finally { setBusy(false) }
   }
+  const current = detail?.id === selected ? detail : items.find(item => item.id === selected)
   const exportFile = async (format: 'pdf' | 'md' | 'html') => {
     setBusy(true); setError(null)
     try {
@@ -115,7 +149,11 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence }: 
       </label>
       </details>
       <p className="text-[11px] text-ink-400">{t(configured ? (external ? '生成报告时，当前统计与补充资料会发送至管理员配置的解读服务。' : '本机语言模型依据已有分析证据生成报告；资料不发送到外部模型服务，内容须人工复核。') : '当前使用本机规则引擎整理已有指标，未配置生成式模型；补充资料仅原样记录。')}</p>
-      <Button onClick={() => void create()} disabled={busy || !results.length || detail?.state === 'queued' || detail?.state === 'running'} loading={busy}>{t("生成报告")}</Button>
+      <Button onClick={() => void create()} disabled={busy || historyLoading || !results.length || pending(current)} loading={busy}>
+        {t(current && pending(current) ? STATES[current.state] : '生成报告')}
+      </Button>
+      {current ? <ReportStatus item={current} /> : null}
+      {reconnecting ? <p role="status" className="text-xs text-coral-600">{t('暂时无法获取报告状态，正在自动重试。')}</p> : null}
       {t(error ? <ErrorNotice error={error} /> : null)}
       <details className="text-xs"><summary className="cursor-pointer text-ink-500">{t('历史报告')} · {items.length}</summary>
       <div className="mt-2 flex items-center justify-between text-xs"><span>{t("历史报告 · 保留")}{t(retention)} {t("小时")}</span>
@@ -130,10 +168,9 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence }: 
         </button>))}
       </div>
       </details>
-      {selected ? <Button size="sm" variant="ghost" onClick={() => { setTranslationFallback(false); setShowOriginal((value) => !value) }}>{t(showOriginal ? '返回当前语言' : '查看原文')}</Button> : null}
+      {detail?.result ? <Button size="sm" variant="ghost" onClick={() => { setTranslationFallback(false); setShowOriginal((value) => !value) }}>{t(showOriginal ? '返回当前语言' : '查看原文')}</Button> : null}
       {translationFallback ? <p role="status" className="text-xs text-coral-600">{t('语言版本暂不可用，已显示已保存原文；可重试当前语言。')}</p> : null}
-      {loadingReport ? <p role="status" className="text-xs text-ink-400">{t('正在加载报告及语言版本…')}</p> : null}
-      {detail && !detail.result && !loadingReport ? <p role="status" className="text-xs text-pine-700">{t('报告状态')}：{t(STATES[detail.state])}</p> : null}
+      {loadingReport && !pending(current) ? <p role="status" className="text-xs text-ink-400">{t('正在加载报告及语言版本…')}</p> : null}
       {t(detail?.error_message ? <p role="alert" className="text-xs text-coral-600">{t(detail.error_message)}</p> : null)}
       {t(detail?.result ? <article className="space-y-3" aria-label={t("完整报告预览")}>
         <div className="flex flex-wrap items-center gap-2">

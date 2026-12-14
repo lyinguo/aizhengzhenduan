@@ -132,6 +132,36 @@ def test_report_queue_evidence_and_all_exports(report_app):
         assert db.get(AnalysisReport, report_id).state == "succeeded"
 
 
+def test_report_progress_visible_between_phases_without_publishing_drafts(report_app, monkeypatch):
+    app, _, slide_id, job_id = report_app
+    client = TestClient(app)
+    created = create(client, slide_id, job_id).json()
+    url = f"/api/v1/reports/{created['id']}"
+    assert created["state"] == "queued" and created["progress"] is None
+    seen = []
+
+    def observe(name):
+        original = getattr(report_service, name)
+
+        def run(*args, **kwargs):
+            current = client.get(url).json()
+            assert current["state"] == "running" and current["result"] is None
+            assert current["elapsed_seconds"] >= 0
+            seen.append(current["progress"])
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(report_service, name, run)
+
+    for name in ("scoped_summaries", "select_evidence", "measurement_rows"):
+        observe(name)
+    report_service.process_report(created["id"])
+    detail = client.get(url).json()
+    assert detail["state"] == "succeeded" and detail["progress"] is None
+    assert "progress" not in detail["result"]
+    assert [step["stage"] for step in seen] == ["statistics", "evidence", "saving"]
+    assert seen[1] == {"stage": "evidence", "done": 0, "total": 1}
+
+
 def test_other_browser_cannot_read_or_export_reports(report_app):
     app, _, slide_id, job_id = report_app
     first, second = TestClient(app), TestClient(app)
