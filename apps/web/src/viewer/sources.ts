@@ -103,11 +103,6 @@ async function loadShowcaseModels(): Promise<ShowcaseModel[]> {
   }
 }
 
-async function withPublishedModels(items:JobKindItem[],environment:'portal_demo'|'production'){
- const bindings=await api.get<{items:any[]}>('/lifecycle/portal-models',{environment})
- return items.map(item=>{const b=bindings.items.find(b=>b.kind===item.kind);return {...item,model_environment:environment,current_model:b?.current,model_versions:b?.versions||[]}})
-}
-
 /** 公开演示仅浏览预置切片、已保存的结果及其统计，不解析项目权限。 */
 export function createDemoSource(slideId: string, selectedJobId?: string | null): ViewerSource {
   const base = `/portal/demo/slides/${slideId}`
@@ -281,8 +276,8 @@ export function createProjectSource(projectId: string, slideId: string, selected
       )
     },
     async getKinds() {
-      const data = await api.get<{ items: JobKindItem[] }>(`/projects/${projectId}/kinds`)
-      return withPublishedModels(data.items || [],environment)
+      const data = await api.get<{ items: JobKindItem[] }>(`/projects/${projectId}/kinds`, {model_environment: environment})
+      return data.items || []
     },
     async createJob(body: JobCreate) {
       return api.post<JobBrief>(`${slideBase}/jobs`, {reuse_existing:true,...body,params:{model_environment:environment,...body.params}})

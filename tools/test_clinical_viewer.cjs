@@ -102,6 +102,25 @@ assert.equal(submissions.at(-1).kind,'tissue_semantic')
 assert.equal(submissions.at(-1).model_version_id,'approved')
 walk(render()).find(row=>row.type===ui.Button).props.onClick()
 assert.equal(submissions.at(-1).model_version_id,undefined,'do not carry a trained version across tabs')
+const listed={...published,model_version_id:'listed-id',training_name:'test-v1',version:'V6',state:'listed',environment:'portal_demo'}
+const trialProps={...tissueProps,kinds:[{...tissue,model_environment:'production',model_versions:[base,listed]}]}
+versions.props.onChange({target:{value:'seed'}})
+const trialSelect=versionField(render(trialProps))
+assert.deepEqual(walk(trialSelect).filter(e=>e.type==='option').map(o=>o.props.value),['seed','listed-id'])
+trialSelect.props.onChange({target:{value:'listed-id'}})
+walk(render(trialProps)).find(row=>row.type===ui.Button).props.onClick()
+assert.equal(submissions.at(-1).model_version_id,'listed-id')
+assert.equal(submissions.at(-1).params.model_environment,'portal_demo')
+const lost=walk(render(tissueProps)).find(row=>row.type===ui.Button)
+assert.ok(lost.props.disabled)
+const before=submissions.length
+lost.props.onClick()
+assert.equal(submissions.length,before,'a withdrawn version must not silently use the default')
+trialSelect.props.onChange({target:{value:'seed'}})
+walk(render(trialProps)).find(row=>row.type===ui.Button).props.onClick()
+assert.equal(submissions.at(-1).model_version_id,'seed')
+assert.equal(submissions.at(-1).params.model_environment,'production')
+
 if(process.env.LIVE_MODEL_BINDINGS){
  const kinds=JSON.parse(process.env.LIVE_MODEL_BINDINGS)
  for(const entry of types.DEFAULT_MODELS){

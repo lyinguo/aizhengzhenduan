@@ -197,7 +197,7 @@ export interface JobKindItem {
   needs_classifier: boolean
   model_environment?: 'portal_demo' | 'production'
   current_model?: {model_version_id:string;model_name:string;version:string} | null
-  model_versions?: Array<{model_version_id:string;model_name:string;version:string;weights_sha256:string;origin?:string;state?:string}>
+  model_versions?: Array<{model_version_id:string;model_name:string;version:string;weights_sha256:string;origin?:string;state?:string;environment?:'production'|'portal_demo';training_name?:string|null}>
   supports_roi: boolean
   scope_note?: string
   available_devices?: string[]

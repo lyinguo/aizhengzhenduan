@@ -13,6 +13,7 @@ import {
   candidates,
   coreKinds,
   demoOnly,
+  canAnalyze,
   pendingRelease,
   releaseAction,
 } from '../../lib/releaseSteps'
@@ -22,14 +23,14 @@ const label = (kind: string) => t(analysisName(kind, kind))
 const stageTitle = (row: any) =>
   t(
     row.state === 'listed'
-      ? '已上架，待切换'
+      ? '已上架'
       : row.state === 'pending_review' && !row.checks?.preflight?.api_smoke
         ? '待检查'
         : lifecycleState(row.state),
   )
 const versionLabel = (v: any) => v?.number || v?.version || t('原始配置')
 const title = (v: any) =>
-  v ? [v.model_name || v.model?.name, versionLabel(v)].filter(Boolean).join(' · ') : t('原始配置')
+  v ? [v.training_name || v.model_name || v.model?.name, versionLabel(v)].filter(Boolean).join(' · ') : t('原始配置')
 
 export default function ReleaseCenter() {
   const [search] = useSearchParams()
@@ -121,14 +122,14 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
   const existing =
     target &&
     allRows.find(
-      (r) => pendingRelease(r) && r.evaluation_id === target.evaluation.id && r.model_version_id === target.id,
+      (r) => (pendingRelease(r) || r.state === 'listed') && r.evaluation_id === target.evaluation.id && r.model_version_id === target.id,
     )
   const detail = allRows.find((r) => r.id === selected)
   const binding = detail && current(detail.kind)
   const activeId = binding?.current?.release_id
   const next = releaseAction(detail, activeId)
   const prior = detail?.previous_release_id && allRows.find((r) => r.id === detail.previous_release_id)
-  const actionText = next === 'publish' ? (demo ? '切换门户演示' : '切换正式模型') : next ? actionName[next] : ''
+  const actionText = next === 'publish' ? (demo ? '切换门户演示' : '设为正式分析默认版本') : next ? actionName[next] : ''
   const act = async (fn: () => Promise<void>) => {
     if (disabled) return
     setBusy(true)
@@ -172,12 +173,12 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
         {
           check: '检查通过，请核对申请后审核。',
           approve: '审核通过，可以上架。',
-          list: '上架完成，切换后才会生效。',
+          list: canAnalyze(detail.kind) ? '已上架，可在切片分析中选用。默认版本未改变。' : '已上架，默认版本未改变。',
           publish: '切换成功',
           rollback: '已恢复上一版本',
         }[next],
       )
-      if (next === 'publish' || next === 'rollback') setTab('history')
+      if (next === 'publish' || next === 'rollback' || (next === 'list' && canAnalyze(detail.kind))) setTab('history')
     })
   const rows = tab === 'todo' ? todo : history
   const named = (row: any) => title(row)
@@ -193,7 +194,7 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
           {b.current && (
             <details className="mt-1 text-xs text-ink-500">
               <summary className="cursor-pointer">{t('版本详情')}</summary>
-              <p className="mt-2 break-words text-sm">{named(b.current)}</p>
+              <p className="mt-2 break-words text-sm">{named(record || b.current)}</p>
             </details>
           )}
         </div>
@@ -216,7 +217,7 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
           </Button>
         ) : (
           <Button size="sm" variant="secondary" disabled={disabled} onClick={() => apply(b.kind)}>
-            {t('更换版本')}
+            {t('申请上架')}
           </Button>
         )}
       </div>
@@ -293,7 +294,9 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
               </Button>
             )}
           </div>
-          {!demo && <p className="text-sm text-coral-600">{t('当前是正式部署，切换将影响后续正式分析。')}</p>}
+          <p className="text-sm text-ink-500">{t(demo
+            ? '上架不会切换门户演示。组织分析、肿瘤分析可在切片中试用上架版本。'
+            : '上架不会改变默认模型。仅在需要更改后续任务的默认选择时设置默认版本。')}</p>
           {message && (
             <p role="status" className="text-sm text-pine-700">
               {t(message)}
@@ -392,7 +395,7 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
                       </div>
                       {existing ? (
                         <Button disabled={disabled} onClick={() => showRecord(existing)}>
-                          {t('继续处理已有申请')}
+                          {t(existing.state === 'listed' ? '查看上架版本' : '继续处理已有申请')}
                         </Button>
                       ) : (
                         <>
@@ -431,7 +434,7 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
                             {t('提交上架申请')}
                           </Button>
                           <p className="text-xs text-ink-500">
-                            {t('申请后需检查、审核和上架。手动切换后才会生效。')}
+                            {t('申请后需检查、审核和上架。上架不会更改默认版本。')}
                           </p>
                         </>
                       )}
@@ -462,11 +465,26 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
               {next === 'check' && <p>{t('用保留样本检查模型能否加载并完成一次分析。')}</p>}
               {next === 'approve' && <p>{t('模型检查通过。请审核评估结果和使用授权。')}</p>}
               {next === 'list' && <p>{t('上架会再次检查模型，当前版本保持不变。')}</p>}
-              {next === 'publish' && <p>{t('已上架。切换后将替换当前版本。')}</p>}
+              {next === 'publish' && canAnalyze(detail.kind) && <p>{t('仅用于本次识别，请点“用于切片分析”，无需切换默认版本。')}</p>}
               <div className="flex flex-wrap items-center gap-4">
+                {['listed', 'published'].includes(detail.state) && canAnalyze(detail.kind) && (
+                  <Link
+                    className="rounded-lg bg-pine-600 px-4 py-2 font-medium text-white hover:bg-pine-700"
+                    to={
+                      '/console/slides?' +
+                      new URLSearchParams({
+                        model: detail.kind,
+                        model_version_id: detail.model_version_id,
+                        model_environment: environment,
+                      })
+                    }
+                  >
+                    {t('用于切片分析')}
+                  </Link>
+                )}
                 {next && (
                   <Button
-                    variant={next === 'rollback' ? 'secondary' : 'primary'}
+                    variant={next === 'rollback' || (next === 'publish' && canAnalyze(detail.kind)) ? 'secondary' : 'primary'}
                     disabled={disabled}
                     onClick={() => (next === 'check' || next === 'list' ? perform() : setConfirm(true))}
                   >
@@ -479,21 +497,6 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
                 {demo && activeId === detail.id && (
                   <Link className="text-pine-700" to="/#models">
                     {t('查看门户效果')}
-                  </Link>
-                )}
-                {detail.state === 'published' && !demoOnly(detail.kind) && (
-                  <Link
-                    className="text-pine-700"
-                    to={
-                      '/console/slides?' +
-                      new URLSearchParams({
-                        model: detail.kind,
-                        model_version_id: detail.model_version_id,
-                        model_environment: environment,
-                      })
-                    }
-                  >
-                    {t('用于切片分析')}
                   </Link>
                 )}
                 {detail.state === 'failed' && (
@@ -518,6 +521,9 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
                   </p>
                 ) : (
                   <div className="my-3 space-y-2">
+                    {next === 'publish' && <p className="text-coral-600">{t(demo
+                      ? '将更改此功能的门户演示，不影响正式分析。'
+                      : '将更改所有用户此功能的默认版本，不影响已提交任务和已保存的结果。')}</p>}
                     <p>
                       {t('当前使用')} · {binding?.current ? named(binding.current) : t('原始配置')}
                     </p>

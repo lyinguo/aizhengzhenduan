@@ -8,8 +8,11 @@ const whole = {job_id:'whole',kind:'virtual_shg',summary:{scope:{type:'whole_sli
 const roi = {job_id:'roi',kind:'virtual_shg',summary:{scope:{type:'rectangle'}}}
 const api = {
   async get(url,query) {
-    if(url==='/lifecycle/portal-models'){assert.equal(query.environment,'portal_demo');return {items:[{kind:'virtual_shg',current:{version:'reviewed-version'},versions:[]}]}}
-    if (url === '/projects/project/kinds') { if (!allowed) throw new Error('access denied'); return {project_id:'project',items:[{kind:'virtual_shg',supports_roi:true}]} }
+    if (url === '/projects/project/kinds') {
+      if (!allowed) throw new Error('access denied')
+      assert.equal(query.model_environment,'portal_demo')
+      return {project_id:'project',items:[{kind:'virtual_shg',supports_roi:true,current_model:{version:'reviewed-version'},model_versions:[]}]}
+    }
     if (url === '/portal/demo/slides/slide') { detailCalls++; return {slide:{id:'slide',width:100,height:200},results:[whole,roi]} }
     if (url === '/projects/project/jobs/job') return {id:'job',slide_id:subject,state:'succeeded'}
     if (url === '/projects/project/jobs') { assert.equal(query.active_only,true);assert.equal(query.slide_id,'slide');assert.equal(query.kind,'virtual_shg');return {items:[{id:'job',slide_id:subject,kind:'virtual_shg',state:'running'}]} }

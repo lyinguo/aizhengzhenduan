@@ -1,6 +1,8 @@
 // The API remains authoritative for licensing, evaluation integrity, and publication.
 export const demoOnly = (kind: string) => ['virtual_shg', 'virtual_her2', 'nuclei_segmentation'].includes(kind)
-export const pendingRelease = (row: any) => ['pending_review', 'approved', 'listed'].includes(row.state)
+export const canAnalyze = (kind: string) => ['tissue_semantic', 'tumor_heatmap'].includes(kind)
+export const pendingRelease = (row: any) =>
+  ['pending_review', 'approved'].includes(row.state) || (row.state === 'listed' && !canAnalyze(row.kind))
 export const coreKinds = ['tissue_semantic', 'virtual_shg', 'nuclei_segmentation', 'virtual_her2', 'tumor_heatmap']
 
 export function latestResults(rows: any[]) {

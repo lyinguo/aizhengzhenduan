@@ -5,7 +5,7 @@ import numpy as np
 from PIL import Image
 from sqlalchemy import select
 from app.core.errors import AppError
-from app.models.entities import ModelVersion,MLModel
+from app.models.entities import ModelVersion,MLModel,TrainingRun
 from app.models.lifecycle import EvaluationRun,DatasetRevision,ModelProfile,ModelRelease,PortalModelBinding
 from app.services.dataset_versions import sha
 from app.services.lifecycle_training import verified_revision,load_trained,VersionedSamples
@@ -75,7 +75,8 @@ def binding_for(db,kind,environment,lock=False):
 
 def release_payload(db,row):
     version=db.get(ModelVersion,row.model_version_id);model=db.get(MLModel,version.model_id) if version else None
-    return {'id':row.id,'kind':row.kind,'model_version_id':row.model_version_id,'model_name':model.name if model else None,'version':version.version if version else None,'weights_sha256':version.weights_sha256 if version else None,'evaluation_id':row.evaluation_id,'environment':row.environment,'state':row.state,'previous_release_id':row.previous_release_id,'checks':{k:v for k,v in row.checks.items() if k!='preview'},'notes':row.notes,'created_by':row.created_by,'approved_by':row.approved_by,'created_at':str(row.created_at)}
+    name = db.scalar(select(TrainingRun.name).where(TrainingRun.id == version.training_run_id)) if version and version.training_run_id else None
+    return {'id':row.id,'kind':row.kind,'training_name':name,'model_version_id':row.model_version_id,'model_name':model.name if model else None,'version':version.version if version else None,'weights_sha256':version.weights_sha256 if version else None,'evaluation_id':row.evaluation_id,'environment':row.environment,'state':row.state,'previous_release_id':row.previous_release_id,'checks':{k:v for k,v in row.checks.items() if k!='preview'},'notes':row.notes,'created_by':row.created_by,'approved_by':row.approved_by,'created_at':str(row.created_at)}
 
 def stage(db,row):
     if row.state!='approved':raise AppError('REVIEW_REQUIRED','发布前必须完成管理员审核',409)
@@ -139,6 +140,50 @@ def rollback(db,row,expected_generation):
     row.state='rolled_back';row.checks={**row.checks,'rollback_target':prior.id if prior else 'original-configured-model'}
     binding.release_id=prior.id if prior else None;binding.generation+=1;db.commit();return binding
 
+# Only these two core workbench tasks execute trained checkpoints on project slides.
+SLIDE_TRAINED_KINDS = {"tissue_semantic", "tumor_heatmap"}
+
+
+def analysis_options(db, environment):
+    """Private project catalog. A listed checkpoint never becomes the default here."""
+    bindings = public_bindings(db, environment)["items"]
+    options = {}
+    for binding in bindings:
+        kind = binding["kind"]
+        versions = [v for v in binding["versions"] if v["origin"] == "installed"]
+        current = binding["current"]
+        # Preview-only releases cannot be run against arbitrary user slides.
+        if kind in tune.SPECS:
+            current = next(iter(versions), None)
+        elif kind not in SLIDE_TRAINED_KINDS:
+            versions = [v for v in binding["versions"] if v["state"] != "rolled_back"]
+        options[kind] = dict(model_environment=environment, current_model=current, model_versions=versions)
+
+    # Explicit trials run under the demo release, never via a production binding.
+    environments = [environment] if environment == "portal_demo" else [environment, "portal_demo"]
+    for env in environments:
+        query = (select(ModelRelease.kind, ModelRelease.id, ModelRelease.state, ModelRelease.evaluation_id, ModelVersion.id,
+                        ModelVersion.version, ModelVersion.weights_sha256, MLModel.name, TrainingRun.name)
+                 .join(ModelVersion, ModelVersion.id == ModelRelease.model_version_id)
+                 .join(MLModel, MLModel.id == ModelVersion.model_id)
+                 .outerjoin(TrainingRun, TrainingRun.id == ModelVersion.training_run_id)
+                 .where(ModelRelease.environment == env, ModelRelease.kind.in_(SLIDE_TRAINED_KINDS),
+                        ModelRelease.state.in_(("listed", "published")), ModelVersion.status != "archived")
+                 .order_by((ModelRelease.state == "published").desc(), ModelRelease.created_at.desc(), ModelRelease.id.desc()))
+        for kind, release_id, state, eid, vid, number, digest, model, name in db.execute(query):
+            versions = options[kind]["model_versions"]
+            if any(v["model_version_id"] == vid for v in versions):
+                continue
+            if state == "listed":
+                evaluation = latest_evaluation(db, vid)
+                if not evaluation or evaluation.id != eid or evaluation.state != "passed":
+                    continue
+            versions.append(dict(model_version_id=vid, release_id=release_id, state=state,
+                                 version=number, model_name=model, training_name=name,
+                                 weights_sha256=digest, origin="published", environment=env))
+    return options
+
+
 def resolve_release_version(db,kind,environment='production',requested=None):
     if requested:
         installed=next((x for x in installed_options(db,kind) if x['model_version_id']==requested),None)
@@ -147,9 +192,20 @@ def resolve_release_version(db,kind,environment='production',requested=None):
     binding=binding_for(db,kind,environment)
     row=db.get(ModelRelease,binding.release_id) if binding and binding.release_id else None
     if requested:
-        id=db.scalar(select(ModelRelease.id).where(ModelRelease.kind==kind,ModelRelease.environment==environment,ModelRelease.model_version_id==requested,ModelRelease.state.in_(['published','rolled_back'])).order_by(ModelRelease.created_at.desc()).limit(1))
-        row=db.get(ModelRelease,id) if id else None
-        if not row:raise AppError('MODEL_NOT_RELEASED','该版本尚未在当前环境通过审核发布',422)
+        eligible = ("listed", "published") if kind in SLIDE_TRAINED_KINDS else ("published",)
+        row = db.scalar(select(ModelRelease).where(
+            ModelRelease.kind == kind, ModelRelease.environment == environment,
+            ModelRelease.model_version_id == requested, ModelRelease.state.in_(eligible),
+        ).order_by((ModelRelease.state == "published").desc(), ModelRelease.created_at.desc(), ModelRelease.id.desc()).limit(1))
+        if not row:
+            raise AppError('MODEL_NOT_RELEASED','该版本未在所选环境上架或已撤回，请刷新可用版本',422)
+        if row.state == "listed":
+            if not (row.checks.get("publish_smoke") or {}).get("api_smoke"):
+                raise AppError("RELEASE_CHECK_REQUIRED", "版本尚未通过上架检查", 422)
+            # Recheck latest evaluation, license, checkpoint and frozen dataset before scheduling.
+            license_check(db, row, row.checks["license"]["intended_use"])
+            return requested, {"id": row.id, "environment": environment, "origin": "listed",
+                               "weights_sha256": db.get(ModelVersion, requested).weights_sha256}
     if not row:return None,None
     if kind in tune.SPECS:raise AppError('PREVIEW_ONLY','此微调版本仅支持门户预置演示',422)
     version,_,_,_=release_requirements(db,row,False)

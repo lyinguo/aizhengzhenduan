@@ -711,8 +711,11 @@ def list_kinds(
     project_id: str,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
+    model_environment: Annotated[str | None, Query(pattern="^(production|portal_demo)$")] = None,
 ) -> dict:
     require_project_access(project_id, db, user)
+    from app.services.model_releases import analysis_options
+    options = analysis_options(db, model_environment) if model_environment else {}
     routes = gpu_routes(db)
     scope_notes = {
         "tissue_semantic": "当前为已部署图块分类器，不能等同于跨器官18类逐像素分割；需按训练标签解释。",
@@ -731,6 +734,7 @@ def list_kinds(
     return {
         "items": [
             {
+                **options.get(kind, {}),
                 "kind": kind,
                 "label": label,
                 "needs_classifier": kind in NEEDS_CLASSIFIER,

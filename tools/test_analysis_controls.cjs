@@ -70,5 +70,7 @@ const requested=page(pair,{id:'small',width:512,height:512},{requestedVersion:'f
 assert.match(requested,/<option[^>]*value="fixture-v2"[^>]*selected/)
 const foreign=page(pair,{id:'small',width:512,height:512},{requestedVersion:'another-task-version'})
 assert.doesNotMatch(foreign,/<option[^>]*value="fixture-v2"[^>]*selected/)
-assert.match(foreign,/<option[^>]*value="fixture-v1"[^>]*selected/)
+assert.doesNotMatch(foreign,/<option[^>]*value="fixture-v1"[^>]*selected/)
+assert.match(foreign,/<option[^>]*value="unavailable"[^>]*selected/)
+assert.match(foreign,/所选版本不可用，请重新选择/)
 console.log('PASS: real React controls render whole-image defaults, truthful size blocks, persistent model versions and category-specific publication links')

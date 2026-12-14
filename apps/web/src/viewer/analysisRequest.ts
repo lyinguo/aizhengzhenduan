@@ -45,7 +45,7 @@ export function analysisVersions(kind?: JobKindItem) {
   const seen = new Set<string>()
   const versions = (kind?.model_versions || []).filter(v => {
     if (!v.model_version_id || seen.has(v.model_version_id)) return false
-    if (v.origin === 'published' && v.state && v.state !== 'published' && v.model_version_id !== currentId) return false
+    if (v.origin === 'published' && v.state && !['listed', 'published'].includes(v.state) && v.model_version_id !== currentId) return false
     seen.add(v.model_version_id)
     return true
   })

@@ -1431,5 +1431,20 @@
   "正在生成图层": "Generating overlay tiles",
   "正在整理结果": "Finalizing results",
   "预计识别还需": "Estimated time left for analysis",
-  "正在估算剩余时间": "Estimating time remaining"
+  "正在估算剩余时间": "Estimating time remaining",
+  "查看上架版本": "View listed version",
+  "设为正式分析默认版本": "Set as default for production analysis",
+  "已上架，可在切片分析中选用。默认版本未改变。": "Listed and available for slide analysis. The default has not changed.",
+  "已上架，默认版本未改变。": "Listed. The default has not changed.",
+  "上架不会切换门户演示。组织分析、肿瘤分析可在切片中试用上架版本。": "Listing keeps the portal demo unchanged. You can try listed tissue and tumor models on slides.",
+  "上架不会改变默认模型。仅在需要更改后续任务的默认选择时设置默认版本。": "Listing keeps the default model unchanged. Set a default only to change the initial choice for future jobs.",
+  "申请后需检查、审核和上架。上架不会更改默认版本。": "Requests require checks, approval and listing. Listing leaves the default unchanged.",
+  "仅用于本次识别，请点“用于切片分析”，无需切换默认版本。": "Choose Use for slide analysis for a single run without switching the default.",
+  "将更改此功能的门户演示，不影响正式分析。": "This changes the portal demo for this feature only. Production analysis is unaffected.",
+  "将更改所有用户此功能的默认版本，不影响已提交任务和已保存的结果。": "This changes the default for all users of this feature. Submitted jobs and saved results are unaffected.",
+  "门户试用": "Demo trial",
+  "所选版本不可用，请重新选择": "Version unavailable. Select another version.",
+  "本次试用门户版本，不更改正式分析默认模型。": "Trying a portal version for this run leaves the production default unchanged.",
+  "选择仅用于本次识别，不更改默认模型或历史结果。": "This choice applies to this run only. The default and previous results are unaffected.",
+  "该功能的微调版本目前只支持门户预览，切片分析使用预置权重。": "Fine-tuned versions of this feature currently support portal previews only. Slide analysis uses preset weights."
 }

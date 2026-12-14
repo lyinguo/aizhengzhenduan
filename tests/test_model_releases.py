@@ -106,3 +106,57 @@ def test_no_license_allows_training_and_evaluation_but_blocks_publication(tmp_pa
         with pytest.raises(AppError) as error:
             release.license_check(db, row, "research")
         assert error.value.code == "LICENSE_UNSPECIFIED"
+
+
+@pytest.mark.parametrize("environment", ["production", "portal_demo"])
+def test_select_listed_for_one_slide_without_switching_defaults(tmp_path, monkeypatch, environment):
+    from app.services.inference import resolve_classifier
+    from app.models.entities import Project, Job
+    from app.routers import jobs
+    from starlette.requests import Request
+    import numpy as np
+
+    sessions, vid, eid = ready(tmp_path, monkeypatch)
+    admin = SimpleNamespace(id="admin", is_superuser=True)
+    with sessions() as db:
+        db.add(Project(id="test", name="isolated"))
+        db.commit()
+        body = routes.ReleaseCreate(kind="tissue_semantic", model_version_id=vid,
+                                    evaluation_id=eid, environment=environment)
+        rid = routes.create(body, db, admin)["id"]
+        routes.approve(rid, db, admin)
+        with pytest.raises(AppError):
+            release.resolve_release_version(db, body.kind, environment, vid)
+        assert routes.stage(rid, db, admin)["training_name"] == "real cpu test"
+        binding = release.binding_for(db, body.kind, environment)
+        assert binding.release_id is None and binding.generation == 0
+        assert release.resolve_release_version(db, body.kind, environment) == (None, None)
+        assert not next(b for b in release.public_bindings(db,environment)["items"]
+                        if b["kind"] == body.kind)["versions"]
+        catalog = jobs.list_kinds("test", db, admin, "production")["items"]
+        item = next(o for o in catalog if o["kind"] == body.kind)
+        option = next(o for o in item["model_versions"] if o["model_version_id"] == vid)
+        assert option["state"] == "listed" and option["training_name"] == "real cpu test"
+        assert option["environment"] == environment and item["current_model"] is None
+        other = "portal_demo" if environment == "production" else "production"
+        with pytest.raises(AppError):
+            release.resolve_release_version(db, body.kind, other, vid)
+        with pytest.raises(AppError):
+            release.resolve_release_version(db, "tumor_heatmap", environment, vid)
+        req = Request({"type":"http","headers":[],"client":("127.0.0.1", 1234)})
+        result = jobs.create_job("test", "public", jobs.JobCreate(kind=body.kind, model_version_id=vid,
+                                 params={"model_environment":environment}), req, db, admin)
+        job = db.get(Job, result["id"])
+        assert job.model_version_id == vid and job.input_json["model_release"]["id"] == rid
+        bundle, _, meta = resolve_classifier(db, job.model_version_id, "cpu", kind=job.kind)
+        assert meta["weights_sha256"] == option["weights_sha256"]
+        scores = bundle.predict_proba([np.zeros((32, 32, 3), dtype=np.uint8)])
+        assert scores.shape == (1, 2) and np.isfinite(scores).all()
+        assert binding.release_id is None and binding.generation == 0
+        db.add(EvaluationRun(model_version_id=vid, dataset_revision_id=db.get(EvaluationRun,eid).dataset_revision_id,
+                             policy={"request_sequence":99}, created_by="admin", state="rejected"))
+        db.commit()
+        assert not release.analysis_options(db, "production")[body.kind]["model_versions"]
+        with pytest.raises(AppError) as failure:
+            release.resolve_release_version(db, body.kind, environment, vid)
+        assert failure.value.code == "EVALUATION_REQUIRED"

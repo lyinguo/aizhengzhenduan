@@ -8,6 +8,15 @@ function compile(file,imports={}){
 }
 
 const steps=compile('apps/web/src/lib/releaseSteps.ts')
+for(const kind of ['tissue_semantic','tumor_heatmap']){
+ assert.equal(steps.canAnalyze(kind),true)
+ assert.equal(steps.pendingRelease({kind,state:'listed'}),false)
+ assert.equal(steps.pendingRelease({kind,state:'approved'}),true)
+}
+for(const kind of ['nuclei_segmentation','virtual_shg','virtual_her2']){
+ assert.equal(steps.canAnalyze(kind),false)
+ assert.equal(steps.pendingRelease({kind,state:'listed'}),true)
+}
 const model = {name:'模型 A',kind:'tissue_semantic',versions:[
  {id:'a',weights_state:'verified-local',version:'v2'}, {id:'b',weights_state:'missing'},
  {id:'c',weights_state:'verified-local',status:'archived'}]}
