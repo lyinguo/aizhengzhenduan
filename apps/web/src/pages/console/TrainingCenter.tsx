@@ -194,11 +194,13 @@ export default function TrainingCenter() {
   useEffect(() => {
     if (config.batch_size > maxBatch) field('batch_size', maxBatch)
   }, [maxBatch])
-  const bases = trainingBases(models, model, kind)
-  const originals = bases.filter((v) => v.source === 'pretrained')
-  const defaultBase = originals.length === 1 ? originals[0].id : ''
-  const activeBase = simple ? preset.version_id : bases.some((v) => v.id === baseId) ? baseId : defaultBase
-  const query = trainingDataQuery(activeId, kind, activeMode, activeBase, simple)
+  const bases = trainingBases(simple && model ? [model] : models, model, kind, preset)
+  const original = bases.find((v) => v.original)
+  const pretrained = bases.filter((v) => v.source === 'pretrained')
+  const defaultBase = original?.id || (!simple && pretrained.length === 1 ? pretrained[0].id : '')
+  const activeBase = baseId ? bases.find((v) => v.id === baseId)?.id || '' : defaultBase
+  const usePackage = !!activeBase && activeMode !== 'scratch' && activeBase === original?.id
+  const query = trainingDataQuery(activeId, kind, activeMode, activeBase, usePackage)
   useEffect(() => {
     if (!configuring || !query) {
       setData(null)
@@ -287,13 +289,8 @@ export default function TrainingCenter() {
               {preset.error}
             </p>
           )}
-          {simple && model && (
-            <p className="text-ink-500">
-              {model.name} · {preset.version}
-            </p>
-          )}
           <button type="button" onClick={() => switchMode(simple)} className="text-pine-700 underline">
-            {t(simple ? '选择其他模型或权重' : '返回五款预置模型')}
+            {t(simple ? '选择其他模型' : '返回五款预置模型')}
           </button>
           <div className="grid gap-3 md:grid-cols-2">
             {!simple && (
@@ -344,20 +341,21 @@ export default function TrainingCenter() {
                 </label>
               </>
             )}
-            {!simple && (
+            {activeMode !== 'scratch' && (
               <label>
                 {t('基础权重版本')}
                 <select
                   className={input}
                   aria-label={t('基础权重版本')}
                   value={activeBase}
-                  disabled={activeMode === 'scratch'}
-                  onChange={(e) => { setBaseId(e.target.value); setRevisionId('') }}
+                  disabled={!bases.length}
+                  onChange={(e) => setBaseId(e.target.value)}
                 >
-                  <option value="" disabled>请选择权重</option>
+                  {!activeBase && <option value="" disabled>{t('请选择基础权重版本')}</option>}
                   {bases.map((v) => (
                     <option key={v.id} value={v.id}>
-                      {v.model_name} · {v.number || v.version}
+                      {simple ? '' : v.model_name + ' · '}{v.number || v.version}
+                      {v.original ? ' · ' + t('原始预置权重') : v.source === 'trained' ? ' · ' + t('历史训练权重') : ''}
                     </option>
                   ))}
                 </select>
@@ -393,7 +391,7 @@ export default function TrainingCenter() {
               >
                 {!selectedRevision && <option value="" disabled>
                   {t(!query ? '请先选择模型和权重' : checking ? '正在核对本地数据…'
-                    : revisions.length ? '请选择数据集和版本' : '暂无可用训练版本')}
+                    : revisions.length ? '请选择数据集和版本' : '暂无匹配的训练数据集')}
                 </option>}
                 {revisions.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -417,7 +415,7 @@ export default function TrainingCenter() {
           {query && !checking && (data?.error ? <ErrorNotice error={data.error} /> : !revisions.length ? (
             <div className="space-y-1 text-sm" role="status">
               <p>{data?.problems?.length ? data.problems.map((msg) => t(msg)).join(' ')
-                : t('没有匹配的本地版本。请准备训练、验证、测试三组数据，校验后生成版本。')}</p>
+                : t('请准备训练、验证、测试三组数据，校验后生成数据集版本。')}</p>
               {requiredData[kind] && <p>{t(requiredData[kind])}</p>}
               <div className="flex flex-wrap gap-4 text-pine-700 underline">
                 <Link to={'/console/data-center?new=1&kind=' + encodeURIComponent(kind)}>
@@ -565,7 +563,7 @@ export default function TrainingCenter() {
                   dataset_revision_id: selectedRevision,
                   base_version_id: activeMode === 'scratch' ? null : activeBase,
                   mode: activeMode,
-                  preset_kind: simple ? kind : null,
+                  preset_kind: usePackage ? kind : null,
                 })
                 setNewRun(false)
                 navigate('/console/training/' + row.id)

@@ -47,6 +47,39 @@ const user=view('TrainingCenter','/console/training?kind=tissue_semantic&model_i
 assert.match(user,/value="custom" selected=/)
 assert.match(user,/value="rev" selected=/)
 assert.doesNotMatch(user,/value="base" selected=/)
+// Local training packages are verified independently of inference registry files.
+const installed={...preset,sha256:'a'.repeat(64)}
+const core={...catalog[0],versions:[
+  {...catalog[0].versions[0],number:'V1',weights_state:'hash-mismatch'},
+  {id:'second',number:'V2',weights_state:'verified-local',source:'trained'},
+  {id:'broken',number:'V3',weights_state:'missing',source:'trained'},
+]}
+const baseQuery=trainingDataQuery('base',preset.kind,'head',installed.version_id,true)
+const baseForm=(id,query)=>view('TrainingCenter','/console/training/new',
+  {0:[installed],2:[core],3:{query,items:[revision]},5:{cuda:{available:true}},11:id})
+const original=baseForm('',baseQuery)
+assert.match(original,/value="base-v1" selected="">V1 · 原始预置权重/)
+assert.match(original,/value="second">V2 · 历史训练权重/)
+assert.doesNotMatch(original,/broken/)
+assert.match(original,/value="rev" selected=/)
+const historyQuery=trainingDataQuery('base',preset.kind,'head','second',false)
+assert.doesNotMatch(historyQuery,/preset_kind/)
+assert.match(baseForm('second',historyQuery),/value="second" selected=/)
+assert.match(baseForm('second',historyQuery),/value="rev" selected=/)
+assert.doesNotMatch(baseForm('second',baseQuery),/value="rev" selected=/)
+assert.doesNotMatch(trainingDataQuery('base',preset.kind,'scratch','base-v1',true),/preset_kind|base_version_id/)
+for(const adapter of ['hovernext','bci_generator','shg_generator']){
+  const dense={...core,adapter,versions:[{...core.versions[0],source:'pretrained',weights_state:'remote-service'}]}
+  const pick=p=>trainingBases([dense],dense,preset.kind,p)
+  assert.equal(pick(installed)[0].original,true)
+  assert.equal(pick({...installed,kind:'different'}).length,0)
+  assert.equal(pick({...installed,version_id:'other'}).length,0)
+  assert.equal(pick({...installed,sha256:''}).length,0)
+  assert.equal(pick({...installed,error:'unavailable'}).length,0)
+  dense.versions[0].status='archived'
+  assert.equal(pick(installed).length,0)
+}
+console.log('PASS: verified original package path, history, archived and unavailable weights')
 const report=id=>view('EvaluationCenter','/console/evaluations/'+id,{0:true,1:true,2:catalog,3:data,4:rows,11:true},{evaluationId:id})
 assert.match(report('passed'),/releases\?version=custom-v1/)
 assert.match(report('passed'),/导出评估报告/)
