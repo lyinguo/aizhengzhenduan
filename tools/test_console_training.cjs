@@ -32,6 +32,7 @@ function view(file,location,state,params={}){
  const component=compile('apps/web/src/pages/console/'+file+'.tsx',{
   ...helpers,react:{...React,useEffect:()=>{},useState:v=>[state[i++]??v,()=>{}]},'react-router-dom':{...router,useParams:()=>params},
   '../../lib/api':{},'../../lib/i18n':i18n,'../../lib/releaseSteps':steps,
+  '../../components/portal/ModelShowcase': {},
   '../../components/ui':compile('apps/web/src/components/ui.tsx',{'../lib/i18n':i18n}),
   '../../lib/lifecycleState':compile('apps/web/src/lib/lifecycleState.ts'),
   '../../components/console/data-format':{formatDateTime:()=>''},
@@ -210,3 +211,21 @@ assert.match(shg,/虚拟SHG成像 · 预置模型/)
 assert.match(shg,/technical-virtual_shg/)
 assert.doesNotMatch(shg,/technical-tissue_semantic/)
 console.log('PASS: version labels, exact shared preset, original model links and distinct history')
+
+// Provenance is keyed by version ID, including when the base belongs to another model.
+const traceRecords = new Map([
+  ['base-v1',{model_id:'base',number:'V1',kind:preset.kind,family:{role:'preset',index:1}}],
+  ['custom-v1',{model_id:'custom',number:'V1',task:'follow-up',dataset_name:'用户数据',dataset_version:'v2',
+    config:{epochs:5,mode:'head'},base_version_id:'base-v1',created_at:'2026-01-01T00:00:00Z',
+    evaluation:{id:'score-1',state:'passed'}}],
+])
+const catalogView = view('ModelCatalogPage','/console/catalog/custom',{0:catalog,8:traceRecords},{modelId:'custom'})
+assert.match(catalogView,/版本与训练追溯/)
+assert.match(catalogView,/follow-up/)
+assert.match(catalogView,/用户数据 · v2/)
+assert.match(catalogView,/组织分析 · 预置模型 · V1/)
+assert.match(catalogView,/仅微调输出层/)
+assert.match(catalogView,/evaluations\/score-1/)
+assert.match(catalogView,/模型技术信息/)
+assert.doesNotMatch(catalogView,/catalog\/base"/)
+console.log('PASS: catalog provenance resolves the selected training record, dataset, base and evaluation')

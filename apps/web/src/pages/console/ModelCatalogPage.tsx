@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ModelShowcase } from '../../components/portal/ModelShowcase'
 import { clinicalTask, trainingLabel } from '../../lib/clinicalPresentation'
@@ -7,6 +7,34 @@ import { evaluationUrl } from '../../lib/evaluationSelection'
 import { api } from '../../lib/api'
 import { Button, Card, ErrorNotice, SectionTitle } from '../../components/ui'
 import { t, useI18n } from '../../lib/i18n'
+import type { Edition } from './VersionHistory'
+
+const modes: Record<string, string> = { head: '仅微调输出层', full: '全量微调', scratch: '从头训练' }
+
+function TraceSummary({ row, records }: { row: Edition; records: Map<string, Edition> }) {
+  const config = row.config || {}
+  const base = records.get(row.base_version_id || config.base_version_id)
+  const dataset = [row.dataset_name, row.dataset_version].filter(Boolean).join(' · ')
+  return (
+    <dl className="my-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg bg-sand-50 p-3 text-sm text-ink-500 [&>dd]:break-words [&>dd]:text-ink">
+      {row.task && <><dt>{t('训练任务')}</dt><dd translate="no">{row.task}</dd></>}
+      {row.preset && <><dt>{t('版本来源')}</dt><dd>{t('原始预置权重')}</dd></>}
+      {base && <><dt>{t('基础权重版本')}</dt><dd>
+        {base.model_id !== row.model_id && trainingLabel(base.kind || '', base.family, t) + ' · '}{base.number}
+      </dd></>}
+      {dataset && <><dt>{t('数据集')}</dt><dd translate="no">{dataset}</dd></>}
+      {modes[config.mode] && <><dt>{t('训练方式')}</dt><dd>{t(modes[config.mode])}</dd></>}
+      {config.epochs != null && <><dt>{t('设置轮数')}</dt><dd>{config.epochs}</dd></>}
+      <dt>{t('创建时间')}</dt><dd>{new Date(row.created_at).toLocaleString()}</dd>
+      {row.evaluation && <><dt>{t('独立评估')}</dt><dd>
+        <Link className="text-pine-700 underline" to={'/console/evaluations/' + row.evaluation.id}>
+          {t(lifecycleState(row.evaluation.state))}
+        </Link>
+      </dd></>}
+    </dl>
+  )
+}
+
 export default function ModelCatalogPage() {
   useI18n()
   const { modelId } = useParams()
@@ -39,6 +67,25 @@ function CatalogRecords({ modelId, requestedKind }: { modelId?: string; requeste
   const [name, setName] = useState(''),
     [kind, setKind] = useState(requestedKind || 'tissue_semantic'),
     [adapter, setAdapter] = useState('resnet18')
+  // Request the existing history only on first expansion, shared across all version cards.
+  const [records, setRecords] = useState<Map<string, Edition>>()
+  const [traceError, setTraceError] = useState<unknown>()
+  const fetching = useRef(false)
+  const showTrace = async () => {
+    if (records || fetching.current) return
+    fetching.current = true
+    setTraceError(undefined)
+    try {
+      const result = await api.get<{ items: Edition[] }>('/lifecycle/version-history')
+      const versions = new Map<string, Edition>()
+      for (const row of result.items) if (row.version_id) versions.set(row.version_id, row)
+      setRecords(versions)
+    } catch (e) {
+      setTraceError(e)
+    } finally {
+      fetching.current = false
+    }
+  }
   const load = async () => {
     const [a, b] = await Promise.all([api.get<any>('/lifecycle/catalog'), api.get<any>('/lifecycle/categories')])
     setItems(a.items)
@@ -231,7 +278,7 @@ function CatalogRecords({ modelId, requestedKind }: { modelId?: string; requeste
                   >
                     {t('检查模型')}
                   </Button>
-                  <div className="flex flex-wrap gap-3 text-sm">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm [&>a]:inline-flex [&>a]:min-h-10 [&>a]:items-center [&>a]:hover:underline">
                     {v.training_run_id ? (
                       <Link to={'/console/training/' + v.training_run_id}>{t('查看训练记录')}</Link>
                     ) : null}
@@ -262,25 +309,35 @@ function CatalogRecords({ modelId, requestedKind }: { modelId?: string; requeste
                       <pre className="overflow-auto">{JSON.stringify(checks[v.id], null, 2)}</pre>
                     </details>
                   ) : null}
-                  <details className="text-xs">
-                    <summary>{t('版本与训练追溯')}</summary>
-                    <pre className="overflow-auto">
-                      {JSON.stringify(
-                        {
-                          id: v.id,
-                          version: v.version,
-                          source: v.source,
-                          sha256: v.weights_sha256,
-                          params: v.params,
-                          metrics: v.metrics,
-                          dataset_id: v.dataset_id,
-                          training_run_id: v.training_run_id,
-                          weights_path: v.weights_path,
-                        },
-                        null,
-                        2,
-                      )}
-                    </pre>
+                  <details className="text-xs" onToggle={e => {
+                    if (e.currentTarget.open) void showTrace()
+                  }}>
+                    <summary className="cursor-pointer text-ink-500">{t('版本与训练追溯')}</summary>
+                    {traceError ? <ErrorNotice error={traceError} /> : !records ? (
+                      <p role="status">{t('加载中…')}</p>
+                    ) : records.has(v.id) ? (
+                      <TraceSummary row={records.get(v.id)!} records={records} />
+                    ) : <p>{t('暂无关联记录')}</p>}
+                    <details className="mt-2 text-ink-500">
+                      <summary className="cursor-pointer">{t('模型技术信息')}</summary>
+                      <pre className="overflow-auto">
+                        {JSON.stringify(
+                          {
+                            id: v.id,
+                            version: v.version,
+                            source: v.source,
+                            sha256: v.weights_sha256,
+                            params: v.params,
+                            metrics: v.metrics,
+                            dataset_id: v.dataset_id,
+                            training_run_id: v.training_run_id,
+                            weights_path: v.weights_path,
+                          },
+                          null,
+                          2,
+                        )}
+                      </pre>
+                    </details>
                   </details>
                 </div>
               ))
