@@ -29,6 +29,38 @@ module.exports = async function testSlideFilters(page, { first, second, empty })
   await rows.first().waitFor()
   assert.notEqual(await project.inputValue(), empty)
   if (await project.inputValue() !== first) await select(first)
+  const searchButton = page.getByRole('button', { name: '搜索', exact: true })
+  const checkSearchLayout = async () => {
+    const field = await input.boundingBox()
+    const button = await searchButton.boundingBox()
+    assert.ok(Math.abs(field.x + field.width - button.x) < 1)
+    assert.equal(button.height, field.height)
+    assert.equal(button.y, field.y)
+    assert.equal(await searchButton.evaluate(el => {
+      const range = document.createRange()
+      range.selectNodeContents(el.lastChild)
+      return range.getClientRects().length
+    }), 1, 'keep the search caption on one line')
+  }
+  const originalSize = page.viewportSize()
+  if (originalSize) {
+    try {
+      for (const width of [1280, 1024, 768, 390]) {
+        await page.setViewportSize({ width, height: originalSize.height })
+        await checkSearchLayout()
+      }
+    } finally {
+      await page.setViewportSize(originalSize)
+    }
+  }
+  await input.fill('  no-match-' + require('node:crypto').randomUUID() + '  ')
+  const expected = (await input.inputValue()).trim()
+  const clicked = waitList(first)
+  await searchButton.click()
+  assert.equal(new URL((await clicked).url()).searchParams.get('q'), expected)
+  await noMatch.waitFor()
+  await input.fill('')
+  await rows.first().waitFor()
   const searchMiss = async () => {
     await input.fill('no-match-' + require('node:crypto').randomUUID())
     await input.press('Enter')

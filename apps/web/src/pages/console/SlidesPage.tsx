@@ -215,9 +215,20 @@ export default function SlidesPage() {
               )))}
             </Select>
           </Field>
-          <Field label={t("搜索")}>
-            <div className="flex gap-2">
+          <form
+            role="search"
+            className="min-w-0"
+            onSubmit={(event) => {
+              event.preventDefault()
+              applySearch()
+            }}
+          >
+            <label className="lamina-label" htmlFor="slide-search">{t('切片名称')}</label>
+            <div className="flex">
               <Input
+                id="slide-search"
+                type="search"
+                className="h-10 min-w-0 flex-1 rounded-r-none border-r-0 focus:z-10"
                 value={keyword}
                 placeholder={t("按切片名称搜索")}
                 onChange={(event) => {
@@ -228,18 +239,16 @@ export default function SlidesPage() {
                     setOffset(0)
                   }
                 }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') applySearch()
-                }}
               />
               <Button
-                variant="secondary"
-                icon={<Search className="h-4 w-4" />}
-                onClick={applySearch}
+                type="submit"
+                className="shrink-0 whitespace-nowrap rounded-l-none focus-visible:z-10"
+                icon={<Search aria-hidden="true" className="h-4 w-4" />}
               >
-                {t("搜索")}</Button>
+                {t('搜索')}
+              </Button>
             </div>
-          </Field>
+          </form>
           <Field label={t("状态")}>
             <Select
               value={stateFilter}

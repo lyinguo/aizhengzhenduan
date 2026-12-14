@@ -320,6 +320,7 @@
   "打开结果面板": "Open results panel",
   "批大小": "Batch size",
   "指标 JSON": "Metrics JSON",
+  "切片名称": "Slide name",
   "按切片名称搜索": "Search slides by name",
   "按划分筛选": "Filter by split",
   "按器官筛选": "Filter by organ",
