@@ -1,8 +1,8 @@
 /** 站点设置子页签：按 key 覆盖更新，value 为任意 JSON。 */
-import { useCallback, useEffect, useId, useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { Pencil, Plus } from 'lucide-react'
 import { api } from '../../lib/api'
-import { Button, Card, EmptyState, ErrorNotice, Field, Input, Modal, Spinner, Textarea, pushToast } from '../ui'
+import { Button, Card, EmptyState, Field, Input, Modal, Textarea, pushToast } from '../ui'
 import { DataTable } from './DataTable'
 import type { SiteSettingItem } from './types'
 import { errorMessage } from './utils'
@@ -16,35 +16,19 @@ function preview(value: unknown): string {
   return text.length > 140 ? `${text.slice(0, 140)}…` : text
 }
 
-export function PortalSettingsTab({ onChanged }: { onChanged: () => void | Promise<void> }) {
+export function PortalSettingsTab({ settings, onChanged }: {
+  settings: Record<string, unknown>
+  onChanged: () => void | Promise<void>
+}) {
   useI18n()
   const formId = useId()
-  const [items, setItems] = useState<SiteSettingItem[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<unknown>(null)
+  const items = Object.entries(settings).map(([key, value]) => ({ key, value }))
   const [modalOpen, setModalOpen] = useState(false)
   const [editingKey, setEditingKey] = useState<string | null>(null)
   const [keyText, setKeyText] = useState('')
   const [jsonText, setJsonText] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-
-  const load = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true)
-    try {
-      const data = await api.get<{ items: SiteSettingItem[] }>('/admin/portal/settings')
-      setItems(data.items ?? [])
-      setError(null)
-    } catch (err) {
-      setError(err)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    void load()
-  }, [load])
 
   const openCreate = () => {
     setEditingKey(null)
@@ -86,7 +70,6 @@ export function PortalSettingsTab({ onChanged }: { onChanged: () => void | Promi
       await api.put(`/admin/portal/settings/${encodeURIComponent(key)}`, { value: parsed })
       pushToast('已保存站点设置', 'success')
       setModalOpen(false)
-      await load(true)
       await onChanged()
     } catch (err) {
       setFormError(errorMessage(err))
@@ -114,39 +97,33 @@ export function PortalSettingsTab({ onChanged }: { onChanged: () => void | Promi
           {t("新建")}</Button>
       </div>
 
-      {t(loading ? (
-        <Spinner label={t("正在加载站点设置")} />
-      ) : error ? (
-        <ErrorNotice error={error} onRetry={() => void load()} />
-      ) : (
-        <DataTable
-          columns={[
-            {
-              key: 'key',
-              label: '标识',
-              className: 'w-40',
-              render: (row) => <span className="font-mono text-xs text-ink">{t(row.key)}</span>,
-            },
-            {
-              key: 'value',
-              label: '内容（JSON）',
-              render: (row) => <p className="max-w-xl truncate font-mono text-xs text-ink-400">{t(preview(row.value))}</p>,
-            },
-          ]}
-          rows={items}
-          getRowKey={(row) => row.key}
-          empty={<EmptyState title={t("暂无站点设置")} description={t("点击右上角「新建」添加第一个设置项。")} />}
-          actions={(row) => (
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={<Pencil className="h-3.5 w-3.5" />}
-              onClick={() => openEdit(row)}
-            >
-              {t("编辑")}</Button>
-          )}
-        />
-      ))}
+      <DataTable
+        columns={[
+          {
+            key: 'key',
+            label: '标识',
+            className: 'w-40',
+            render: (row) => <span className="font-mono text-xs text-ink">{t(row.key)}</span>,
+          },
+          {
+            key: 'value',
+            label: '内容（JSON）',
+            render: (row) => <p className="max-w-xl truncate font-mono text-xs text-ink-400">{t(preview(row.value))}</p>,
+          },
+        ]}
+        rows={items}
+        getRowKey={(row) => row.key}
+        empty={<EmptyState title={t("暂无站点设置")} description={t("点击右上角「新建」添加第一个设置项。")} />}
+        actions={(row) => (
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={<Pencil className="h-3.5 w-3.5" />}
+            onClick={() => openEdit(row)}
+          >
+            {t("编辑")}</Button>
+        )}
+      />
 
       <Modal
         open={modalOpen}

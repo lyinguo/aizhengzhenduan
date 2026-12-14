@@ -1,4 +1,8 @@
 {
+  "正在重新连接门户服务…": "Reconnecting to the portal…",
+  "门户数据不完整，请刷新重试。": "Incomplete portal data. Refresh to try again.",
+  "当前显示上次读取的内容，刷新成功后可继续编辑。": "Showing the last loaded content. Refresh successfully to resume editing.",
+  "连接门户服务超时或中断，请重试。": "The portal connection timed out or was interrupted. Please retry.",
   "训练版本": "Trained version",
   "通用组织分类": "General tissue classification",
   "结直肠组织九分类": "Nine-class colorectal tissue classification",

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
-import { api } from '../../lib/api'
+import { apiFetch, ApiError } from '../../lib/api'
+import { readCms } from '../../lib/cmsRead'
 import { Button, EmptyState, ErrorNotice, Spinner, Tabs, type TabItem } from '../../components/ui'
 import { CrudSection } from '../../components/console/CrudSection'
 import { AnnotationStatsTab } from '../../components/console/AnnotationStatsTab'
@@ -41,28 +42,42 @@ export default function CmsPage() {
   const [error, setError] = useState<unknown>(null)
   const [tab, setTab] = useState(TABS[0].key)
 
-  const load = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true)
+  const [retrying, setRetrying] = useState(false)
+  const pending = useRef<AbortController | null>(null)
+  const load = useCallback(async () => {
+    pending.current?.abort()
+    const controller = new AbortController()
+    pending.current = controller
+    const { signal } = controller
+    setLoading(true)
+    setError(null)
+    setRetrying(false)
     try {
-      const [portal, caps] = await Promise.all([
-        api.get<PortalPayload>('/admin/portal'),
-        api.get<Capabilities>('/capabilities').catch(() => null),
-      ])
-      setData(portal)
-      setKinds(caps?.kinds ?? [])
-      setError(null)
+      const portal = await readCms(signal, () => setRetrying(true))
+      if (!signal.aborted) setData(portal)
     } catch (err) {
+      if (signal.aborted) return
+      if (err instanceof ApiError && [401, 403].includes(err.status)) setData(null)
       setError(err)
     } finally {
-      setLoading(false)
+      if (!signal.aborted) {
+        setLoading(false)
+        setRetrying(false)
+      }
     }
   }, [])
 
   useEffect(() => {
     void load()
+    const caps = new AbortController()
+    void apiFetch<Capabilities>('/capabilities', { signal: caps.signal })
+      .then(value => { if (!caps.signal.aborted) setKinds(value.kinds ?? []) })
+      .catch(() => { /* Optional choices must not block access to site settings. */ })
+    return () => {
+      pending.current?.abort()
+      caps.abort()
+    }
   }, [load])
-
-  const refresh = useCallback(() => load(true), [load])
 
   const tabItems = useMemo<TabItem[]>(() => {
     const raw = data?.raw
@@ -89,30 +104,30 @@ export default function CmsPage() {
 
     switch (tab) {
       case 'settings':
-        return <PortalSettingsTab onChanged={refresh} />
+        return <PortalSettingsTab settings={raw.settings} onChanged={load} />
       case 'sections':
-        return <CrudSection key="sections" {...sectionsTab(raw)} onChanged={refresh} />
+        return <CrudSection key="sections" {...sectionsTab(raw)} onChanged={load} />
       case 'stats':
-        return <CrudSection key="stats" {...statsTab(raw)} onChanged={refresh} />
+        return <CrudSection key="stats" {...statsTab(raw)} onChanged={load} />
       case 'organs':
         return (
           <div className="space-y-4">
-            <CrudSection key="organs" {...organsTab(raw)} onChanged={refresh} />
-            <CrudSection key="cancer-types" {...cancerTypesTab(raw, ctx)} onChanged={refresh} />
+            <CrudSection key="organs" {...organsTab(raw)} onChanged={load} />
+            <CrudSection key="cancer-types" {...cancerTypesTab(raw, ctx)} onChanged={load} />
           </div>
         )
       case 'annotation-stats':
         return (
-          <AnnotationStatsTab organs={raw.organs} stats={raw.annotation_stats} onChanged={refresh} />
+          <AnnotationStatsTab organs={raw.organs} stats={raw.annotation_stats} onChanged={load} />
         )
       case 'annotation-categories':
-        return <CrudSection key="annotation-categories" {...annotationCategoriesTab(raw, ctx)} onChanged={refresh} />
+        return <CrudSection key="annotation-categories" {...annotationCategoriesTab(raw, ctx)} onChanged={load} />
       case 'models':
-        return <CrudSection key="models" {...showcaseModelsTab(raw, ctx)} onChanged={refresh} />
+        return <CrudSection key="models" {...showcaseModelsTab(raw, ctx)} onChanged={load} />
       case 'demo-slides':
-        return <CrudSection key="demo-slides" {...demoSlidesTab(raw, ctx)} onChanged={refresh} />
+        return <CrudSection key="demo-slides" {...demoSlidesTab(raw, ctx)} onChanged={load} />
       case 'steps':
-        return <CrudSection key="steps" {...stepsTab(raw)} onChanged={refresh} />
+        return <CrudSection key="steps" {...stepsTab(raw)} onChanged={load} />
       default:
         return null
     }
@@ -132,7 +147,7 @@ export default function CmsPage() {
           size="sm"
           loading={loading}
           icon={<RefreshCw className="h-4 w-4" />}
-          onClick={() => void load(true)}
+          onClick={() => void load()}
         >
           {t("刷新")}</Button>
       </header>
@@ -141,10 +156,14 @@ export default function CmsPage() {
 
       {t(error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null)}
 
+      {retrying && <p role="status" className="text-sm text-ink-500">{t('正在重新连接门户服务…')}</p>}
+      {error && data ? <p role="status" className="text-sm text-ink-500">
+        {t('当前显示上次读取的内容，刷新成功后可继续编辑。')}
+      </p> : null}
       {t(loading && !data ? (
         <Spinner label={t("正在加载门户内容")} />
       ) : data ? (
-        renderTab()
+        <fieldset className="min-w-0" disabled={loading || !!error}>{renderTab()}</fieldset>
       ) : error ? null : (
         <EmptyState title={t("暂无门户内容")} description={t("未能读取 /admin/portal，请稍后重试。")} />
       ))}
