@@ -11,6 +11,7 @@ from app.core.db import get_db
 from app.core.deps import get_current_user,record_audit
 from app.core.errors import AppError
 from app.services.dataset_names import checked_name
+from app.services.model_editions import model_families
 from app.models.entities import Dataset,DatasetItem,User,TrainingRun,ModelVersion,Slide
 from app.models.lifecycle import DatasetProfile,DatasetRevision
 from app.services.dataset_versions import KINDS,profile_for,validate_dataset,import_archive,make_revision,revision_payload,root_for
@@ -139,11 +140,17 @@ def detail(id:str,db:DB,user:Admin):
     result=payload(db,row)
     profile=profile_for(db,row)
     result["matching"]=matching(db,profile,profile.validation or {})
+    families = model_families(db)
+    for candidate in result["matching"]["models"]:
+        candidate["family"] = families.get(candidate["id"])
     for revision in result["revisions"]:
         match=matching(db,profile,revision["validation"])
         params=revision["preprocess"]
         revision["training_models"]=[m["id"] for m in match["models"] if m["trainable"]
             and m["size"]==params.get("input_size") and m["normalization"]==params.get("normalization")]
+        # Both the quick link and the version tab should start on the compatible
+        # built-in family, never whichever custom UUID happens to sort first.
+        revision["training_models"].sort(key=lambda mid: families.get(mid, {}).get("role") != "preset")
     return result
 @router.patch('/datasets/{id}')
 def update(id:str,body:Create,db:DB,user:Admin):

@@ -34,7 +34,11 @@ class ModelCreate(BaseModel):
 @router.get('/catalog')
 def catalog(db:DB,user:Admin):
     sync_catalog(db);model_editions.index_existing(db);db.commit()
-    return {'items':[catalog_payload(db,db.get(MLModel,p.model_id),p) for p in db.scalars(select(ModelProfile))]}
+    families = model_editions.model_families(db)
+    return {"items": [
+        {**catalog_payload(db, db.get(MLModel, p.model_id), p), "family": families.get(p.model_id)}
+        for p in db.scalars(select(ModelProfile))
+    ]}
 @router.get('/catalog/{id}')
 def detail(id:str,db:DB,user:Admin):
     sync_catalog(db);model_editions.index_existing(db);db.commit();model=db.get(MLModel,id);profile=db.get(ModelProfile,id)

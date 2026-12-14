@@ -152,3 +152,43 @@ def test_history_preserves_both_preset_bindings_only_on_shared_version(lifecycle
     assert rows[0]['number'] == 'V2' and rows[0]['preset_kinds'] == []
     assert rows[1]['number'] == 'V1' and rows[1]['preset_kinds'] == ['tissue_semantic', 'tumor_heatmap']
     assert rows[1]['weights_path'].startswith('/models/tissue_semantic/')
+
+
+def test_aliases_agree_across_dataset_catalog_and_versions(lifecycle_app):
+    from app.models.entities import Dataset
+    from app.models.lifecycle import ModelProfile, DatasetProfile, DatasetRevision
+    client, db, _ = lifecycle_app
+    client.app.include_router(api.router, prefix='/api/v1')
+    kind = 'fine_tissue'
+    from app.services.analysis.fine_tissue import LABELS
+    check = {'state': 'ready', 'task': 'classification', 'labels': dict.fromkeys(LABELS, 3), 'samples': 27}
+    prep = {'input_size': 28, 'normalization': 'minus_one_one'}
+    ds = Dataset(name='fixture', task_type='classification')
+    db.add(ds)
+    db.flush()
+    db.add(DatasetProfile(dataset_id=ds.id, kind=kind, validation=check))
+    db.add(DatasetRevision(dataset_id=ds.id, version='v1', kind=kind, storage_path='/test',
+                           manifest_sha256='a'*64, created_by='admin',
+                           manifest_json={'validation': check, 'preprocess': prep}))
+    from datetime import datetime, timezone
+    models = [('b','custom-old'), ('a','custom-new'), ('z','pathmnist-resnet18')]
+    for day, (mid, key) in enumerate(models, 1):
+        db.add(MLModel(id=mid, key=key, name='duplicate', task='classification',
+                       created_at=datetime(2026, 1, day, tzinfo=timezone.utc)))
+        db.flush()
+        db.add(ModelProfile(model_id=mid, kind=kind, adapter='pathmnist_resnet18',
+                            contract={**prep, 'training_modes': ['head']}))
+        db.add(ModelVersion(model_id=mid, version='v1'))
+    db.commit()
+    url='/api/v1/lifecycle/'
+    catalog = client.get(url+'catalog').json()['items']
+    detail = client.get(url+'datasets/'+ds.id).json()
+    rows = client.get(url+'version-history').json()['items']
+    families = {m['id']:m['family'] for m in catalog if m['kind']==kind}
+    assert families == {'z':{'role':'preset','index':1},'b':{'role':'custom','index':1},
+                        'a':{'role':'custom','index':2}}
+    assert {m['id']:m['family'] for m in detail['matching']['models']}==families
+    assert detail['revisions'][0]['training_models'][0]=='z'
+    assert {r['model_id']:r['family'] for r in rows if r['kind']==kind}==families
+    assert all(r['number']=='V1' and r['model_name']=='duplicate' for r in rows if r['model_id'] in ('a','b'))
+    assert any(r['model_id']=='z' and r['number']=='V1' for r in rows)

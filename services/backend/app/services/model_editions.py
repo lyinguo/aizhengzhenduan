@@ -32,7 +32,10 @@ def locked_history(db, model_id):
     if missing:
         local = set(db.scalars(select(LocalPreset.version_id)))
         # Preserve explicit V numbers first, then index the installed original and older artifacts.
-        missing.sort(key=lambda v: (ordinal(v.version) is None, v.id not in local))
+        # Some databases save several versions with the same timestamp. In
+        # that case order the pretrained base before runs, not by random UUID.
+        missing.sort(key=lambda v: (ordinal(v.version) is None, v.id not in local,
+                                    v.created_at, v.source != 'pretrained', v.id))
         used = {e.ordinal for e in entries} | {ordinal(v.version) for v in missing}
         claimed = {e.ordinal for e in entries}
         next_id = 1
@@ -122,7 +125,28 @@ def set_tags(db, version_id, values, expected):
     return tags
 
 
+# Display aliases are derived from the full registry, not the filtered list of
+# versions. A new run or a renamed task must never change a model's position.
+_BUILT_INS = {
+    "tissue-classifier", "pathmnist-resnet18", "virtual-shg", "virtual-her2",
+    "hovernext-lizard-mitosis", "lung-resnet18-unet",
+}
+
+
+def model_families(db):
+    query = (select(MLModel.id, MLModel.key, ModelProfile.kind)
+             .join(ModelProfile, ModelProfile.model_id == MLModel.id)
+             .order_by(MLModel.created_at, MLModel.id))
+    counters, families = {}, {}
+    for model_id, key, kind in db.execute(query):
+        role = "preset" if key in _BUILT_INS else "custom" if key.startswith("custom-") else "alternative"
+        counters[kind, role] = counters.get((kind, role), 0) + 1
+        families[model_id] = {"role": role, "index": counters[kind, role]}
+    return families
+
+
 def history(db):
+    families = model_families(db)
     # Avoid loading dataset manifests, image data and unbounded logs into the list.
     # One checkpoint can serve more than one card. Keep the exact version bindings.
     presets = {}
@@ -158,7 +182,7 @@ def history(db):
             digest = digest or local.evidence.get("weights_sha256")
         rows.append({
             "id":item.id, "model_id":item.model_id, "model_name":name,
-            "kind":task_kind, "preset_kinds":list(bindings),
+            "kind":task_kind, "preset_kinds":list(bindings), "family": families.get(item.model_id),
             "number":item.number, "version_id":item.version_id, "original":version.version if version else None,
             "preset":bool(local or (version and (version.source=="pretrained" or params.get("runtime")))),
             "status":version.status if version else run.state if run else "deleted",
