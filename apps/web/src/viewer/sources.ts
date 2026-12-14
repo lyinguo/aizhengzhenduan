@@ -325,11 +325,11 @@ export function createProjectSource(projectId: string, slideId: string, selected
       await api.del(`${slideBase}/annotations/${encodeURIComponent(id)}`)
       annotations = null
     },
-    async exportJob(jobId) {
+    async exportJob(jobId, fileName) {
       const result = await api.get<{summary?: {streaming?: unknown}}>(`/projects/${projectId}/jobs/${jobId}/result`)
       if (result.summary?.streaming) {
         const ticket=await api.post<{url:string}>(`/projects/${projectId}/jobs/${jobId}/prediction-ticket`,{})
-        const link=document.createElement('a');link.href=ticket.url;link.rel='noreferrer';link.download='prediction.tiff'
+        const link=document.createElement('a');link.href=ticket.url;link.rel='noreferrer';link.download=fileName + '.tiff'
         document.body.appendChild(link);link.click();link.remove();return
       }
       const response = await apiFetch<Response>(`/projects/${projectId}/jobs/${jobId}/export`, {
@@ -340,7 +340,7 @@ export function createProjectSource(projectId: string, slideId: string, selected
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = `lamina-job-${jobId.slice(0, 8)}.zip`
+      link.download = fileName + '.zip'
       document.body.appendChild(link)
       link.click()
       link.remove()

@@ -50,7 +50,7 @@ assert.match(streamed,/自动识别整张切片的所有图块/)
 assert.doesNotMatch(streamed,/输出完整 TIFF/)
 const exported=page(shg,{id:'small',width:768,height:768},{exportOnly:true,canExport:true,result:{kind:'virtual_shg',summary:{streaming:{coverage:1}}}})
 assert.match(exported,/导出完整整片结果（TIFF）/)
-assert.doesNotMatch(exported,/导出当前结果产物（ZIP）/)
+assert.doesNotMatch(exported,/导出分析结果（ZIP）/)
 const waiting=page({...shg,supports_whole_slide_streaming:true},{id:'large',width:95615,height:74462},{
  pendingJob:{id:'waiting-job',kind:'virtual_shg',state:'waiting_resources',storage_status:{free_bytes:136*1024**3,requested_bytes:87*1024**3,reserved_remaining_bytes:100*1024**3,safety_reserve_bytes:10*1024**3,shortfall_bytes:61*1024**3,blocking_jobs:[]}},onCancelJob:()=>{},
 })

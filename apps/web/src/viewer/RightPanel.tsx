@@ -8,8 +8,8 @@ import { taskNotices } from './analysisNotices'
 import ProjectPanel from './ProjectPanel'
 import ReportPanel from './ReportPanel'
 import IntensityDistribution from './IntensityDistribution'
-import { ANALYSIS_MODELS } from './types'
-import { analysisName } from '../lib/clinicalPresentation'
+import type { HistoryEntry } from './resultSelection'
+import { analysisName, slideLabel } from '../lib/clinicalPresentation'
 import { isAnalysisBusy } from './analysisRequest'
 import { resultLegend, statisticClassKey } from './layerSelection'
 import {
@@ -76,8 +76,8 @@ interface RightPanelProps {
   interpretationError: unknown
   onInterpret: () => void
   kinds: JobKindItem[]
-  history: JobResult[]
-  onSelectResult: (id: string | null) => void
+  history: HistoryEntry[]
+  onSelectResult: (id: string) => void
   onCreateJob: (body: JobCreate) => void
   creatingJob: boolean
   pendingJob: JobBrief | null
@@ -842,28 +842,31 @@ export default function RightPanel({
           </>
         ) : null)}
 
-        {tab === 'analysis' ? <div className="space-y-3">
-            <label className="block text-xs">{t('已保存结果历史')}
-              <select aria-label={t('已保存结果历史')} className="mt-1 w-full rounded-lg border border-sand-300 bg-white p-2" value={result?.job_id || ''} onChange={event => onSelectResult(event.target.value || null)}>
-                <option value="">{t('使用默认结果')}</option>
-                {history.slice().reverse().map(item => <option key={item.job_id} value={item.job_id}>{t(analysisName(item.kind, ANALYSIS_MODELS.find(entry => entry.kind === item.kind)?.title || item.kind))} · {item.created_at ? new Date(item.created_at).toLocaleString() : ''} · {item.job_id.slice(0,8)} · {t(describeScope(item))}</option>)}
-              </select>
-            </label>
-          {isProject && <ProjectPanel
-            exportOnly
-            result={result}
-            kinds={kinds}
-            defaultKind={model?.kind || ''}
-            roi={roi}
-            slide={slide}
-            creating={creatingJob}
-            pendingJob={pendingJob}
-            onCreateJob={onCreateJob}
-            onExportJob={onExportJob}
-            exporting={exporting}
-            canExport={Boolean(result)}
-          />}
-        </div> : null}
+        {tab === 'analysis' ? <section aria-label={t('已保存结果历史')} className="space-y-3 pt-1">
+          <p className="break-all text-sm font-semibold text-ink">{slideLabel(slide.name, slide.tags)}</p>
+          {!history.length ? <p className="text-xs text-ink-500">{t('当前切片没有此模型的已保存结果。')}</p> : null}
+          {history.map(({ item, version, created }) => {
+            const current = item.job_id === result?.job_id
+            const scope = item.summary?.scope
+            return <div key={item.job_id} className={`rounded-xl border bg-white ${current ? 'border-pine-600' : 'border-sand-300'}`}>
+              <button type="button" aria-pressed={current} disabled={current} onClick={() => onSelectResult(item.job_id)}
+                className="block w-full rounded-xl p-3 text-left text-xs enabled:hover:bg-sand-100 disabled:cursor-default">
+                <span className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-ink">{t(analysisName(item.kind, model?.title))} · {t('结果')} {version}</span>
+                  {current ? <span className="shrink-0 font-medium text-pine-700">{t('当前查看')}</span> : <ChevronRight className="h-4 w-4 shrink-0 text-ink-400" />}
+                </span>
+                <span className="mt-2 block text-ink-500">
+                  {created || t('时间未知')} · {!scope || scope.type === 'whole_slide' ? t('整张切片') : t('局部 ROI')}
+                </span>
+              </button>
+              {current && isProject ? <div className="px-3 pb-3">
+                <ProjectPanel exportOnly result={result} kinds={kinds} defaultKind={item.kind}
+                  roi={roi} slide={slide} creating={creatingJob} pendingJob={pendingJob} onCreateJob={onCreateJob}
+                  onExportJob={onExportJob} exporting={exporting} canExport />
+              </div> : null}
+            </div>
+          })}
+        </section> : null}
       </div>
     </aside>
   )

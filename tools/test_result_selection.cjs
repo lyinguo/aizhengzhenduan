@@ -11,3 +11,20 @@ assert.equal(selectResults(history,'not-this-slide').find(x=>x.kind==='virtual_s
 assert.equal(selectResults(history,'roi1').find(x=>x.kind==='nuclei_segmentation').job_id,'cell1')
 assert.equal(history.length,5)
 console.log('PASS: full-slide default, explicit ROI selection, foreign-ID rejection and other-model preservation')
+
+const {modelHistory, resultFileName}=sandbox.exports
+const records=[
+ {...history[4],created_at:'2026-12-13T13:52:28',state:'succeeded'},
+ ...history.slice(0,3),
+ {...history[4],job_id:'other',created_at:'2026-12-12T22:00:00+08:00'},
+ {...history[4],job_id:'failed',state:'failed'},
+]
+const rows=modelHistory(records,'nuclei_segmentation')
+assert.deepEqual(Array.from(rows,x=>[x.item.job_id,x.version]),[['cell1','V2'],['other','V1']])
+assert.equal(modelHistory(records,'tumor_heatmap').length,0)
+assert.equal(modelHistory(records,'virtual_shg').length,3)
+assert.equal(rows[0].created,modelHistory([{...records[0],created_at:'2026-12-13T13:52:28Z'}],'nuclei_segmentation')[0].created)
+assert.match(resultFileName('病例/测试:01','细胞核分析',rows[0]),/^病例_测试_01_细胞核分析_V2_\d{8}-\d{6}$/)
+assert.equal(modelHistory([...records,{...records[0],job_id:'new',created_at:'2026-12-15T00:00:00Z'}],'nuclei_segmentation')[1].version,'V2')
+assert.equal(records[0].job_id,'cell1')
+console.log('PASS: same-model saved results, newest first, local timestamps, independent numbering, safe export names')

@@ -14,6 +14,8 @@ import { useTaskFeed } from '../../components/TaskNotifications'
 import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
 import InfoBar from '../../viewer/InfoBar'
 import ModelTabs from '../../viewer/ModelTabs'
+import { analysisName, slideLabel } from '../../lib/clinicalPresentation'
+import { modelHistory, resultFileName } from '../../viewer/resultSelection'
 import { resolveModel, primaryModels, isBaseKind } from '../../viewer/modelSelection'
 import { savedResultCoverage, showSavedResult } from '../../viewer/overlayGeometry'
 import { resultClassKeys, toggleIntensityRange, toggleSingleClass } from '../../viewer/layerSelection'
@@ -120,17 +122,24 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     !results.some(item => item.kind === selectedModel.kind) ? primaryModels(models)[0] : selectedModel
   const historicalOnly = Boolean(activeModel && !isBaseKind(activeModel.kind))
 
+  const records = useMemo(() => modelHistory(history, activeModel?.kind || ''), [history, activeModel?.kind])
   const handleModelSelect = useCallback(
     (key: string) => {
       const next = new URLSearchParams(searchParams)
       next.set('model', key)
       if (key !== activeModel?.key) {
+        // Leaving a pinned older run clears its URL. Restore the default result
+        // in the slide cache too, so returning and refreshing show the same run.
+        if (isProject && requestedJob && records.slice(1).some(row => row.item.job_id === requestedJob)) {
+          source?.selectResult?.(null)
+          reload()
+        }
         next.delete('model_version_id')
         next.delete('analysis_job')
       }
       navigate({ search: '?' + next.toString(), hash: location.hash }, { replace: true })
     },
-    [searchParams, navigate, location.hash, activeModel?.key],
+    [searchParams, navigate, location.hash, activeModel?.key, isProject, requestedJob, records, source, reload],
   )
 
   const saved = results.find(item => item.kind === activeModel?.kind) ?? null
@@ -377,19 +386,14 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     reload()
   }, [activity, feed, history, isProject, loading, error, slide, projectId, slideParam, reload])
 
-  const handleSelectResult = (id: string | null) => {
+  const handleSelectResult = (id: string) => {
+    if (!records.some(row => row.item.job_id === id) || id === result?.job_id) return
+    stopPlayback()
     setJobError(null)
+    setViewMode('overlay')
     source?.selectResult?.(id)
     const next = new URLSearchParams(searchParams)
-    const selected = history.find(item => item.job_id === id)
-    const nextModel = models.find(item => item.kind === selected?.kind)
-    if (id) next.set('analysis_job', id)
-    else next.delete('analysis_job')
-    if (nextModel && nextModel.key !== activeModel?.key) {
-      stopPlayback()
-      next.set('model', nextModel.key)
-      next.delete('model_version_id')
-    }
+    next.set('analysis_job', id)
     navigate({ search: '?' + next.toString(), hash: location.hash }, { replace: true })
     reload()
   }
@@ -457,17 +461,19 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
   }
 
   const handleExportJob = useCallback(async () => {
-    if (!source?.exportJob || !result) return
+    const entry = records.find(row => row.item.job_id === result?.job_id)
+    if (!source?.exportJob || !slide || !result || !entry || result.kind !== entry.item.kind) return
     setExporting(true)
     try {
-      await source.exportJob(result.job_id)
-      pushToast('已开始下载产物压缩包', 'success')
+      const name = resultFileName(slideLabel(slide.name, slide.tags), t(analysisName(result.kind)), entry)
+      await source.exportJob(result.job_id, name)
+      pushToast(t('已开始下载分析结果'), 'success')
     } catch (err) {
       pushToast(`导出失败：${errorMessage(err)}`, 'error')
     } finally {
       setExporting(false)
     }
-  }, [source, result])
+  }, [source, slide, result, records])
 
   // ---------------------------------------------------------------- 快捷键
   useEffect(() => {
@@ -625,7 +631,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
       slide={slide as NonNullable<typeof slide>}
       model={activeModel}
       results={results}
-      result={panelResult}
+      result={panelTab === 'analysis' ? result : panelResult}
       overlay={result?.overlay ?? null}
       visibleClasses={visibleClasses}
       onToggleClass={handleToggleClass}
@@ -651,7 +657,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
       interpretationError={interpretationError}
       onInterpret={handleInterpret}
       kinds={kinds}
-      history={history}
+      history={records}
       onSelectResult={handleSelectResult}
       onCreateJob={handleCreateJob}
       creatingJob={creatingJob}

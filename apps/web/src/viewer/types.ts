@@ -308,7 +308,7 @@ export interface ViewerSource {
   createAnnotation?(body: AnnotationCreate): Promise<AnnotationItem>
   deleteAnnotation?(id: string): Promise<void>
   /** 导出任务产物（fetch + Authorization + Blob 下载） */
-  exportJob?(jobId: string): Promise<void>
+  exportJob?(jobId: string, fileName: string): Promise<void>
   getResultHistory?(): Promise<JobResult[]>
   selectResult?(jobId: string | null): void
 }

@@ -66,13 +66,17 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   const gib = (value: number) => value > 0 && value < 0.1 * 1024 ** 3 ? '<0.1 GiB' : `${(value / 1024 ** 3).toFixed(1)} GiB`
   const usable = disk ? Math.max(0, disk.free_bytes - disk.safety_reserve_bytes - disk.reserved_remaining_bytes) : 0
   const waitingDisk = pendingJob?.state === 'waiting_resources'
-  const exportControl = <div className="space-y-2">
-    <p className="lamina-label">{t('产物导出')}</p>
-    <Button size="sm" variant="secondary" className="w-full" onClick={onExportJob} loading={exporting} disabled={!canExport}
-      icon={<Package className="h-3.5 w-3.5" />} aria-label={t('导出任务产物')}>{t(result?.summary?.streaming ? '导出完整整片结果（TIFF）' : '导出当前结果产物（ZIP）')}</Button>
-    <p className="text-[11px] leading-relaxed text-ink-400">{t(result?.summary?.streaming ? '完整 TIFF 包含所有原分辨率预测像素，由浏览器直接下载；预览图仅供快速查看。' : '压缩包包含任务摘要、指标 CSV、清单与矢量产物，不含原始切片图像。')}</p>
-  </div>
-  if (exportOnly) return exportControl
+  if (exportOnly) {
+    const raw = Boolean(result?.summary?.streaming)
+    const label = t(raw ? '导出完整整片结果（TIFF）' : '导出分析结果（ZIP）')
+    return <div className="space-y-2">
+      <Button size="sm" variant="secondary" className="w-full" onClick={onExportJob} loading={exporting}
+        disabled={!canExport} icon={<Package className="h-3.5 w-3.5" />}>{label}</Button>
+      <p className="text-[11px] leading-relaxed text-ink-500">{t(raw
+        ? '完整 TIFF 包含所有原分辨率预测像素，由浏览器直接下载；预览图仅供快速查看。'
+        : kind === 'nuclei_segmentation' ? '包含细胞核标注和统计数据，不含原始切片。' : '包含分析摘要和统计数据，不含原始切片。')}</p>
+    </div>
+  }
   const number = (n: number) => n.toLocaleString('en-US')
   const submit = (reuse = true) => {
     if (busy || issue || unavailable || !region) return
