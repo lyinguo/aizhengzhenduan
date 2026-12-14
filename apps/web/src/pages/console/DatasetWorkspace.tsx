@@ -3,10 +3,10 @@ import { Link } from 'react-router-dom'
 import { DatasetPackage, ModelMatch, SampleBrowser } from '../../components/console/DatasetBatch'
 import { issueText } from '../../lib/datasetUpload'
 import { api } from '../../lib/api'
-import { Button, Card, ErrorNotice, pushToast } from '../../components/ui'
+import { Button, Card, ErrorNotice, Field, pushToast } from '../../components/ui'
 import { t, useI18n } from '../../lib/i18n'
 import DatasetImageUpload from '../../components/console/DatasetImageUpload'
-import { parseDatasetLabels, datasetTrainingLink } from '../../lib/datasetInput'
+import { parseDatasetLabels, datasetTrainingLink, requiresDatasetLabels } from '../../lib/datasetInput'
 import { formatDateTime } from '../../components/console/data-format'
 import { slideLabel } from '../../lib/clinicalPresentation'
 const input = 'w-full rounded-lg border border-sand-300 bg-white p-2 text-sm'
@@ -88,6 +88,8 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
     void load().catch(setError)
   }, [load])
   const locked = ['archived', 'deleted'].includes(detail?.state)
+  const versioned = detail?.source_info?.format_version === 2 || !!detail?.source_info?.draft_version
+  const labelsRequired = versioned && requiresDatasetLabels(detail?.task_type)
   const page = tab || (!locked && detail?.item_count === 0 ? 'upload' : 'samples')
   const direct = detail?.task_type === 'classification' && ['patch', 'image'].includes(detail.data_type)
   const mode = method || (direct ? 'images' : 'zip')
@@ -682,42 +684,42 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
                   void run(() => apiFetchDraft(f), detail.item_count ? 'samples' : 'upload')
                 }}
               >
-                <label>
-                  {t('数据集名称')}
+                <Field label="数据集名称" required>
                   <input
                     name="name"
+                    required
+                    maxLength={128}
                     aria-label={t('编辑数据集名称')}
                     className={input}
                     defaultValue={detail.name}
                   />
-                </label>
-                <label>
-                  {t('数据来源及授权链接')}
-                  <input name="source" className={input} defaultValue={detail.source_info?.source} />
-                </label>
-                <label>
-                  {t('数据许可证')}
-                  <input name="license" className={input} defaultValue={detail.source_info?.license} />
-                </label>
-                <label>
-                  {t('数据集说明')}
+                </Field>
+                <Field label="数据来源" required={versioned}>
+                  <input name="source" required={versioned} className={input} defaultValue={detail.source_info?.source} />
+                  <span className="mt-1 block text-xs text-ink-500">{t('仅记录出处，不会读取路径或下载文件。')}</span>
+                </Field>
+                <Field label="许可证或授权说明" required={versioned}>
+                  <input name="license" required={versioned} className={input} defaultValue={detail.source_info?.license} />
+                </Field>
+                <Field label="数据集说明（选填）">
                   <textarea name="description" className={input} defaultValue={detail.description} />
-                </label>
+                </Field>
                 {detail.source_info.draft_version && (
-                  <label>
-                    {t('数据集版本')}
-                    <input name="version" className={input} defaultValue={detail.source_info.draft_version} />
-                  </label>
+                  <Field label="数据集版本" required>
+                    <input name="version" required maxLength={64} className={input} defaultValue={detail.source_info.draft_version} />
+                  </Field>
                 )}
-                <label className="sm:col-span-2">
-                  {t('类别标签（每行一个）')}
-                  <textarea
-                    name="labels"
-                    rows={4}
-                    className={input}
-                    defaultValue={labelsText(detail.label_schema || [])}
-                  />
-                </label>
+                <div className="sm:col-span-2">
+                  <Field label="类别标签（每行一个）" required={labelsRequired}>
+                    <textarea
+                      name="labels"
+                      required={labelsRequired}
+                      rows={4}
+                      className={input}
+                      defaultValue={labelsText(detail.label_schema || [])}
+                    />
+                  </Field>
+                </div>
                 {!locked && presets.length > 0 && (
                   <Button
                     type="button"

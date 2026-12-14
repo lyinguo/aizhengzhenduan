@@ -9,6 +9,35 @@ export function parseDatasetLabels(raw: string): any[] {
   return labels.map((item, index) => item && typeof item === 'object' ? {...item, key: keys[index]} : keys[index])
 }
 
+export function requiresDatasetLabels(task?: string) {
+  return ['classification', 'segmentation', 'instance'].includes(task || '')
+}
+
+export function validateDatasetDraft(draft: {
+  name: string; source: string; license: string; version: string
+  kind: string; task?: string; labels: string
+}) {
+  const issues: Record<string, string> = {}
+  if (!draft.name.trim()) issues.name = '请填写数据集名称'
+  if (!draft.source.trim()) issues.source = '请填写来源单位、数据集名称或出处网址'
+  if (!draft.license.trim()) issues.license = '请填写实际许可证或授权说明'
+  if (!draft.version.trim()) issues.version = '请填写数据集版本'
+  else if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(draft.version.trim()))
+    issues.version = '请用字母或数字开头，仅可包含英文字母、数字、点、下划线和短横线'
+  let schema: ReturnType<typeof parseDatasetLabels> = []
+  if (requiresDatasetLabels(draft.task)) {
+    try {
+      schema = parseDatasetLabels(draft.labels)
+      if (!schema.length) issues.labels = '请填写类别标签或使用预置标签'
+      else if (draft.kind === 'tumor_heatmap' && !schema.some(item => (item.key ?? item) === 'tumor'))
+        issues.labels = '肿瘤分析的标签须包含 tumor'
+    } catch (error) {
+      issues.labels = error instanceof SyntaxError ? '标签格式有误，请每行填写一个类别' : (error as Error).message
+    }
+  }
+  return { issues, schema }
+}
+
 export function datasetTrainingLink(kind: string, revision: string, model?: string) {
   const query = new URLSearchParams({kind, dataset_revision_id: revision})
   if (model) query.set('model_id', model)

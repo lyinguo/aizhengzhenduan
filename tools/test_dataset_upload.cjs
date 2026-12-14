@@ -7,6 +7,18 @@ function compile(file,imports={}){
  return scope.exports
 }
 const helper=compile('apps/web/src/lib/datasetInput.ts')
+const draftInput={name:'Test',kind:'tissue_semantic',task:'classification',version:'v1',source:'https://example.org/data',license:'internal',labels:'a\nb'}
+const checkDraft=fields=>helper.validateDatasetDraft({...draftInput,...fields})
+assert.equal(Object.keys(checkDraft({}).issues).length,0)
+for(const key of ['name','source','license','labels','version']) assert.ok(checkDraft({[key]:'  '}).issues[key])
+for(const version of ['v 1','-draft','a'.repeat(65)]) assert.ok(checkDraft({version}).issues.version)
+for(const labels of ['[]','a\na','[bad','，']) assert.ok(checkDraft({labels}).issues.labels)
+for(const task of ['segmentation','instance']) assert.ok(checkDraft({task,labels:''}).issues.labels)
+assert.ok(checkDraft({kind:'tumor_heatmap'}).issues.labels)
+assert.ok(!checkDraft({kind:'tumor_heatmap',labels:'normal\ntumor'}).issues.labels)
+const pair=checkDraft({kind:'virtual_her2',task:'paired_image',labels:''})
+assert.equal(pair.schema.length,0)
+assert.equal(Object.keys(pair.issues).length,0)
 assert.equal(JSON.stringify(helper.parseDatasetLabels(' 脂肪\n肿瘤，间质 ')),JSON.stringify(['脂肪','肿瘤','间质']))
 assert.equal(JSON.stringify(helper.parseDatasetLabels('[0,1,2]')),JSON.stringify(['0','1','2']))
 assert.equal(helper.parseDatasetLabels('[{"key":"a","name":"Class A"}]')[0].name,'Class A')

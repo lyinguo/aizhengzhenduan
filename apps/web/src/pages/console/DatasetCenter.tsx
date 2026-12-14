@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../lib/api'
-import { Button, Card, ErrorNotice, SectionTitle, Modal } from '../../components/ui'
+import { Button, Card, ErrorNotice, Field, SectionTitle, Modal } from '../../components/ui'
 import { t, useI18n } from '../../lib/i18n'
-import { parseDatasetLabels } from '../../lib/datasetInput'
+import { requiresDatasetLabels, validateDatasetDraft } from '../../lib/datasetInput'
 import DatasetWorkspace, { datasetState } from './DatasetWorkspace'
 
 const input = 'w-full rounded-lg border border-sand-300 bg-white p-2 text-sm'
@@ -59,7 +59,20 @@ function DatasetList() {
     }
   }, [requestedKind])
   const target = categories.find((c) => c.kind === kind)
-  const needsLabels = target && ['classification', 'segmentation', 'instance'].includes(target.task)
+  const needsLabels = requiresDatasetLabels(target?.task)
+  const [attempted, setAttempted] = useState(false)
+  const { issues, schema } = validateDatasetDraft({ name, source, license, version: draft, kind, task: target?.task, labels })
+  const field = (key: string) => {
+    const invalid = attempted && !!issues[key]
+    return {
+      name: key, required: true, 'aria-invalid': invalid,
+      'aria-describedby': invalid ? 'dataset-error-' + key : undefined,
+      className: invalid ? input + ' !border-coral-500 ring-1 ring-coral-500' : input,
+    }
+  }
+  const message = (key: string) => attempted && issues[key] && (
+    <span id={'dataset-error-' + key} className="mt-1 block text-xs text-coral-600">{t(issues[key])}</span>
+  )
   const chooseKind = (value: string) => {
     setKind(value)
     const classes = categories.find((c) => c.kind === value)?.classes || []
@@ -104,24 +117,46 @@ function DatasetList() {
         onClose={() => {
           if (!busy) {
             setCreating(false)
+            setAttempted(false)
             setError(null)
           }
         }}
       >
-        <div className="space-y-3 text-sm">
+        <form className="space-y-3 text-sm" noValidate onSubmit={(event) => {
+          event.preventDefault()
+          if (busy || !target) return
+          setAttempted(true)
+          setError(null)
+          const first = Object.keys(issues)[0]
+          if (first) {
+            const control = event.currentTarget.elements.namedItem(first)
+            if (control instanceof HTMLElement) control.focus()
+            return
+          }
+          void run(async () => {
+            const row = await api.post<any>('/lifecycle/datasets', {
+              name: name.trim(), kind, description, version: draft.trim(), data_type: dataType,
+              source_info: { source: source.trim(), license: license.trim(), synthetic: false },
+              label_schema: schema,
+            })
+            navigate('/console/data-center/' + row.id)
+          })
+        }}>
+          <p className="text-xs text-ink-500"><span className="text-coral-500">*</span> {t('为必填项')}</p>
           <div className="grid gap-3 md:grid-cols-2">
-            <label>
-              {t('数据集名称')}
+            <Field label="数据集名称" required>
               <input
                 aria-label={t('数据集名称')}
-                className={input}
+                {...field('name')}
+                maxLength={128}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
-            </label>
-            <label>
-              {t('功能类别')}
+              {message('name')}
+            </Field>
+            <Field label="功能类别" required>
               <select
+                required
                 aria-label={t('功能类别')}
                 className={input}
                 value={kind}
@@ -133,38 +168,41 @@ function DatasetList() {
                   </option>
                 ))}
               </select>
-            </label>
-            <label>
-              {t('数据来源及授权链接')}
+            </Field>
+            <Field label="数据来源" required>
               <input
-                aria-label={t('数据来源及授权链接')}
-                className={input}
+                aria-label={t('数据来源')}
+                {...field('source')}
+                placeholder={t('来源单位、数据集名称或出处网址')}
                 value={source}
                 onChange={(e) => setSource(e.target.value)}
               />
-            </label>
-            <label>
-              {t('数据许可证')}
+              {message('source')}
+              <span className="mt-1 block text-xs text-ink-500">{t('仅记录出处，不会读取路径或下载文件。创建后请添加样本。')}</span>
+            </Field>
+            <Field label="许可证或授权说明" required>
               <input
-                aria-label={t('数据许可证')}
-                className={input}
+                aria-label={t('许可证或授权说明')}
+                {...field('license')}
+                placeholder={t('按实际授权填写，如 CC BY 4.0')}
                 value={license}
                 onChange={(e) => setLicense(e.target.value)}
               />
-            </label>
-            <label>
-              {t('数据集版本')}
+              {message('license')}
+            </Field>
+            <Field label="数据集版本" required>
               <input
                 aria-label={t('数据集版本')}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 maxLength={64}
-                className={input}
+                {...field('version')}
               />
-            </label>
-            <label>
-              {t('数据类型')}
+              {message('version')}
+            </Field>
+            <Field label="数据类型" required>
               <select
+                required
                 className={input}
                 aria-label={t('数据类型')}
                 value={dataType}
@@ -183,10 +221,9 @@ function DatasetList() {
                   </option>
                 ))}
               </select>
-            </label>
+            </Field>
           </div>
-          <label className="block">
-            {t('数据集说明')}
+          <Field label="数据集说明（选填）">
             <textarea
               aria-label={t('数据集说明')}
               value={description}
@@ -194,60 +231,31 @@ function DatasetList() {
               rows={2}
               className={input}
             />
-          </label>
+          </Field>
           {needsLabels && (
             <>
-              <label className="block">
-                {t('类别标签（每行一个）')}
+              <Field label="类别标签（每行一个）" required>
                 <textarea
                   aria-label={t('类别标签（每行一个）')}
-                  className={input}
+                  {...field('labels')}
                   value={labels}
                   onChange={(e) => setLabels(e.target.value)}
                 />
-              </label>
-              <p className="text-xs">
-                {t('自定义分类标签可使用组织分类类别；九类结直肠模型要求其固定九类标签。')}
-              </p>
+                {message('labels')}
+              </Field>
+              {kind === 'fine_tissue' && <p className="text-xs">{t('九类结直肠模型要求其固定九类标签。')}</p>}
               {target?.classes?.length ? (
-                <Button variant="secondary" onClick={() => setLabels(target.classes.join('\n'))}>
+                <Button type="button" variant="secondary" onClick={() => setLabels(target.classes.join('\n'))}>
                   {t('填入预置模型标签')}
                 </Button>
               ) : null}
             </>
           )}
-          <p className="text-xs text-ink-500">
-            {t('请填写名称、来源、授权与版本。创建后可下载本任务的上传模板。')}
-          </p>
           {error ? <ErrorNotice error={error} /> : null}
-          <Button
-            disabled={
-              busy ||
-              !name.trim() ||
-              !license.trim() ||
-              !source.trim() ||
-              !draft.trim() ||
-              !target ||
-              (needsLabels && !labels.trim())
-            }
-            onClick={() =>
-              void run(async () => {
-                const row = await api.post<any>('/lifecycle/datasets', {
-                  name,
-                  kind,
-                  description,
-                  version: draft.trim(),
-                  data_type: dataType,
-                  source_info: { source: source.trim(), license: license.trim(), synthetic: false },
-                  label_schema: parseDatasetLabels(labels),
-                })
-                navigate('/console/data-center/' + row.id)
-              })
-            }
-          >
+          <Button type="submit" disabled={busy || !target}>
             {t('创建数据集')}
           </Button>
-        </div>
+        </form>
       </Modal>
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center gap-3">
