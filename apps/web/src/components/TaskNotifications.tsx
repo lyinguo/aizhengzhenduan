@@ -148,7 +148,6 @@ export default function TaskNotifications() {
       <button className="fixed inset-0 z-[69] cursor-default" aria-label={t('关闭任务通知')} onClick={() => setOpen(false)} />
       <section aria-label={t('任务通知列表')} className="fixed right-3 top-[4.5rem] z-[70] max-h-[calc(100dvh-6rem)] w-[min(25rem,calc(100vw-1.5rem))] overflow-y-auto rounded-2xl border border-sand-300 bg-white p-4 shadow-panel sm:absolute sm:right-0 sm:top-full sm:mt-2">
         <div className="flex items-center justify-between gap-3"><h2 className="font-semibold">{t('任务与通知')}</h2><button aria-label={t('关闭任务通知')} onClick={() => setOpen(false)}><X className="h-4 w-4" /></button></div>
-        <p className="mt-2 text-xs leading-relaxed text-ink-500">{t('离开页面或关闭浏览器不会中断已提交的任务。重新打开后可查看进度和未读结果。')}</p>
         <div className="my-3 flex flex-wrap items-center gap-3 text-xs text-pine-700">
           <Link to="/console/jobs" onClick={() => setOpen(false)}>{t('打开后台任务中心')} <ExternalLink className="inline h-3 w-3" /></Link>
           <button onClick={refreshTaskNotifications} aria-label={t('刷新任务通知')}><RefreshCw className="h-3.5 w-3.5" /></button>

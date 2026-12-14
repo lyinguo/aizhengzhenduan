@@ -1217,7 +1217,6 @@
   "未开启桌面提醒，站内通知仍可使用": "Desktop alerts are disabled. In-app notifications remain available.",
   "关闭任务通知": "Close task notifications",
   "任务通知列表": "Task notification list",
-  "离开页面或关闭浏览器不会中断已提交的任务。重新打开后可查看进度和未读结果。": "Submitted tasks continue when you leave the page or close the browser. Reopen the site to see progress and unread results.",
   "打开后台任务中心": "Open the task center",
   "刷新任务通知": "Refresh task notifications",
   "全部标为已读": "Mark all as read",
