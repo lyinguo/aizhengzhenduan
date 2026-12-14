@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useMatch } from 'react-router-dom'
 import { evaluationUrl } from '../lib/evaluationSelection'
 import {
   Database,
+  ExternalLink,
   FileStack,
   LayoutDashboard,
   ListChecks,
@@ -35,14 +36,22 @@ const models = [
   { to: '/console/model-versions', label: '模型版本', icon: Layers },
   { to: '/console/releases', label: '模型上架', icon: Send },
 ]
-const other = [
+const administration = [
   { to: '/console/cms', label: '门户内容', icon: Settings2 },
   { to: '/console/users', label: '用户与权限', icon: Users },
-  { to: '/console/datasets', label: '旧版数据集', icon: Database },
-  { to: '/console/models', label: '旧版训练台', icon: Cpu },
 ]
 
-const NAV = [...daily, ...models, ...other]
+const NAV = [...daily, ...models, ...administration]
+
+function PortalButton() {
+  return (
+    <a href="/" target="_blank" rel="noopener noreferrer"
+      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sand-300 bg-white px-2.5 py-2 text-sm font-medium text-pine-700 hover:bg-pine-50">
+      <ExternalLink aria-hidden="true" className="h-4 w-4" />
+      {t('查看前台')}
+    </a>
+  )
+}
 
 /** 管理后台外壳：登录守卫 + 侧边导航。 */
 export default function ConsoleLayout() {
@@ -63,11 +72,16 @@ export default function ConsoleLayout() {
   if (viewing)
     return (
       <div className="min-h-screen bg-sand-100 text-ink">
-        <header className="flex items-center gap-4 border-b border-sand-300 bg-white px-4 py-2 text-sm">
-          <Link to="/console" className="flex-1 font-medium">
-            {PLATFORM_NAME} · {t('后台工作台')}
+        <header className="flex items-center gap-1 border-b border-sand-300 bg-white px-2 py-2 text-sm sm:gap-4 sm:px-4">
+          <Link to="/console" className="flex-1 whitespace-nowrap font-medium" aria-label={t('后台工作台')}>
+            <span className="hidden sm:inline">{PLATFORM_NAME} · {t('后台工作台')}</span>
+            <span className="sm:hidden">{t('工作台')}</span>
           </Link>
-          <Link to="/console/jobs">{t('任务中心')}</Link>
+          <Link to="/console/jobs" className="shrink-0 p-2 sm:p-0" aria-label={t('任务中心')}>
+            <ListChecks aria-hidden="true" className="h-4 w-4 sm:hidden" />
+            <span className="hidden sm:inline">{t('任务中心')}</span>
+          </Link>
+          <PortalButton />
           <TaskNotifications />
           <AccountControls />
         </header>
@@ -134,21 +148,13 @@ export default function ConsoleLayout() {
             {t('训练与发布')}
           </p>
           {renderLinks(models)}
-          <details
-            key={current}
-            open={!!active && other.includes(active)}
-            className="mt-2 border-t border-sand-300/60 pt-2"
-          >
-            <summary className="cursor-pointer px-3 py-2 text-xs font-medium text-ink-500">
-              {t('其他管理')}
-            </summary>
-            {renderLinks(other)}
-          </details>
+          <div className="my-1 border-t border-sand-300/60" />
+          {renderLinks(administration)}
         </nav>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-sand-300/60 bg-sand-100/90 px-4 backdrop-blur">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-1 border-b border-sand-300/60 bg-sand-100/90 px-2 backdrop-blur sm:gap-3 sm:px-4">
           <button
             type="button"
             aria-label={t('展开侧栏')}
@@ -161,6 +167,7 @@ export default function ConsoleLayout() {
             <Link to="/console">{t('后台工作台')}</Link>
             {active && active.to !== '/console' && <span className="text-ink-400"> / {t(active.label)}</span>}
           </span>
+          <PortalButton />
           <TaskNotifications />
           <AccountControls />
         </header>

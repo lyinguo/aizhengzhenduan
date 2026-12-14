@@ -10,14 +10,12 @@ import SessionGate from './components/SessionGate'
 import DashboardPage from './pages/console/DashboardPage'
 import CmsPage from './pages/console/CmsPage'
 import SlidesPage from './pages/console/SlidesPage'
-import DatasetsPage from './pages/console/DatasetsPage'
 import DatasetCenter from './pages/console/DatasetCenter'
 import ModelCatalogPage from './pages/console/ModelCatalogPage'
 import VersionHistory from './pages/console/VersionHistory'
 import TrainingCenter from './pages/console/TrainingCenter'
 import EvaluationCenter from './pages/console/EvaluationCenter'
 import ReleaseCenter from './pages/console/ReleaseCenter'
-import ModelsPage from './pages/console/ModelsPage'
 import JobsPage from './pages/console/JobsPage'
 import UsersPage from './pages/console/UsersPage'
 import { I18nProvider } from './lib/i18n'
@@ -42,7 +40,7 @@ export default function App() {
               <Route path="cms" element={<CmsPage />} />
               <Route path="viewer" element={<ViewerPage workbench />} />
               <Route path="slides" element={<SlidesPage />} />
-              <Route path="datasets" element={<DatasetsPage />} />
+              <Route path="datasets" element={<Navigate to="/console/data-center" replace />} />
               <Route path="data-center" element={<DatasetCenter />} />
               <Route path="data-center/:datasetId" element={<DatasetCenter />} />
               <Route path="catalog" element={<ModelCatalogPage />} />
@@ -55,7 +53,7 @@ export default function App() {
               <Route path="evaluations/:evaluationId" element={<EvaluationCenter />} />
               <Route path="releases" element={<ReleaseCenter />} />
               <Route path="portal-models" element={<ReleaseCenter />} />
-              <Route path="models" element={<ModelsPage />} />
+              <Route path="models" element={<Navigate to="/console/training" replace />} />
               <Route path="jobs" element={<JobsPage />} />
               <Route path="users" element={<UsersPage />} />
             </Route>

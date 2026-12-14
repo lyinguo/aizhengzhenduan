@@ -87,15 +87,17 @@ const ConsoleShell=compile('layouts/ConsoleLayout.tsx',{
 for(const location of ['/console','/console/viewer']){
   const shell=renderToStaticMarkup(React.createElement(StaticRouter,{location},React.createElement(ConsoleShell)))
   assert.match(shell,/<header[^>]*>[\s\S]*退出登录[\s\S]*<\/header>/,'keep sign-out clear of lower-left translation notices')
+  assert.match(shell,/<a href="\/" target="_blank" rel="noopener noreferrer"[^>]*>[\s\S]*?查看前台<\/a>/)
+  assert.equal(shell.split('查看前台').length-1,1)
 }
-for (const location of ['/console/releases','/console/training/new','/console/portal-models']) {
+for (const location of ['/console/releases','/console/training/new','/console/portal-models','/console/cms','/console/users']) {
   const shell=renderToStaticMarkup(React.createElement(StaticRouter,{location},React.createElement(ConsoleShell)))
-  const links=shell.split('<details')[0]
-  for(const path of ['data-center','catalog','training','evaluations','model-versions','releases']){
+  const links=shell.match(/<nav[^>]*>([\s\S]*?)<\/nav>/)[1]
+  for(const path of ['data-center','catalog','training','evaluations','model-versions','releases','cms','users']){
     assert.ok(links.includes('href="/console/'+path+'"'),path+' should be visible without expanding a menu')
   }
   assert.equal((links.match(/bg-pine-600 text-white/g)||[]).length,1)
-  assert.doesNotMatch(links,/旧版训练台|旧版数据集/)
+  assert.doesNotMatch(links,/<details|其他管理|旧版训练台|旧版数据集|href="\/console\/(models|datasets)"/)
 }
 const Dashboard=compile('pages/console/DashboardPage.tsx',{
   '../../lib/api':{},'../../components/ui':ui,'../../lib/i18n':i18n,'../../components/console/utils':{}
