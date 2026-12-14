@@ -17,7 +17,7 @@ export function CoverageCatalog({ section, organs, slides }: { section?: PortalS
       <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label={t('覆盖与切片数量')}>
         {[
           ['配置器官', counts.organs], ['配置癌种', counts.cancerTypes],
-          ['公开研究切片', counts.research], ['合成示例切片', counts.synthetic],
+          ['公开切片', counts.research], ['合成示例切片', counts.synthetic],
         ].map(([label, value]) => <div key={label} className="rounded-xl border border-sand-300 bg-sand-50 p-4">
           <dt className="text-xs text-ink-500">{t(String(label))}</dt><dd className="mt-2 text-2xl font-semibold tabular-nums">{formatCount(Number(value))}</dd>
         </div>)}

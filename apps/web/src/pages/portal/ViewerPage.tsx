@@ -690,10 +690,6 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
         extraActions={!isProject ? <SlidePicker onSelect={(id) => { stopPlayback(); handleSlideChange(id) }} /> : null}
       />
 
-      {slide?.levels.source?.provider === 'NCI-GDC' ? <div role="status" aria-label={t('公开原片来源')} className="border-b border-sand-300 bg-pine-50 px-3 py-2 text-xs leading-relaxed text-pine-700">
-        <strong>{t('公开研究切片')}</strong> · {t('原片按需加载。')}{' '}
-        <a href={slide.levels.source.source_url} target="_blank" rel="noreferrer" className="underline">{t('查看GDC原始资料')}</a>
-      </div> : null}
       <ModelTabs
         slide={slide}
         models={models}
