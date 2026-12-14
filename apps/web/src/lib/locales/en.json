@@ -1061,6 +1061,7 @@
   "测试集不得参与训练；本次评估不构成临床有效性证明。": "Test data must not enter training. This evaluation does not establish clinical validity.",
   "开始独立评估": "Start independent evaluation",
   "评估记录": "Evaluation records",
+  "前往评估": "Set up evaluation",
   "评估结果": "Evaluation result",
   "导出评估报告": "Export evaluation report",
   "模型上架管理": "Model release management",

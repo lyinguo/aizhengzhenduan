@@ -91,6 +91,28 @@ assert.match(report('passed'),/最新评估/)
 assert.doesNotMatch(report('failed'),/申请上架/)
 console.log('PASS: training overview, revision and model handoff, latest independent evaluation and release link')
 
+// Names can repeat. The version ID must determine the label, link and test split.
+const evaluationEditions=[
+  {version_id:'custom-v1',task:'test-v1',kind:preset.kind,number:'V6',revision_id:'rev',status:'pending_evaluation',created_at:'2026-12-14'},
+  {version_id:'other',task:'test-v1',kind:'tumor_heatmap',number:'V2',revision_id:'rev2',status:'pending_evaluation',created_at:'2026-12-13'},
+  {version_id:'old',task:'archived-test',kind:preset.kind,number:'V5',revision_id:'oldrev',status:'archived'},
+]
+const namedCatalog=[{...catalog[1],versions:[{...catalog[1].versions[0],params:{dataset_revision_id:'rev'},status:'pending_evaluation'}]}]
+const evalPage=(suffix,records=[],params={})=>view('EvaluationCenter','/console/evaluations'+suffix,
+  {0:true,1:true,2:namedCatalog,3:data,4:records,11:true,12:evaluationEditions},params)
+const waiting=evalPage('')
+assert.match(waiting,/test-v1 · 组织分析 · V6/)
+assert.match(waiting,/test-v1 · 肿瘤分析 · V2/)
+assert.doesNotMatch(waiting,/archived-test/)
+assert.match(waiting,/version=custom-v1&amp;dataset_revision_id=rev"/)
+const picker=evalPage('?version=custom-v1&dataset_revision_id=rev')
+assert.match(picker,/selected="">test-v1 · 组织分析 · V6/)
+assert.match(picker,/value="rev" selected=/)
+assert.doesNotMatch(evalPage('',rows),/前往评估/)
+assert.match(evalPage('',rows),/test-v1 · 肿瘤分析 · V2/)
+assert.match(evalPage('/passed',rows,{evaluationId:'passed'}),/test-v1 · 组织分析 · V6/)
+console.log('PASS: named training versions, pending queue, selection and assessment history')
+
 // Exercise the rendered controls. The harness intercepts submission, never starts a real training task.
 const fine={...catalog[1],id:'fine',kind:'fine_tissue',adapter:'pathmnist_resnet18',
  contract:{...contract,input_size:28,normalization:'minus_one_one',labels:['a','b']},

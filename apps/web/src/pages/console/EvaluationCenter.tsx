@@ -1,5 +1,6 @@
 import { latestResults } from '../../lib/releaseSteps'
-import { evaluationChoices } from '../../lib/evaluationSelection'
+import { evaluationChoices, evaluationUrl } from '../../lib/evaluationSelection'
+import type { Edition } from './VersionHistory'
 import { analysisName } from '../../lib/clinicalPresentation'
 import { formatDateTime } from '../../components/console/data-format'
 import { Comparison } from '../../components/console/FineTuneReport'
@@ -10,6 +11,7 @@ import { api, apiFetch } from '../../lib/api'
 import { Button, Card, ErrorNotice, SectionTitle } from '../../components/ui'
 import { t, useI18n } from '../../lib/i18n'
 const input = 'w-full rounded-lg border border-sand-300 bg-white p-2 text-sm'
+type Version = Edition & { version_id: string }
 export default function EvaluationCenter() {
   const [search] = useSearchParams()
   return <EvaluationWorkspace key={search.toString()} search={search} />
@@ -45,13 +47,22 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
   const load = async () => setRows((await api.get<any>('/lifecycle/evaluations')).items)
   const [creating, setCreating] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  const [editions, setEditions] = useState<Version[]>([])
   const form = !evaluationId && (creating || !!search.get('version') || !!kind || !!modelId)
+  const loadEditions = async () => {
+    const { items } = await api.get<{ items: Edition[] }>('/lifecycle/version-history')
+    setEditions(items.filter((item): item is Version => !!item.version_id))
+  }
   useEffect(() => {
+    void loadEditions().catch(setError)
+  }, [evaluationId])
+  useEffect(() => {
+    if (!form) return
     void api
       .get<any>('/lifecycle/catalog')
       .then((r) => { setModels(r.items); setCatalogReady(true) })
       .catch(setError)
-  }, [])
+  }, [form])
   useEffect(() => {
     if (form)
       void api
@@ -77,10 +88,22 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
     return () => clearTimeout(id)
   }, [rows])
   const latest = latestResults(rows)
-  const labels = new Map(
-    models.flatMap((m) => m.versions.map((v: any) => [v.id, m.name + ' · ' + (v.number || v.version)] as const)),
-  )
-  const nameFor = (id: string) => String(labels.get(id) || t('模型版本') + ' ' + id.slice(0, 8))
+  // A task name is a display label. Only the immutable version ID links it to an evaluation.
+  const labels = new Map<string, string>()
+  for (const model of models) {
+    for (const v of model.versions) labels.set(v.id, model.name + ' · ' + (v.number || v.version))
+  }
+  for (const item of editions) {
+    const task = item.task?.trim()
+    const kindName = item.kind && analysisName(item.kind, '')
+    labels.set(item.version_id, [
+      task || item.model_name, task && kindName && t(kindName), item.number,
+    ].filter(Boolean).join(' · '))
+  }
+  const nameFor = (id: string) => labels.get(id) || t('模型版本') + ' ' + id.slice(0, 8)
+  const pending = editions.filter(item => item.status === 'pending_evaluation' && item.revision_id &&
+    !item.evaluation && !latest.has(item.version_id))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
   const { choices: versions, initial, reason } = evaluationChoices(models, search)
   const version = selected ?? initial?.id ?? ''
   const unavailable = catalogReady && selected === undefined && reason
@@ -196,8 +219,8 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
               <option value="">{t(catalogReady ? '选择待评估的版本' : '正在读取模型版本…')}</option>
               {unavailable && initial && <option value={initial.id} disabled>{nameFor(initial.id)}</option>}
               {versions.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.model.name} · {v.number || v.version} · {t(lifecycleState(v.status))}
+                <option key={v.id} value={v.id} translate="no">
+                  {nameFor(v.id)} · {t(lifecycleState(v.status))}
                 </option>
               ))}
             </select>
@@ -278,11 +301,26 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
           </Button>
         </Card>
       ) : null}
+      {!evaluationId && !form && loaded && pending.length > 0 && (
+        <Card className="space-y-2 text-sm">
+          <h2 className="font-semibold">{t('待独立评估')}</h2>
+          {pending.map(item => (
+            <Link
+              key={item.version_id}
+              className="flex items-center gap-3 border-t border-sand-200 py-3 hover:bg-sand-50"
+              to={evaluationUrl({ version: item.version_id, revision: item.revision_id })}
+            >
+              <span className="min-w-0 flex-1 break-words" translate="no">{nameFor(item.version_id)}</span>
+              <span className="shrink-0 text-pine-700">{t('前往评估')} ›</span>
+            </Link>
+          ))}
+        </Card>
+      )}
       {!evaluationId && !form && (
         <Card className="space-y-2 text-sm">
           <div className="flex items-center justify-between">
             <h2 className="font-semibold">{t('评估记录')}</h2>
-            <Button variant="secondary" size="sm" onClick={() => void load().catch(setError)}>
+            <Button variant="secondary" size="sm" onClick={() => void Promise.all([load(), loadEditions()]).catch(setError)}>
               {t('刷新')}
             </Button>
           </div>
@@ -293,7 +331,7 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
               className="flex flex-wrap items-center gap-3 border-b border-sand-200 py-3 hover:bg-sand-50"
               to={'/console/evaluations/' + r.id}
             >
-              <span className="min-w-0 flex-1 basis-64 break-words">{nameFor(r.model_version_id)}</span>
+              <span className="min-w-0 flex-1 basis-64 break-words" translate="no">{nameFor(r.model_version_id)}</span>
               <span className="text-xs text-ink-500">{formatDateTime(r.created_at)}</span>
               <span className="text-pine-700">{t(lifecycleState(r.state))} ›</span>
             </Link>
@@ -303,8 +341,8 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
       {evaluationId && !detail && <p>{t(loaded ? '近期记录中未找到该评估。' : '加载中…')}</p>}
       {detail ? (
         <Card className="space-y-3">
-          <h3 className="font-semibold">
-            {nameFor(detail.model_version_id)} · {t(lifecycleState(detail.state))}
+          <h3 className="break-words font-semibold">
+            <span translate="no">{nameFor(detail.model_version_id)}</span> · {t(lifecycleState(detail.state))}
           </h3>
           {detail.error ? <p role="alert">{detail.error}</p> : null}
           <div className="flex flex-wrap gap-3">

@@ -8,7 +8,7 @@ import { analysisName } from '../../lib/clinicalPresentation'
 import { coreKinds } from '../../lib/releaseSteps'
 import { evaluationUrl } from '../../lib/evaluationSelection'
 
-type Edition = {
+export type Edition = {
   id: string
   model_id: string
   model_name: string
@@ -241,7 +241,8 @@ function VersionRow({ row, same, tags, busy, checkedDigest, reload, check, archi
           <strong className="min-w-10 rounded-lg bg-pine-50 px-2 py-1.5 text-center text-sm text-pine-700">
             {row.number}
           </strong>
-          <span className="text-sm font-medium">{versionType(row)}</span>
+          {row.task?.trim() && <span className="min-w-0 break-words text-sm font-medium" translate="no">{row.task}</span>}
+          <span className={row.task ? 'text-ink-500' : 'text-sm font-medium'}>{versionType(row)}</span>
           {editionKinds(row).length > 1 && (
             <span className="text-ink-500">
               {editionKinds(row).map(kindName).join(' / ')}{t('共用')}
@@ -302,7 +303,6 @@ function VersionRow({ row, same, tags, busy, checkedDigest, reload, check, archi
           <div className="mt-3 space-y-2 break-all">
             <p>{t('原始模型名称')} · <span translate="no">{row.model_name}</span></p>
             {row.original && <p>{t('原始版本名')} · <span translate="no">{row.original}</span></p>}
-            {row.task && <p>{t('训练任务名称')} · {row.task}</p>}
             {row.dataset_id && (
               <p>{t('数据集')} · {row.dataset_name || row.dataset_id} · {row.dataset_version || t('未记录版本')}</p>
             )}
