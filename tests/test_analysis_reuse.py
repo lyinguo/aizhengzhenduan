@@ -84,3 +84,16 @@ def test_different_analysis_or_missing_artifact_never_reused(publication, tmp_pa
     else:
         (tmp_path / "overlay/0/0_0.png").unlink()
     assert reusable_job(db, "p", "s", "tumor_heatmap", "v", inputs) is None
+
+
+@pytest.mark.parametrize("kind", ["fine_tissue", "lung_segmentation"])
+def test_specialist_reuse_is_bound_to_task_and_weights(publication, kind):
+    db, inputs = publication
+    job = db.get(Job, "ready")
+    job.kind = kind
+    db.flush()
+    assert reusable_job(db, "p", "s", kind, "v", inputs) is job
+    assert not reusable_job(db, "p", "s", "tumor_heatmap", "v", inputs)
+    assert not reusable_job(db, "p", "s", kind, "other", inputs)
+    inputs["model_release"]["weights_sha256"] = "c" * 64
+    assert not reusable_job(db, "p", "s", kind, "v", inputs)

@@ -9,7 +9,8 @@ from app.models.entities import ArtifactSet, Job
 from app.services.model_releases import installed_options
 
 
-VIEWER_TASKS = {"virtual_her2", "virtual_shg", "nuclei_segmentation", "tumor_heatmap", "tissue_semantic"}
+VIEWER_TASKS = {"virtual_her2", "virtual_shg", "nuclei_segmentation", "tumor_heatmap", "tissue_semantic",
+                "fine_tissue", "lung_segmentation"}
 
 
 def _signature(inputs):
