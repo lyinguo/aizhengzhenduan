@@ -1,5 +1,5 @@
 /** 切片库：项目切换、搜索/状态筛选、缩略图列表、分片续传上传与归档。 */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate,useSearchParams } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, RefreshCw, Search, Upload } from 'lucide-react'
 import { api } from '../../lib/api'
@@ -47,6 +47,8 @@ export default function SlidesPage() {
   const [search]=useSearchParams()
   const [projects, setProjects] = useState<ProjectItem[]>([])
   const [projectId, setProjectId] = useState('')
+  const requestedProject = search.get('project')
+  const latestRequest = useRef(0)
   const [projectsError, setProjectsError] = useState<unknown>(null)
   const [keyword, setKeyword] = useState('')
   const [appliedKeyword, setAppliedKeyword] = useState('')
@@ -60,22 +62,30 @@ export default function SlidesPage() {
   const [archiving, setArchiving] = useState(false)
 
   useEffect(() => {
+    let active = true
     api
       .get<{ items: ProjectItem[] }>('/projects')
       .then((res) => {
+        if (!active) return
         setProjects(res.items)
-        setProjectId((current) => current || res.items[0]?.id || '')
+        const initial = res.items.find(p => p.id === requestedProject)
+          ?? res.items.find(p => p.slide_count > 0)
+          ?? res.items[0]
+        setProjectId(initial?.id ?? '')
       })
-      .catch((err) => setProjectsError(err))
-  }, [])
+      .catch((err) => { if (active) setProjectsError(err) })
+    return () => { active = false }
+  }, [requestedProject])
 
   const loadSlides = useCallback(
     async (silent = false) => {
+      const request = ++latestRequest.current
       if (!projectId) {
         setLoading(false)
         return
       }
       if (!silent) {
+        setData(null)
         setLoading(true)
         setError(null)
       }
@@ -86,11 +96,17 @@ export default function SlidesPage() {
           limit: LIMIT,
           offset,
         })
+        if (request !== latestRequest.current) return
+        if (offset > 0 && offset >= res.total) {
+          setOffset(Math.max(0, Math.ceil(res.total / LIMIT) - 1) * LIMIT)
+          return
+        }
         setData(res)
+        setError(null)
       } catch (err) {
-        if (!silent) setError(err)
+        if (request === latestRequest.current && !silent) setError(err)
       } finally {
-        if (!silent) setLoading(false)
+        if (request === latestRequest.current) setLoading(false)
       }
     },
     [projectId, appliedKeyword, stateFilter, offset],
@@ -98,6 +114,7 @@ export default function SlidesPage() {
 
   useEffect(() => {
     void loadSlides()
+    return () => { latestRequest.current++ }
   }, [loadSlides])
 
   const hasPending = useMemo(
@@ -117,6 +134,14 @@ export default function SlidesPage() {
   const currentProject = projects.find((project) => project.id === projectId)
   const canArchive = currentProject?.role === 'admin'
   const canUpload = currentProject?.role !== 'observer'
+
+  const hasFilters = Boolean(appliedKeyword || stateFilter)
+  const clearFilters = () => {
+    setKeyword('')
+    setAppliedKeyword('')
+    setStateFilter('')
+    setOffset(0)
+  }
 
   const applySearch = () => {
     setOffset(0)
@@ -182,7 +207,7 @@ export default function SlidesPage() {
               value={projectId}
               onChange={(event) => {
                 setProjectId(event.target.value)
-                setOffset(0)
+                clearFilters()
               }}
             >
               {t(projects.length === 0 ? <option value="">{t("暂无项目")}</option> : null)}
@@ -198,7 +223,14 @@ export default function SlidesPage() {
               <Input
                 value={keyword}
                 placeholder={t("按切片名称搜索")}
-                onChange={(event) => setKeyword(event.target.value)}
+                onChange={(event) => {
+                  const value = event.target.value
+                  setKeyword(value)
+                  if (!value.trim() && appliedKeyword) {
+                    setAppliedKeyword('')
+                    setOffset(0)
+                  }
+                }}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') applySearch()
                 }}
@@ -234,10 +266,23 @@ export default function SlidesPage() {
           <ErrorNotice error={error} onRetry={() => void loadSlides()} />
         ) : !projectId ? (
           <EmptyState title={t("暂无项目")} description={t("请先在项目与成员中创建项目。")} />
-        ) : !data || data.items.length === 0 ? (
+        ) : !data?.items.length && hasFilters ? (
           <EmptyState
             title={t("没有符合条件的切片")}
-            description={t("可以调整搜索词、切换状态，或上传新的切片文件。")}
+            description={[appliedKeyword && `“${appliedKeyword}”`,
+              stateFilter && t(STATE_OPTIONS.find(option => option.value === stateFilter)?.label ?? stateFilter)]
+              .filter(Boolean).join(' · ')}
+            action={<Button size="sm" variant="secondary" onClick={clearFilters}>{t("清除筛选")}</Button>}
+          />
+        ) : !data?.items.length && currentProject?.slide_count ? (
+          <EmptyState
+            title={t("当前项目暂无未归档切片")}
+            action={<Button size="sm" variant="secondary" onClick={() => setStateFilter('archived')}>{t("查看已归档切片")}</Button>}
+          />
+        ) : !data?.items.length ? (
+          <EmptyState
+            title={t("当前项目暂无切片")}
+            description={t(canUpload ? "可以上传切片，或切换到其他项目。" : "请切换到其他项目。")}
             action={
               canUpload ? (
                 <Button size="sm" onClick={() => setUploadOpen(true)}>
@@ -284,8 +329,10 @@ export default function SlidesPage() {
           <SlideUploader
             projectId={projectId}
             onUploaded={() => {
-              setOffset(0)
-              void loadSlides(true)
+              setProjects(items => items.map(p => p.id === projectId
+                ? { ...p, slide_count: p.slide_count + 1 } : p))
+              clearFilters()
+              if (!hasFilters && offset === 0) void loadSlides(true)
             }}
           />
         ) : (
