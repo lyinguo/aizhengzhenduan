@@ -53,7 +53,6 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
   const [refreshing, setRefreshing] = useState(false)
   const [selected, setSelected] = useState('')
   const [slide, setSlide] = useState('')
-  const [use, setUse] = useState('research')
   const [notes, setNotes] = useState('')
   const [message, setMessage] = useState('')
   const [confirm, setConfirm] = useState(false)
@@ -100,7 +99,6 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
     setVersion('')
     setSlide('')
     setNotes('')
-    setUse('research')
     show('apply')
   }
   const disabled = busy || refreshing
@@ -160,7 +158,6 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
         model_version_id: target.id,
         evaluation_id: target.evaluation.id,
         environment,
-        intended_use: use,
         notes,
       })
       show('todo', row.id)
@@ -365,7 +362,6 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
                         setVersion(e.target.value)
                         setSlide('')
                         setNotes('')
-                        setUse('research')
                         reset()
                       }}
                     >
@@ -400,39 +396,23 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
                         </Button>
                       ) : (
                         <>
-                          <div className="grid gap-3 sm:grid-cols-2">
-                            {demo && (
-                              <label>
-                                {t('演示切片')}
-                                <select
-                                  className={input}
-                                  value={slide || slides[0]?.id || ''}
-                                  disabled={disabled}
-                                  onChange={(e) => setSlide(e.target.value)}
-                                >
-                                  {slides.map((s) => (
-                                    <option key={s.id} value={s.id}>
-                                      {slideLabel(s.title)}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                            )}
-                            <label>
-                              {t('使用范围')}
+                          {demo && (
+                            <label className="block">
+                              {t('演示切片')}
                               <select
                                 className={input}
+                                value={slide || slides[0]?.id || ''}
                                 disabled={disabled}
-                                value={use}
-                                onChange={(e) => setUse(e.target.value)}
+                                onChange={(e) => setSlide(e.target.value)}
                               >
-                                <option value="research">{t('科研教学')}</option>
-                                <option value="commercial" disabled={!target.model.contract?.commercial_allowed}>
-                                  {t('商业使用（需授权）')}
-                                </option>
+                                {slides.map((s) => (
+                                  <option key={s.id} value={s.id}>
+                                    {slideLabel(s.title)}
+                                  </option>
+                                ))}
                               </select>
                             </label>
-                          </div>
+                          )}
                           <label className="block">
                             {t('发布说明（选填）')}
                             <input
@@ -470,8 +450,7 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
                 <span>{activeId === detail.id ? t('正在使用') : stageTitle(detail)}</span>
               </div>
               <p>
-                {envName} · {t(detail.checks?.license?.intended_use === 'commercial' ? '商业使用' : '科研教学')} ·{' '}
-                {formatDateTime(detail.created_at)}
+                {envName} · {formatDateTime(detail.created_at)}
               </p>
               {detail.notes && <p className="break-words">{detail.notes}</p>}
               {detail.checks?.publish_error && (

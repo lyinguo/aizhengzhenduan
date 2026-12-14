@@ -34,9 +34,9 @@ const Page=compile('apps/web/src/pages/console/ReleaseCenter.tsx',{
  '../../components/console/data-format':{},'../../lib/releaseSteps':steps,
  '../../lib/clinicalPresentation':compile('apps/web/src/lib/clinicalPresentation.ts')
 }).default
-function show(value){
+function show(value,query=''){
  slot=0;tab=value
- return renderToStaticMarkup(React.createElement(StaticRouter,{location:'/console/releases'},React.createElement(Page)))
+ return renderToStaticMarkup(React.createElement(StaticRouter,{location:'/console/releases'+query},React.createElement(Page)))
 }
 assert.match(show('current'),/<details[^>]*><summary[^>]*>版本详情<\/summary>[^]*?当前模型/)
 assert.doesNotMatch(show('current').replace(/<details[^>]*>[^]*?<\/details>/g,''),/当前模型|v1/)
@@ -45,5 +45,11 @@ assert.doesNotMatch(show('current'),/raw-secret-hash|发布说明|审核通过|�
 assert.match(show('apply'),/去评估/)
 scope.evaluations=results
 assert.match(show('apply'),/模型 A/)
+for(const env of ['portal_demo','production']){
+ const form=show('apply','?version=a&environment='+env)
+ assert.match(form,/提交上架申请/)
+ assert.doesNotMatch(form,/使用范围|科研教学|商业使用/)
+ assert.equal(form.includes('演示切片'),env==='portal_demo')
+}
 assert.match(show('todo'),/没有待处理/)
 console.log('PASS: release navigation, version eligibility, sequential actions, isolated environments, guarded rollback')
