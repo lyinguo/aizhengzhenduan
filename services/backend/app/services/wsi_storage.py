@@ -105,7 +105,10 @@ def prune_completed_caches(db,settings,limit=4):
         if not artifact or not manifest.is_file() or raw.is_symlink() or not raw.is_file() or not artifact.manifest_sha256:db.rollback();continue
         if cache.is_symlink() or not cache.resolve().is_relative_to(root.resolve()) or any(p.is_symlink() for p in cache.rglob('*')):db.rollback();continue
         if _sha(manifest)!=artifact.manifest_sha256 or _sha(raw)!=summary.get('raw_sha256'):db.rollback();continue
-        size=allocated_bytes(cache)
+        # The v3 cache links to the published TIFF. Unlinking that name
+        # reclaims only the index and ancillary files, not the raw result.
+        stat = raw.stat()
+        size=allocated_bytes(cache, {(stat.st_dev, stat.st_ino)})
         # Final raw prediction, pyramid, summary and original slide stay in place.
         shutil.rmtree(cache)
         (root/'storage-cleanup.json').write_text(json.dumps({'job_id':job.id,'freed_bytes':size,'cache':'stream-cache','final_raw_sha256':summary['raw_sha256']},indent=2))
@@ -114,6 +117,25 @@ def prune_completed_caches(db,settings,limit=4):
         db.commit();freed+=size;count+=1
         if count>=limit:break
     return freed
+
+
+def refresh_waiting_plan(job, original):
+    # Only refresh untouched, recognized plans. Never resize live reservations
+    # or change model parameters, scope, source level or old attempt metadata.
+    if job.kind not in ('virtual_shg', 'virtual_her2') or job.attempt or job.done_units:
+        return original
+    from app.services.wsi_streaming import plan, stain_budget
+    w, h = original.get('width'), original.get('height')
+    if not all(isinstance(v, int) and v > 0 for v in (w, h)):
+        return original
+    current = plan(job.kind, w, h)
+    if original == current:
+        return original
+    old = stain_budget(job.kind, w, h, current['chunk_size'], legacy=True)
+    if original != {**current, 'estimated_disk_bytes': old}:
+        return original
+    job.input_json = {**job.input_json, 'streaming_plan': current}
+    return current
 
 
 def dispatch_waiting(db,settings):
@@ -127,6 +149,7 @@ def dispatch_waiting(db,settings):
         if not plan.get('estimated_disk_bytes'):db.rollback();continue
         from app.services.wsi_streaming import worker_available
         if job.requested_device != "cuda" and not worker_available(db,job.kind,job.requested_device):db.commit();continue
+        plan=refresh_waiting_plan(job,plan)
         snapshot=capacity(db,settings,plan,exclude_job=job.id,lock=True)
         if snapshot['can_start']:
             job.state='queued';job.phase='queued';dispatched.append(job.id)

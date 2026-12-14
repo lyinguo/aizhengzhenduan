@@ -52,7 +52,8 @@ def test_waiting_is_not_started_until_capacity_is_really_available(db,tmp_path,m
     worker(db);plan=stream.plan('virtual_shg',5000,5000)
     running=Job(project_id='p',kind='virtual_shg',state='running',input_json={'streaming_plan':plan})
     db.add(running);db.commit()
-    free=[plan['estimated_disk_bytes']+101]
+    other=stream.plan('virtual_her2',5000,5000)
+    free=[max(plan['estimated_disk_bytes'],other['estimated_disk_bytes'])+101]
     monkeypatch.setattr(disk.shutil,'disk_usage',lambda _:SimpleNamespace(free=free[0]))
     admission=stream.preflight(db,settings(tmp_path),'virtual_her2',5000,5000,allow_wait=True)
     assert admission.pop('_admission_state')==disk.WAITING
@@ -65,7 +66,7 @@ def test_waiting_is_not_started_until_capacity_is_really_available(db,tmp_path,m
     # Finishing does not imply disk was freed: final output may still occupy it.
     free[0]=100
     assert disk.dispatch_waiting(db,settings(tmp_path))==[]
-    free[0]=plan['estimated_disk_bytes']+101
+    free[0]=other['estimated_disk_bytes']+101
     assert disk.dispatch_waiting(db,settings(tmp_path))==[waiting.id]
     assert waiting.state=='queued' and waiting.phase=='queued'
     assert disk.dispatch_waiting(db,settings(tmp_path))==[]
@@ -95,11 +96,13 @@ def test_cleanup_requires_complete_verified_final_result(db,tmp_path,broken):
     if broken=='missing_counts':job.result_json={'streaming':{k:v for k,v in job.result_json['streaming'].items() if k not in {'chunks','completed_chunks'}}}
     if broken=='raw_digest':raw.write_bytes(b'changed')
     if broken=='manifest_digest':artifact.manifest_sha256='wrong'
+    expected_freed=disk.allocated_bytes(cache)
+    (cache/'prediction.part').hardlink_to(raw)
     db.commit();before=raw.read_bytes()
     freed=disk.prune_completed_caches(db,settings(tmp_path))
     assert raw.read_bytes()==before and manifest.is_file()
     assert cache.exists()==(broken!='none')
-    assert bool(freed)==(broken=='none')
+    assert freed==(expected_freed if broken=='none' else 0)
     assert len(list(db.scalars(select(AuditEvent))))==(1 if broken=='none' else 0)
     assert disk.prune_completed_caches(db,settings(tmp_path))==0
 
@@ -136,6 +139,15 @@ def test_api_wait_cancel_retry_and_idempotency_ignore_volatile_disk_numbers(db,t
         data=response.json();assert data['state']==disk.WAITING and data['storage_status']['reserved_remaining_bytes']>0
         saved=db.get(Job,data['id']);assert '_capacity' not in saved.input_json['streaming_plan']
         assert client.post(f'/projects/{project.id}/slides/{slide.id}/archive').status_code==409
+        # A pre-upgrade request hash must survive the admission-budget change.
+        import json
+        from app.models.entities import IdempotencyKey
+        old={**plan,'estimated_disk_bytes':stream.stain_budget(saved.kind,50000,50000,2032,legacy=True)}
+        previous={**saved.input_json,'streaming_plan':old}
+        request={'kind':saved.kind,'input':previous,'device':'auto'}
+        db.scalar(select(IdempotencyKey)).request_hash=hashlib.sha256(json.dumps(request,sort_keys=True).encode()).hexdigest()
+        saved.input_json=previous
+        db.commit()
         free[0]+=1000
         repeat=client.post(endpoint,json=body,headers=headers)
         assert repeat.status_code==202 and repeat.json()['id']==data['id'] and repeat.json()['idempotent']
@@ -147,6 +159,8 @@ def test_api_wait_cancel_retry_and_idempotency_ignore_volatile_disk_numbers(db,t
         assert client.post(detail+'/cancel').json()['state']=='canceled'
         assert db.get(Job,active.id).state=='running'
         retried=client.post(detail+'/retry');assert retried.status_code==202 and retried.json()['state']==disk.WAITING
+        assert db.get(Job,retried.json()['id']).input_json['streaming_plan']==plan
+        assert saved.input_json['streaming_plan']==old
         client.post(f"/projects/{project.id}/jobs/{retried.json()['id']}/cancel")
         assert disk.dispatch_waiting(db,jobs.settings)==[]
         assert client.post(f'/projects/{project.id}/slides/{slide.id}/archive').status_code==200
@@ -162,3 +176,27 @@ def test_waiting_job_protects_its_trained_model_from_archival(db):
     db.add(Job(project_id='p',kind='fine_tissue',state=disk.WAITING,model_version_id=version.id));db.commit()
     with pytest.raises(AppError) as error:lifecycle_releases.archive(version.id,db,SimpleNamespace(id='admin'),True)
     assert error.value.code=='MODEL_IN_USE' and version.status=='evaluated'
+
+
+def test_upgrade_unstarted_waiter_keeps_original_scope_and_reserve(db,tmp_path,monkeypatch):
+    w,h=95615,74462
+    current=stream.plan('virtual_shg',w,h)
+    old={**current,'estimated_disk_bytes':stream.stain_budget('virtual_shg',w,h,2032,legacy=True)}
+    assert old['estimated_disk_bytes']==70685490320
+    assert 38*1024**3 < current['estimated_disk_bytes'] < 39*1024**3
+    config=settings(tmp_path)
+    config.wsi_streaming_disk_reserve_bytes=10*1024**3
+    usage=SimpleNamespace(free=current['estimated_disk_bytes']+10*1024**3-1)
+    monkeypatch.setattr(disk.shutil,'disk_usage',lambda _:usage)
+    job=Job(project_id='p',kind='virtual_shg',requested_device='cuda',state=disk.WAITING,
+            input_json={'scope':{'type':'whole_slide'},'streaming_plan':old})
+    db.add(job);db.commit()
+    assert not disk.dispatch_waiting(db,config)
+    assert job.input_json['streaming_plan']==current and job.state==disk.WAITING
+    usage.free=70979309568
+    assert not disk.capacity(db,config,old)['can_start']
+    assert disk.dispatch_waiting(db,config)==[job.id]
+    assert job.state=='queued' and job.input_json['scope']=={'type':'whole_slide'}
+    assert disk.dispatch_waiting(db,config)==[]
+    job.attempt=1
+    assert disk.refresh_waiting_plan(job,old)==old

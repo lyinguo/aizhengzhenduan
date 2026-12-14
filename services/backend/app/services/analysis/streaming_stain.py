@@ -5,6 +5,7 @@ SHG reads a globally stride-aligned halo so chunk seams preserve the original bl
 """
 import hashlib
 import json
+import io
 import math
 import time
 import shutil
@@ -18,14 +19,8 @@ from app.core.config import get_settings
 from app.services.analysis.base import AnalysisResult,write_json
 from app.services.intensity import intensity_statistics
 from app.services.slide_io import get_reader,dzi_max_level
-from app.services.wsi_streaming import plan
-
-
-def digest(path):
-    value=hashlib.sha256()
-    with path.open('rb') as stream:
-        for data in iter(lambda:stream.read(1024*1024),b''):value.update(data)
-    return value.hexdigest()
+from app.services.wsi_streaming import plan, stain_budget
+from app.services.analysis.stain_checkpoint import checkpoint
 
 
 def check_cancel(ctx):
@@ -50,72 +45,48 @@ def ensure_space(ctx, needed):
         raise RuntimeError('WSI_DISK_CAPACITY: 可用磁盘低于保留空间，已停止整片任务；未发布不完整结果')
 
 
-def save_chunk(path, output, step):
-    """Stream edge-padded strips to disk without a padded tile or compressed copy in RAM."""
+def encode_chunk(output, step):
+    """Encode bounded strips, padding the right and bottom edges losslessly."""
     h, w = output.shape[:2]
-    temporary = path.with_suffix('.tmp')
-    checksum = hashlib.sha256()
     encoder = zlib.compressobj(level=1)
-    with temporary.open('wb') as stream:
-        for y in range(0, step, 64):
-            rows = min(64, step-y)
-            strip = output[min(y, h-1):y+rows]
-            if strip.shape[0] != rows or w != step:
-                pad = ((0, rows-strip.shape[0]), (0, step-w)) + (((0, 0),) if strip.ndim == 3 else ())
-                strip = np.pad(strip, pad, mode='edge')
-            data = encoder.compress(np.ascontiguousarray(strip))
-            checksum.update(data)
-            stream.write(data)
-        data = encoder.flush()
-        checksum.update(data)
-        stream.write(data)
-    temporary.replace(path)
-    path.with_suffix('.sha256').write_text(checksum.hexdigest())
+    stream = io.BytesIO()
+    for y in range(0, step, 64):
+        rows = min(64, step-y)
+        strip = output[min(y, h-1):y+rows]
+        if strip.shape[0] != rows or w != step:
+            pad = ((0, rows-strip.shape[0]), (0, step-w)) + (((0, 0),) if strip.ndim == 3 else ())
+            strip = np.pad(strip, pad, mode='edge')
+        stream.write(encoder.compress(np.ascontiguousarray(strip)))
+    stream.write(encoder.flush())
+    return stream.getvalue()
 
 
-def checked_block(path):
-    block = path.read_bytes()
-    if hashlib.sha256(block).hexdigest() != path.with_suffix('.sha256').read_text():
-        raise ValueError('整片分块校验失败')
-    return block
-
-
-def restore_chunk(path, kind, step, h, w):
-    if not path.is_file():
-        return None
+def decode_chunk(block, kind, step, h, w):
     shg = kind == 'virtual_shg'
     nbytes = step * step * (4 if shg else 3)
     try:
-        if path.stat().st_size > nbytes * 1.01 + 16384:
-            return None
         decoder = zlib.decompressobj()
-        raw = decoder.decompress(checked_block(path), nbytes + 1)
+        raw = decoder.decompress(block, nbytes + 1)
         if len(raw) != nbytes or not decoder.eof or decoder.unused_data:
             return None
         shape = (step, step) if shg else (step, step, 3)
         tile = np.frombuffer(raw, np.float32 if shg else np.uint8).reshape(shape)[:h, :w]
-        if shg and not np.isfinite(tile).all():
-            return None
-        return tile
-    except (ValueError, OSError, zlib.error):
+        return None if shg and not np.isfinite(tile).all() else tile
+    except (ValueError, zlib.error):
         return None
 
 
-def write_tiff(path,cache,width,height,step,kind,ctx):
-    """Forward verified, already deflated checkpoints to BigTIFF without a second encoder."""
-    shape=(height,width) if kind=='virtual_shg' else (height,width,3)
-    dtype=np.float32 if kind=='virtual_shg' else np.uint8
-    def tiles():
-        done=0;total=math.ceil(width/step)*math.ceil(height/step)
-        for y in range(0,height,step):
-            for x in range(0,width,step):
-                check_cancel(ctx)
-                block = checked_block(cache/f'{x}_{y}.deflate')
-                ensure_space(ctx, len(block) + 1024**2)
-                yield block
-                done+=1;ctx.report('assemble',done,total)
-    with tifffile.TiffWriter(path,bigtiff=True) as writer:
-        writer.write(tiles(),shape=shape,dtype=dtype,tile=(step,step),photometric='minisblack' if kind=='virtual_shg' else 'rgb',compression='deflate',metadata={'axes':'YX' if kind=='virtual_shg' else 'YXS'})
+def legacy_chunk(path, limit, decode):
+    # Interrupted v2 jobs can still resume using their original SHA sidecars.
+    try:
+        if not path.is_file() or path.stat().st_size > limit:
+            return None
+        block = path.read_bytes()
+        if hashlib.sha256(block).hexdigest() == path.with_suffix('.sha256').read_text():
+            return decode(block)
+    except (OSError, ValueError):
+        pass
+    return None
 
 
 def build_pyramid(root,raw_path,width,height,kind,ctx):
@@ -191,28 +162,40 @@ def run(ctx,kind):
     model=provider.load_generator(getattr(ctx, "local_weights", None) or resource,ctx.device);reader=get_reader(str(ctx.slide_path))
     width,height=ctx.width0,ctx.height0;p=plan(kind,width,height);step=p['chunk_size']
     identity={'plan':p,'weights_sha256':provider.WEIGHTS_SHA256,'slide':ctx.slide_id,'source':str(ctx.slide_path),'source_size':ctx.slide_path.stat().st_size,'source_mtime_ns':ctx.slide_path.stat().st_mtime_ns,'algorithm':'native-deflate-v2'}
-    key=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()
-    cache=ctx.artifact_dir.parent/'stream-cache'/key;cache.mkdir(parents=True,exist_ok=True)
+    # Budget is an admission detail, not part of the prediction identity.
+    legacy_plan = {**p, 'estimated_disk_bytes': stain_budget(kind, width, height, step, legacy=True)}
+    legacy_key = hashlib.sha256(json.dumps({**identity, 'plan': legacy_plan}, sort_keys=True).encode()).hexdigest()
+    identity.update(algorithm='native-inline-v3', plan={k:v for k,v in p.items() if k!='estimated_disk_bytes'})
+    key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    base = ctx.artifact_dir.parent/'stream-cache'
+    cache = base/key
+    cache.mkdir(parents=True, exist_ok=True)
     write_json(cache/'plan.json',identity)
     start=time.monotonic();done=0;reused=0;raw_sum=0.;raw_min=float('inf');raw_max=float('-inf')
-    # One outstanding compression at most. Never accumulate slide-sized futures.
-    with ThreadPoolExecutor(max_workers=1) as encoder:
+    raw_name='virtual-shg-raw.tiff' if kind=='virtual_shg' else 'virtual-her2.tiff'
+    raw_path=ctx.artifact_dir/raw_name
+    with checkpoint(cache, p) as store, ThreadPoolExecutor(max_workers=1) as encoder:
         pending = None
         for y in range(0,height,step):
             for x in range(0,width,step):
                 check_cancel(ctx)
-                ensure_space(ctx, step*step*16)
+                ensure_space(ctx, 2*store.limit + 1024**2)
                 w,h=min(step,width-x),min(step,height-y)
-                path=cache/f'{x}_{y}.deflate'
-                output=restore_chunk(path,kind,step,h,w)
+                decode = lambda block: decode_chunk(block, kind, step, h, w)
+                output = store.restore(decode)
                 if output is not None:
-                    reused+=1
+                    reused += 1
                 else:
-                    progress=lambda phase,n,total:ctx.report('compute',done*1000+int(n/total*1000),p['chunks']*1000)
-                    output=shg_core(reader,model,x,y,w,h,width,height,ctx.device,ctx.cancelled,progress) if kind=='virtual_shg' else provider.predict(model,reader.read_region(x,y,w,h,0)[...,:3],ctx.device)
+                    output = legacy_chunk(base/legacy_key/f'{x}_{y}.deflate', store.limit, decode)
+                    if output is not None:
+                        reused += 1
+                    else:
+                        progress=lambda phase,n,total:ctx.report('compute',done*1000+int(n/total*1000),p['chunks']*1000)
+                        output=shg_core(reader,model,x,y,w,h,width,height,ctx.device,ctx.cancelled,progress) if kind=='virtual_shg' else provider.predict(model,reader.read_region(x,y,w,h,0)[...,:3],ctx.device)
+                    # Keep at most one encoded tile in flight during GPU inference.
                     if pending is not None:
-                        pending.result()
-                    pending = encoder.submit(save_chunk,path,output,step)
+                        store.append(pending.result())
+                    pending = encoder.submit(encode_chunk, output, step)
                 if kind=='virtual_shg':
                     raw_sum+=float(output.sum(dtype=np.float64))
                     raw_min=min(raw_min,float(output.min()))
@@ -220,16 +203,21 @@ def run(ctx,kind):
                 done+=1;ctx.report('compute',done*1000,p['chunks']*1000)
                 del output
         if pending is not None:
-            pending.result()
-    check_cancel(ctx)
-    raw_name='virtual-shg-raw.tiff' if kind=='virtual_shg' else 'virtual-her2.tiff'
-    raw_path=ctx.artifact_dir/raw_name
-    write_tiff(raw_path,cache,width,height,step,kind,ctx)
-    overlay,statistics=build_pyramid(ctx.artifact_dir,raw_path,width,height,kind,ctx)
+            store.append(pending.result())
+        check_cancel(ctx)
+        raw_sha = store.seal(ctx)
+        # The cache and the published TIFF reference the same inode. Retry
+        # interrupted pyramids in place rather than accumulating partial PNGs.
+        raw = cache/'prediction.part'
+        overlay,statistics=build_pyramid(cache,raw,width,height,kind,ctx)
+        check_cancel(ctx)
+        raw_path.hardlink_to(raw)
+        (cache/'overlay').rename(ctx.artifact_dir/'overlay')
+        (cache/'preview.png').replace(ctx.artifact_dir/'preview.png')
     summary={'kind':kind,'result_name':'H&E→SHG 虚拟染色（研究预测）' if kind=='virtual_shg' else 'H&E→HER2 虚拟染色（研究预测）',
              'algorithm_version':'uw-loci-shg@native128-linear96-v1' if kind=='virtual_shg' else 'bci-attention-unet32@1.0.0',
              'scope':{'type':'whole_slide'},'region':{'x':0,'y':0,'width':width,'height':height},'output_pixels':width*height,
-             'streaming':{**p,'completed_chunks':done,'reused_chunks':reused,'coverage':1.0,'raw_file':raw_name,'raw_sha256':digest(raw_path),'preview_file':'preview.png','preview_only':True},
+             'streaming':{**p,'completed_chunks':done,'reused_chunks':reused,'coverage':1.0,'raw_file':raw_name,'raw_sha256':raw_sha,'storage':'inline-bigtiff-v3','preview_file':'preview.png','preview_only':True},
              'note':provider.NOTE,'warnings':[provider.NOTE],'elapsed_seconds':round(time.monotonic()-start,3),'device':{'type':ctx.device},
              'model':{'name':'UW-LOCI residual SHG generator' if kind=='virtual_shg' else 'BCI released attention_unet_32','source':provider.SOURCE,'weights_sha256':provider.WEIGHTS_SHA256,'patch_size':128 if kind=='virtual_shg' else 1024},
              'display':{'raw_file':raw_name,'display_file':'preview.png','preview_only':True},**statistics}

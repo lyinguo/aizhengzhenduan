@@ -19,6 +19,26 @@ from app.services.analysis.base import AnalysisContext
 from app.services.prediction_download import signature,verify,prediction_path
 
 
+def write_inline(cache, ctx, raw, kind, step):
+    import hashlib
+    height, width = raw.shape[:2]
+    tiles = [raw[y:y+step, x:x+step] for y in range(0,height,step) for x in range(0,width,step)]
+    p = dict(queue.plan(kind, width, height), chunk_size=step, chunks=len(tiles))
+    with stream.checkpoint(cache,p) as store:
+        for tile in tiles:
+            store.append(stream.encode_chunk(tile, step))
+    with stream.checkpoint(cache,p) as store:
+        for tile in tiles:
+            restored = store.restore(lambda b: stream.decode_chunk(b, kind, step, *tile.shape[:2]))
+            assert np.array_equal(restored,tile)
+        digest = store.seal(ctx)
+    path = ctx.artifact_dir / 'raw.tiff'
+    path.hardlink_to(cache/'prediction.part')
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
+    assert path.samefile(cache/'prediction.part')
+    return path
+
+
 def test_native_plan_storage_and_worker_admission(tmp_path,monkeypatch):
     engine=create_engine('sqlite://');Base.metadata.create_all(engine)
     settings=SimpleNamespace(wsi_streaming_enabled=True,wsi_streaming_max_pixels=10_000_000_000,wsi_streaming_disk_reserve_bytes=100,results_path=tmp_path)
@@ -26,7 +46,7 @@ def test_native_plan_storage_and_worker_admission(tmp_path,monkeypatch):
         with pytest.raises(AppError) as e:queue.preflight(db,settings,'virtual_shg',95615,74462)
         assert e.value.code=='WSI_WORKER_UNAVAILABLE'
         db.add(Worker(name='streaming',kind='analysis',device='cpu',state='ready',last_heartbeat_at=utcnow(),capabilities_json={'streaming_only':True,'kinds':['virtual_shg']}));db.commit()
-        monkeypatch.setattr(queue.shutil,'disk_usage',lambda _:SimpleNamespace(free=100*1024**3))
+        monkeypatch.setattr(queue.shutil,'disk_usage',lambda _:SimpleNamespace(free=60*1024**3))
         plan=queue.preflight(db,settings,'virtual_shg',95615,74462)
         assert plan['output_pixels']==95615*74462 and plan['downsample']==1 and not plan['skips_background']
         db.add(Job(project_id='unit',kind='virtual_shg',state='queued',input_json={'streaming_plan':plan}));db.commit()
@@ -39,8 +59,10 @@ def test_stain_disk_bound_and_near_limit_admission(kind, raw_bytes, display_byte
     width, height = 129479, 70141
     p = queue.plan(kind, width, height)
     needed = p["estimated_disk_bytes"]
-    # Count even the almost-empty padded edge blocks twice; do not assume compressibility.
-    assert needed > 2 * p["chunks"] * p["chunk_size"]**2 * raw_bytes + width * height * display_bytes * 4 / 3
+    # Count even the almost-empty padded edge blocks once; do not assume compressibility.
+    old = queue.stain_budget(kind, width, height, p["chunk_size"], legacy=True)
+    assert old - needed >= p["chunks"] * p["chunk_size"]**2 * raw_bytes
+    assert needed > p["chunks"] * p["chunk_size"]**2 * raw_bytes + width * height * display_bytes * 4 / 3
     reserve = 10 * 1024**3
     assert needed + reserve < 131 * 1024**3
     engine = create_engine("sqlite://")
@@ -66,14 +88,7 @@ def test_lossless_compressed_checkpoints_and_disk_guard(kind, step, tmp_path, mo
     ctx = AnalysisContext('job', 'slide', tmp_path/'unused', width, height, 12, None, None, tmp_path)
     cache = tmp_path / 'cache'
     cache.mkdir()
-    for y in (0,step):
-        for x in (0,step):
-            tile = raw[y:y+step, x:x+step]
-            path = cache / f'{x}_{y}.deflate'
-            stream.save_chunk(path, tile, step)
-            assert np.array_equal(stream.restore_chunk(path, kind, step, *tile.shape[:2]), tile)
-    tiff = tmp_path / 'raw.tiff'
-    stream.write_tiff(tiff, cache, width, height, step, kind, ctx)
+    tiff = write_inline(cache, ctx, raw, kind, step)
     assert np.array_equal(tifffile.imread(tiff), raw)
     overlay, stats = stream.build_pyramid(tmp_path, tiff, width, height, kind, ctx)
     from app.services.analysis.shg import display_image
@@ -86,7 +101,7 @@ def test_lossless_compressed_checkpoints_and_disk_guard(kind, step, tmp_path, mo
             assert np.array_equal(im.convert('RGB'), expected.crop((x,y,x+im.width,y+im.height)))
     monkeypatch.setattr(stream.shutil, 'disk_usage', lambda _: SimpleNamespace(free=0))
     with pytest.raises(RuntimeError, match="WSI_DISK_CAPACITY"):
-        stream.write_tiff(tmp_path/'low.tiff', cache, width, height, step, kind, ctx)
+        stream.ensure_space(ctx, 1)
     with pytest.raises(RuntimeError, match="WSI_DISK_CAPACITY"):
         stream.build_pyramid(tmp_path, tiff, width, height, kind, ctx)
 
@@ -153,9 +168,7 @@ def test_bigtiff_and_every_pyramid_tile_preserve_odd_native_edges(tmp_path):
     width,height,step=2053,271,256
     raw=(np.arange(width*height,dtype=np.float32).reshape(height,width)%1000)/1000
     cache=tmp_path/'cache';cache.mkdir();ctx=AnalysisContext('j','s',tmp_path/'unused',width,height,12,None,None,tmp_path)
-    for y in range(0,height,step):
-        for x in range(0,width,step):stream.save_chunk(cache/f'{x}_{y}.deflate',raw[y:y+step,x:x+step],step)
-    path=tmp_path/'raw.tiff';stream.write_tiff(path,cache,width,height,step,'virtual_shg',ctx)
+    path=write_inline(cache,ctx,raw,'virtual_shg',step)
     with tifffile.TiffFile(path) as tiff:
         assert tiff.is_bigtiff and np.array_equal(tiff.asarray(),raw)
     overlay,stats=stream.build_pyramid(tmp_path,path,width,height,'virtual_shg',ctx)
@@ -220,9 +233,55 @@ def test_real_checkpoint_streamed_coverage_matches_original_inference(tmp_path,m
     ctx.artifact_dir=tmp_path/'attempt-2';ctx.artifact_dir.mkdir()
     second=stream.run(ctx,kind)
     assert second.summary['streaming']['reused_chunks']==second.summary['streaming']['completed_chunks']
-    next((tmp_path/'stream-cache').rglob('*.deflate')).write_bytes(b'corrupt')
+    # Reproduce an interrupted, unpublished attempt with a damaged last block.
+    assert (ctx.artifact_dir/result.summary['streaming']['raw_file']).samefile(root/result.summary['streaming']['raw_file'])
+    for directory in (root,ctx.artifact_dir):
+        (directory/result.summary['streaming']['raw_file']).unlink()
+    with next((tmp_path/'stream-cache').rglob('prediction.part')).open('r+b') as fp:
+        fp.truncate(fp.seek(0,2)-1)
     ctx.artifact_dir=tmp_path/'attempt-3';ctx.artifact_dir.mkdir()
     third=stream.run(ctx,kind)
     assert third.summary['streaming']['reused_chunks']==third.summary['streaming']['completed_chunks']-1
+    rebuilt = tifffile.imread(ctx.artifact_dir/third.summary['streaming']['raw_file'])
+    assert np.allclose(rebuilt,reference,atol=2e-6)
     ctx.is_cancelled=lambda:True
     with pytest.raises(RuntimeError,match='CANCELLED'):stream.run(ctx,kind)
+
+
+@pytest.mark.parametrize('damage',['partial_index','truncated_tile','bad_hash'])
+def test_unpublished_checkpoint_repairs_suffix_and_protects_link(tmp_path,damage):
+    step = 32
+    plan = dict(queue.plan('virtual_shg',64,32),chunk_size=step,chunks=2)
+    raw = np.random.default_rng(53).random((32,64),dtype=np.float32)
+    blocks = [stream.encode_chunk(tile,step) for tile in np.hsplit(raw,2)]
+    ctx = AnalysisContext('j','s',tmp_path/'unused',64,32,6,None,None,tmp_path)
+    part = tmp_path/'prediction.part'
+    journal = tmp_path/'tiles.idx'
+    decode = lambda block: stream.decode_chunk(block,'virtual_shg',step,step,step)
+    with stream.checkpoint(tmp_path,plan) as store:
+        for block in blocks:
+            store.append(block)
+        ctx.is_cancelled = lambda: True
+        with pytest.raises(RuntimeError,match='CANCELLED'):
+            store.seal(ctx)
+    ctx.is_cancelled = None
+    if damage=='partial_index':
+        journal.write_bytes(journal.read_bytes()[:-7])
+    elif damage=='truncated_tile':
+        part.write_bytes(part.read_bytes()[:-3])
+    else:
+        journal.write_bytes(journal.read_bytes()[:-1]+bytes([journal.read_bytes()[-1]^1]))
+    with stream.checkpoint(tmp_path,plan) as store:
+        assert np.array_equal(store.restore(decode),raw[:,:32])
+        assert store.restore(decode) is None
+        store.append(blocks[1])
+        store.seal(ctx)
+    published = tmp_path/'published.tiff'
+    published.hardlink_to(part)
+    assert np.array_equal(tifffile.imread(published),raw)
+    before = published.read_bytes()
+    journal.write_bytes(bytes(journal.stat().st_size))
+    with stream.checkpoint(tmp_path,plan) as store:
+        with pytest.raises(RuntimeError,match='已链接'):
+            store.restore(decode)
+    assert published.read_bytes()==before

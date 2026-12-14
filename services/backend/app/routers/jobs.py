@@ -294,9 +294,11 @@ def create_job(
         input_json["index_job_id"] = latest.id
 
     # Retrying the same auto request must not conflict when worker health changes.
-    request_hash = hashlib.sha256(
-        json.dumps({"kind": payload.kind, "input": input_json, "device": payload.device or "auto"}, sort_keys=True).encode()
-    ).hexdigest()
+    def request_digest(params):
+        request = {"kind": payload.kind, "input": params, "device": payload.device or "auto"}
+        return hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
+
+    request_hash = request_digest(input_json)
     if idempotency_key:
         existing = db.scalar(
             select(IdempotencyKey).where(
@@ -307,7 +309,15 @@ def create_job(
             ).with_for_update()
         )
         if existing:
-            if existing.request_hash != request_hash:
+            valid_hashes = {request_hash}
+            if streaming_plan and payload.kind in {"virtual_shg", "virtual_her2"}:
+                # An idempotent repeat across the writer upgrade has the same
+                # request except for the old two-copy reservation.
+                from app.services.wsi_streaming import stain_budget
+                old = stain_budget(payload.kind, slide.width0, slide.height0, streaming_plan['chunk_size'], legacy=True)
+                previous = {**input_json, "streaming_plan": {**streaming_plan, "estimated_disk_bytes": old}}
+                valid_hashes.add(request_digest(previous))
+            if existing.request_hash not in valid_hashes:
                 raise AppError("IDEMPOTENCY_CONFLICT", "同一幂等键的请求内容不一致", 409)
             job = db.get(Job, existing.resource_id)
             if job:
@@ -451,6 +461,7 @@ def retry_job(
         size=job.input_json['streaming_plan']
         checked=preflight(db,settings,job.kind,size['width'],size['height'],device,patch_size=size.get('patch_size'),allow_wait=True)
         admission_state=checked.pop('_admission_state')
+        checked.pop('_capacity')
     retry = Job(
         project_id=project_id,
         slide_id=job.slide_id,
@@ -458,7 +469,7 @@ def retry_job(
         kind=job.kind,
         algorithm_version=job.algorithm_version,
         model_version_id=job.model_version_id,
-        input_json=job.input_json,
+        input_json={**job.input_json, 'streaming_plan': checked} if (job.input_json or {}).get('streaming_plan') else job.input_json,
         requested_device=device,
         state=admission_state,
         phase=admission_state,

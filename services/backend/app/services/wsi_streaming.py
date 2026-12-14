@@ -14,12 +14,12 @@ def worker_available(db,kind,device='cpu'):
     return any(((w.capabilities_json or {}).get('streaming_only') or (w.capabilities_json or {}).get('mixed_scopes')) and kind in (w.capabilities_json or {}).get('kinds',[]) for w in workers)
 
 
-def stain_budget(kind, width, height, chunk):
-    """Budget padded DEFLATE blocks twice (checkpoint + BigTIFF) and all PNGs.
+def stain_budget(kind, width, height, chunk, *, legacy=False):
+    """One padded DEFLATE payload shared by checkpoints and the final BigTIFF.
 
-    No compression savings assumed. Include scanline filter bytes, per-file
-    allocation, headers, checksum sidecars and transient writes. The configured
-    free-space floor is separate and still enforced during all three phases.
+    The bound assumes no compressibility. Keep per-block index overhead, PNG
+    allocation, scratch space and the independent configured free-space floor.
+    legacy is used only to identify plans and checkpoints from the two-copy writer.
     """
     shg = kind == 'virtual_shg'
     blocks = math.ceil(width / chunk) * math.ceil(height / chunk)
@@ -35,7 +35,7 @@ def stain_budget(kind, width, height, chunk):
         if w == h == 1:
             break
         w, h = (w + 1) // 2, (h + 1) // 2
-    return 2 * encoded + pyramid + 512 * 1024**2
+    return (2 if legacy else 1) * encoded + pyramid + 512 * 1024**2
 
 
 def plan(kind,width,height,patch_size=None):
@@ -73,9 +73,10 @@ def preflight(db,settings,kind,width,height,device='cpu',exclude_job=None,patch_
     waiting=allow_wait and snapshot['fits_without_other_jobs'] and bool(snapshot['blockers'])
     if not snapshot['can_start'] and not waiting:
         gib=lambda value:f'{value/1024**3:.1f}'
+        missing = math.ceil(snapshot['shortfall_bytes'] * 10 / 1024**3) / 10
         message=(f"整片磁盘空间不足：当前空闲 {gib(snapshot['free_bytes'])} GiB，本任务预计需要 {gib(snapshot['requested_bytes'])} GiB，"
                  f"其他任务尚需预留 {gib(snapshot['reserved_remaining_bytes'])} GiB，安全保留 {gib(snapshot['safety_reserve_bytes'])} GiB。"
-                 '请释放空间或等待当前整片任务完成；未启动新任务，也未截取局部代替整片。')
+                 f"扣除保留和预留后还差约 {missing:.1f} GiB，未启动新任务。")
         raise AppError('WSI_DISK_CAPACITY',message,409,{k:v for k,v in snapshot.items() if k!='blockers'})
     if allow_wait:
         # Ephemeral admission data must not enter the immutable input/hash.
