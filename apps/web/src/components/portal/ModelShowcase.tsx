@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { presetTitles } from '../../lib/clinicalPresentation'
+import { modelLabel, presetTitles } from '../../lib/clinicalPresentation'
 import { LocalPreset } from './LocalPreset'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Boxes, CircleDot, Droplets, Layers, Radio, ScanLine } from 'lucide-react'
@@ -32,6 +32,9 @@ interface ModelCard {
   release_id?: string
   kind: keyof typeof presentation
   model_id: string | null
+  training_name?: string
+  number?: string | null
+  preset?: boolean
   model_name: string | null
   version: string | null
   status: keyof typeof statuses
@@ -95,7 +98,7 @@ export function ModelGrid({ items, manage = false }: { items: ModelCard[]; manag
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-xs leading-5">
             <dt className="text-ink-400">{t('适用疾病')}</dt><dd>{card.indication || t('待确认')}</dd>
             <dt className="text-ink-400">{t('当前版本')}</dt>
-            <dd className="break-all font-mono" title={card.model_name || undefined}>{card.version || t('未绑定')}</dd>
+            <dd className="break-words">{card.number || t(card.version ? '版本未登记' : '未绑定')}{card.number && ' · ' + ((manage && card.training_name) || t(card.release_id ? '训练版本' : '预置模型'))}</dd>
           </dl>
           <div className="mt-4 flex items-center justify-between gap-2 border-t border-sand-200 pt-3 text-sm">
             {card.release_id ? <button type="button" aria-label={t(title)+' · '+t('查看模型效果')} className="inline-flex items-center gap-1.5 font-medium text-pine-700 after:absolute after:inset-0" onClick={()=>setSelected(card)}>
@@ -117,7 +120,7 @@ export function ModelGrid({ items, manage = false }: { items: ModelCard[]; manag
     </div>
     {manage && local && <LocalPreset kind={local.kind} title={t(presentation[local.kind].title)} close={() => setLocal(null)} />}
     {selected && <Modal open title={t(presentation[selected.kind].title) + ' · ' + t('预置演示切片')} onClose={() => setSelected(null)}>
-      {selected.release_id && <><h3 className="mb-2 font-semibold">{t('当前版本')} · {selected.version}</h3><SavedPreview key={selected.release_id} id={selected.release_id} /></>}
+      {selected.release_id && <><h3 className="mb-2 font-semibold">{modelLabel(selected.kind, selected, t)}</h3><SavedPreview key={selected.release_id} id={selected.release_id} /></>}
       <ul className="space-y-2">{selected.examples.map(example =>
         <li key={example.job_id}><Link to={resultLink(selected.kind, example)}
           className="flex items-center gap-3 rounded-xl border border-sand-300 p-3 hover:border-pine-600">
@@ -138,21 +141,22 @@ function orderedCards(data: {items: ModelCard[]}) {
 
 export function ModelShowcase({ manage = false }: { manage?: boolean }) {
   useI18n()
+  const endpoint = manage ? '/lifecycle/model-cards' : '/portal/model-cards'
   const [items, setItems] = useState<ModelCard[] | null>(() => {
-    const cached = api.snapshot<{items: ModelCard[]}>('/portal/model-cards')
+    const cached = manage ? null : api.snapshot<{items: ModelCard[]}>('/portal/model-cards')
     return cached ? orderedCards(cached) : null
   })
   const [error, setError] = useState<unknown>(null)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let active = true
-    api.get<{ items: ModelCard[] }>('/portal/model-cards').then(data => {
+    api.get<{ items: ModelCard[] }>(endpoint).then(data => {
       const ordered = orderedCards(data)
       if (!ordered) throw new Error(t('模型清单不完整'))
       if (active) setItems(ordered)
     }).catch(err => { if (active) setError(err) })
     return () => { active = false }
-  }, [attempt])
+  }, [attempt, endpoint])
   return <section id="models" aria-label={t('预置模型库')} className="scroll-mt-20">
     {error ? <ErrorNotice error={error} onRetry={() => { setError(null); setAttempt(n => n + 1) }} />
       : items ? <ModelGrid items={items} manage={manage} /> : <Spinner label={t('正在读取模型版本…')} />}

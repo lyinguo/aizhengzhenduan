@@ -1,4 +1,5 @@
 export interface TaskNotice {
+  model_identity?: import('./clinicalPresentation').ModelIdentity | null
   id: string
   project_id: string
   slide_id: string | null

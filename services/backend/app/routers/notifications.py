@@ -103,14 +103,23 @@ def inbox(db: Annotated[Session, Depends(get_db)], user: Annotated[User, Depends
         JobAttempt, (JobAttempt.job_id == Job.id) & (JobAttempt.attempt == Job.attempt)
     ).order_by(Job.created_at.desc(), Job.id.desc()).limit(100)).all()
     models = dict(db.execute(select(ShowcaseModel.kind, ShowcaseModel.key).where(ShowcaseModel.visible.is_(True))).all())
+    from app.services.model_editions import version_identities
+    stalled_rows = list(db.scalars(interrupted.order_by(Job.created_at.desc(), Job.id.desc()).limit(100)))
+    ids = {job.model_version_id for job, _ in [*rows, *active_rows]}
+    ids.update(job.model_version_id for job in stalled_rows)
+    identities = version_identities(db, ids)
+
+    def notice(job, read_at=None):
+        return {**payload(job, read_at, models), "model_identity": identities.get(job.model_version_id)}
+
     return {"user_id": user.id, "server_time": timestamp(snapshot),
             "active_count": sum(counts.values()), "unread_count": count(db, unread),
             "gpu_worker_limit": capacity, "running_count": counts.get("running", 0),
             "queued_count": counts.get("queued", 0), "total": count(db, completed),
-            "interrupted": [{**payload(job, None, models), "lease_expired": True}
-                            for job in db.scalars(interrupted.order_by(Job.created_at.desc(), Job.id.desc()).limit(100))],
-            "items": [payload(job, read_at, models) for job, read_at in rows],
-            "active": [{**payload(job, None, models),
+            "interrupted": [{**notice(job), "lease_expired": True}
+                            for job in stalled_rows],
+            "items": [notice(job, read_at) for job, read_at in rows],
+            "active": [{**notice(job),
                         "phase": job.phase,
                         "actual_device": (device or job.actual_device_json or {}).get("type"),
                         "remaining_seconds": remaining_seconds(job, snapshot)}

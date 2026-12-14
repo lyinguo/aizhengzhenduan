@@ -6,7 +6,7 @@ import { Button, Field, Select, Spinner } from '../components/ui'
 import { analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, savedAnalysisRegion, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
 import { savedResultLabel } from './overlayGeometry'
 import type { JobBrief, JobCreate, JobKindItem, JobResult, RoiRect, ViewerSlide } from './types'
-import { clinicalTask, modelCategory } from '../lib/clinicalPresentation'
+import { clinicalTask, modelCategory, modelLabel } from '../lib/clinicalPresentation'
 import { t, useI18n } from '../lib/i18n'
 
 interface ProjectPanelProps {
@@ -57,12 +57,6 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   const unavailable = Boolean(requested && !version)
   const selected = alternatives.find(v => v.model_version_id === version) || defaultVersion
   const environment = selected?.environment || current?.model_environment || 'production'
-  const versionLabel = (v: NonNullable<typeof defaultVersion>) => {
-    const number = v.number || (/^v\d+$/i.test(v.version) ? v.version : '')
-    if (v.origin === 'installed') return [t('预置版本'), number].filter(Boolean).join(' · ')
-    const name = v.training_name || v.model_name
-    return [t(v.environment === 'portal_demo' ? '门户试用' : '已上架'), number || v.version, name].filter(Boolean).join(' · ')
-  }
   const choose = (id: string) => {
     const target = groups.find(group => group.versions.some(v => v.model_version_id === id))
     if (onChooseVersion) onChooseVersion(target?.kind || kind, id)
@@ -120,7 +114,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
           {groups.map(group => {
             const task = clinicalTask(group.kind, t)
             const options = group.versions.map(v => <option value={v.model_version_id} key={v.model_version_id}>
-              {task} · {versionLabel(v)}{v === group.defaultVersion && group.versions.length > 1 ? ' · ' + t('默认') : ''}
+              {modelLabel(group.kind, v, t)}
             </option>)
             return groups.length > 1 ? <optgroup label={task} key={group.kind}>{options}</optgroup> : options
           })}
@@ -143,7 +137,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
     {scope === 'whole_slide' && !issue && kinds.some(item => item.kind === 'nuclei_segmentation' && item.supports_whole_slide_streaming) && ['nuclei_segmentation', 'tissue_semantic', 'tumor_heatmap'].includes(kind) ? <p className="text-xs text-ink-500">{t('后台自动分块，空闲 GPU 可协同处理大切片。')}</p> : null}
     <details className="text-xs text-ink-500"><summary className="cursor-pointer font-medium text-pine-700">{t('更多设置与模型信息')}</summary>
     <div className="mt-3 flex flex-wrap items-end gap-2 text-xs">
-      {selected && <span>{t('所选权重')} · {selected.training_name || selected.model_name} · {selected.version}</span>}
+      {selected && <span>{t('所选权重')} · {modelLabel(kind, selected, t)}</span>}
       {result && <Button size="sm" variant="secondary" disabled={busy || unavailable || Boolean(issue)}
         onClick={() => submit(false)}>{t('强制重新识别')}</Button>}
       <Button size="sm" variant="secondary" disabled={busy||!onRefreshModels} loading={refreshingModels} onClick={onRefreshModels}>{t('刷新可用版本')}</Button>
@@ -175,7 +169,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       {pendingJob.state === 'cancel_requested' ? <p role="status" className="mb-2 text-amber-700">{t('已收到取消请求，后台正在结束任务。')}</p>
         : pendingJob.lease_expired ? <p role="status" className="mb-2 text-amber-700">{t('旧任务长时间未响应。重新识别将创建新任务，保留原记录。')}</p>
         : !waitingDisk && isAnalysisBusy(pendingJob) ? <p className="mb-2 text-pine-700">{t('此模型在后台处理，可切换其他模型继续识别。')}</p> : null}
-      <div className="flex flex-wrap justify-between gap-2"><span>{t(pendingJob.kind_label || pendingJob.kind)}</span><span>{t(analysisStatus(pendingJob, pendingJob.kind, null, false))}{progress !== null ? ` · ${progress}% (${pendingJob.done_units || 0}/${pendingJob.total_units})` : ''}</span></div>
+      <div className="flex flex-wrap justify-between gap-2"><span>{modelLabel(pendingJob.kind, pendingJob.model_identity || alternatives.find(v => v.model_version_id === pendingJob.model_version_id), t)}</span><span>{t(analysisStatus(pendingJob, pendingJob.kind, null, false))}{progress !== null ? ` · ${progress}% (${pendingJob.done_units || 0}/${pendingJob.total_units})` : ''}</span></div>
       {progress !== null ? <div role="progressbar" aria-label={t('识别进度')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-2 h-1.5 overflow-hidden rounded-full bg-sand-200"><div className="h-full bg-pine-600 transition-all" style={{width: `${progress}%`}} /></div> : null}
       {waitingDisk ? <div role="status" aria-label={t('磁盘空间账目')} className="mt-2 space-y-2 text-ink-600">
         {disk && disk.shortfall_bytes > 0 ? <>

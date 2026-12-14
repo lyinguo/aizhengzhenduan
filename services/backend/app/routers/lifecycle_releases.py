@@ -25,9 +25,24 @@ def get_release(db,id):
     return row
 @router.get('/portal-models')
 def portal_models(db:DB,environment:str=Query(default='portal_demo',pattern='^(portal_demo|production)$')):return service.public_bindings(db,environment)
+@router.get('/model-cards')
+def managed_cards(db: DB, user: Admin):
+    from app.services.portal_cards import model_cards
+    return model_cards(db, public=False)
+
+
 @router.get('/releases')
 def listing(db:DB,user:Admin):
-    return {'slides':[{'id':s.id,'title':title or s.name} for s,title in db.execute(service.release_preview.sources())],'items':[service.release_payload(db,db.get(ModelRelease,id)) for id in db.scalars(select(ModelRelease.id).order_by(ModelRelease.created_at.desc()).limit(200))],'bindings':service.public_bindings(db,'portal_demo')['items']+service.public_bindings(db,'production')['items']}
+    result = {'slides':[{'id':s.id,'title':title or s.name} for s,title in db.execute(service.release_preview.sources())],'items':[service.release_payload(db,db.get(ModelRelease,id)) for id in db.scalars(select(ModelRelease.id).order_by(ModelRelease.created_at.desc()).limit(200))],'bindings':service.public_bindings(db,'portal_demo')['items']+service.public_bindings(db,'production')['items']}
+    from app.services.model_editions import version_identities
+    # Enrich the authenticated release history only, never the anonymous bindings.
+    entries = result["items"] + [b["current"] for b in result["bindings"] if b["current"]]
+    names = version_identities(db, (entry["model_version_id"] for entry in entries))
+    for entry in entries:
+        entry.update(names.get(entry["model_version_id"], {}))
+    return result
+
+
 @router.post('/releases',status_code=201)
 def create(body:ReleaseCreate,db:DB,user:Admin):
     row=ModelRelease(**body.model_dump(exclude={'intended_use','demo_slide_id'}),created_by=user.id)

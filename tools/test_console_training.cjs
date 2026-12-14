@@ -36,7 +36,7 @@ function view(file,location,state,params={}){
   '../../components/ui':compile('apps/web/src/components/ui.tsx',{'../lib/i18n':i18n}),
   '../../lib/lifecycleState':compile('apps/web/src/lib/lifecycleState.ts'),
   '../../components/console/data-format':{formatDateTime:()=>''},
-  '../../components/console/FineTuneReport':compile('apps/web/src/components/console/FineTuneReport.tsx',{'../../lib/i18n':i18n})
+  '../../components/console/FineTuneReport':compile('apps/web/src/components/console/FineTuneReport.tsx',{...helpers,'../../lib/i18n':i18n})
  }).default
  return renderToStaticMarkup(React.createElement(StaticRouter,{location},React.createElement(component)))
 }
@@ -59,8 +59,8 @@ const baseQuery=trainingDataQuery('base',preset.kind,'head',installed.version_id
 const baseForm=(id,query)=>view('TrainingCenter','/console/training/new',
   {0:[installed],2:[core],3:{query,items:[revision]},5:{cuda:{available:true}},11:id})
 const original=baseForm('',baseQuery)
-assert.match(original,/value="base-v1" selected="">V1 · 原始预置权重/)
-assert.match(original,/value="second">V2 · 历史训练权重/)
+assert.match(original,/value="base-v1" selected="">组织分析 · V1 · 预置模型/)
+assert.match(original,/value="second">组织分析 · V2 · 训练版本/)
 assert.doesNotMatch(original,/broken/)
 assert.match(original,/value="rev" selected=/)
 const historyQuery=trainingDataQuery('base',preset.kind,'head','second',false)
@@ -102,16 +102,16 @@ const namedCatalog=[{...catalog[1],versions:[{...catalog[1].versions[0],params:{
 const evalPage=(suffix,records=[],params={})=>view('EvaluationCenter','/console/evaluations'+suffix,
   {0:true,1:true,2:namedCatalog,3:data,4:records,11:true,12:evaluationEditions},params)
 const waiting=evalPage('')
-assert.match(waiting,/test-v1 · 组织分析 · V6/)
-assert.match(waiting,/test-v1 · 肿瘤分析 · V2/)
+assert.match(waiting,/组织分析 · V6 · test-v1/)
+assert.match(waiting,/肿瘤分析 · V2 · test-v1/)
 assert.doesNotMatch(waiting,/archived-test/)
 assert.match(waiting,/version=custom-v1&amp;dataset_revision_id=rev"/)
 const picker=evalPage('?version=custom-v1&dataset_revision_id=rev')
-assert.match(picker,/selected="">test-v1 · 组织分析 · V6/)
+assert.match(picker,/selected="">组织分析 · V6 · test-v1/)
 assert.match(picker,/value="rev" selected=/)
 assert.doesNotMatch(evalPage('',rows),/前往评估/)
-assert.match(evalPage('',rows),/test-v1 · 肿瘤分析 · V2/)
-assert.match(evalPage('/passed',rows,{evaluationId:'passed'}),/test-v1 · 组织分析 · V6/)
+assert.match(evalPage('',rows),/肿瘤分析 · V2 · test-v1/)
+assert.match(evalPage('/passed',rows,{evaluationId:'passed'}),/组织分析 · V6 · test-v1/)
 console.log('PASS: named training versions, pending queue, selection and assessment history')
 
 // Exercise the rendered controls. The harness intercepts submission, never starts a real training task.
@@ -158,7 +158,7 @@ const editions = ['virtual_her2', 'virtual_shg', 'nuclei_segmentation', 'tissue_
   preset_kinds:kind==='tissue_semantic' ? [kind,'tumor_heatmap'] : [kind]
 }))
 editions.unshift({...editions[3],id:'trained10',number:'V10',preset:false,preset_kinds:[],task:'technical-job'})
-editions.push({...editions[0],id:'trained',number:'V2',preset:false,preset_kinds:[],original:'technical-version'})
+editions.push({...editions[0],id:'trained',task:null,number:'V2',preset:false,preset_kinds:[],original:'technical-version'})
 editions.push({...editions[1],number:'V1',id:'fine',kind:'fine_tissue',model_id:'fine',preset_kinds:[]})
 editions.push({...editions[1],number:'V1',id:'lung',kind:'lung_segmentation',model_id:'lung',preset_kinds:[]})
 editions.push({...editions[0],id:'fine-second',kind:'fine_tissue',model_id:'fine2',number:'V1',family:{role:'custom',index:1},preset_kinds:[]})
@@ -184,7 +184,7 @@ assert.equal((all.match(/相同权重/g)||[]).length,1)
 assert.match(all,/相同权重 · V2/)
 assert.doesNotMatch(history('?kind=fine_tissue'),/组织分析 · 预置模型|相同权重/)
 assert.doesNotMatch(history('?model_id=fine2'),/catalog\/fine"/)
-assert.ok(all.indexOf('>V1<') < all.indexOf('>V2<') && all.indexOf('>V2<') < all.indexOf('>V10<'))
+assert.ok(all.includes('组织分析 · V1 · 预置模型') && all.indexOf('组织分析 · V1 · 预置模型') < all.indexOf('组织分析 · V2 · 训练版本') && all.indexOf('组织分析 · V2 · 训练版本') < all.indexOf('组织分析 · V10 · technical-job'))
 assert.match(history('?kind=fine_tissue'),/catalog\/fine/)
 const titles = ['组织分析','虚拟SHG成像','细胞核分析','HER2虚拟染色','肿瘤分析']
 let previous = -1
@@ -202,8 +202,8 @@ assert.match(tumor,/training\?kind=lung_segmentation&amp;model_id=lung/)
 assert.equal(tumor.match(/<article/g).length,2)
 assert.doesNotMatch(tumor,/结直肠九分类/)
 assert.doesNotMatch(history('?kind=lung_segmentation'),/肿瘤分析 · 预置模型/)
-assert.match(tumor,/>V1</)
-assert.doesNotMatch(tumor,/>V2<|>V10</)
+assert.match(tumor,/肿瘤分析 · V1 · 预置模型/)
+assert.doesNotMatch(tumor,/ · V2 · | · V10 · /)
 assert.match(tumor,/training\?kind=tumor_heatmap/)
 assert.match(tumor,/catalog\/tissue_semantic-model/)
 const shg = history('?model_id=virtual_shg-model')
@@ -214,7 +214,7 @@ console.log('PASS: version labels, exact shared preset, original model links and
 
 // Provenance is keyed by version ID, including when the base belongs to another model.
 const traceRecords = new Map([
-  ['base-v1',{model_id:'base',number:'V1',kind:preset.kind,family:{role:'preset',index:1}}],
+  ['base-v1',{model_id:'base',number:'V1',preset:true,kind:preset.kind,family:{role:'preset',index:1}}],
   ['custom-v1',{model_id:'custom',number:'V1',task:'follow-up',dataset_name:'用户数据',dataset_version:'v2',
     config:{epochs:5,mode:'head'},base_version_id:'base-v1',created_at:'2026-01-01T00:00:00Z',
     evaluation:{id:'score-1',state:'passed'}}],
@@ -223,7 +223,7 @@ const catalogView = view('ModelCatalogPage','/console/catalog/custom',{0:catalog
 assert.match(catalogView,/版本与训练追溯/)
 assert.match(catalogView,/follow-up/)
 assert.match(catalogView,/用户数据 · v2/)
-assert.match(catalogView,/组织分析 · 预置模型 · V1/)
+assert.match(catalogView,/组织分析 · V1 · 预置模型/)
 assert.match(catalogView,/仅微调输出层/)
 assert.match(catalogView,/evaluations\/score-1/)
 assert.match(catalogView,/模型技术信息/)

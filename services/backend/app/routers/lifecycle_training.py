@@ -125,7 +125,12 @@ def training_data(db:DB,user:Admin,model_id:str,kind:str,base_version_id:str|Non
 
 
 @router.get('/training')
-def listing(db:DB,user:Admin):return {'items':[run_payload(r) for r in db.scalars(select(TrainingRun).order_by(TrainingRun.created_at.desc())) if (r.config_json or {}).get('dataset_revision_id')]}
+def listing(db:DB,user:Admin):
+    from app.services.model_editions import run_identities
+    runs = [r for r in db.scalars(select(TrainingRun).order_by(TrainingRun.created_at.desc()))
+            if (r.config_json or {}).get("dataset_revision_id")]
+    names = run_identities(db, runs)
+    return {"items": [{**run_payload(r), **names[r.id]} for r in runs]}
 @router.post('/training',status_code=202)
 def create(body:Train,db:DB,user:Admin):
     sync_catalog(db);profile=db.get(ModelProfile,body.model_id);revision=db.get(DatasetRevision,body.dataset_revision_id)
@@ -161,7 +166,8 @@ def create(body:Train,db:DB,user:Admin):
 def detail(id:str,db:DB,user:Admin):
     row=db.get(TrainingRun,id)
     if not row:raise AppError('NOT_FOUND','训练任务不存在',404)
-    return run_payload(row)
+    from app.services.model_editions import run_identities
+    return {**run_payload(row), **run_identities(db, [row])[row.id]}
 @router.post('/training/{id}/{action}')
 def control(id:str,action:str,db:DB,user:Admin):
     row=db.scalar(select(TrainingRun).where(TrainingRun.id==id).with_for_update())

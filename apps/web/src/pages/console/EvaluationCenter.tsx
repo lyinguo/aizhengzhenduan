@@ -1,7 +1,7 @@
 import { latestResults } from '../../lib/releaseSteps'
 import { evaluationChoices, evaluationUrl } from '../../lib/evaluationSelection'
 import type { Edition } from './VersionHistory'
-import { analysisName } from '../../lib/clinicalPresentation'
+import { clinicalTask, modelLabel } from '../../lib/clinicalPresentation'
 import { formatDateTime } from '../../components/console/data-format'
 import { Comparison } from '../../components/console/FineTuneReport'
 import { lifecycleState } from '../../lib/lifecycleState'
@@ -91,16 +91,13 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
   // A task name is a display label. Only the immutable version ID links it to an evaluation.
   const labels = new Map<string, string>()
   for (const model of models) {
-    for (const v of model.versions) labels.set(v.id, model.name + ' · ' + (v.number || v.version))
+    for (const v of model.versions) labels.set(v.id, modelLabel(v.params?.lifecycle_kind || model.kind, v, t))
   }
   for (const item of editions) {
-    const task = item.task?.trim()
-    const kindName = item.kind && analysisName(item.kind, '')
-    labels.set(item.version_id, [
-      task || item.model_name, task && kindName && t(kindName), item.number,
-    ].filter(Boolean).join(' · '))
+    const taskKind = kind && item.preset_kinds?.includes(kind) ? kind : item.kind
+    labels.set(item.version_id, modelLabel(taskKind || '', item, t))
   }
-  const nameFor = (id: string) => labels.get(id) || t('模型版本') + ' ' + id.slice(0, 8)
+  const nameFor = (id: string) => labels.get(id) || t('模型版本未登记')
   const pending = editions.filter(item => item.status === 'pending_evaluation' && item.revision_id &&
     !item.evaluation && !latest.has(item.version_id))
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
@@ -205,7 +202,7 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
       {form ? (
         <Card className="space-y-4">
           <label className="block">
-            {t('模型版本')}{kind && ' · ' + t(analysisName(kind, kind))}
+            {t('模型版本')}{kind && ' · ' + clinicalTask(kind, t)}
             <select
               aria-label={t('模型版本')}
               className={input}

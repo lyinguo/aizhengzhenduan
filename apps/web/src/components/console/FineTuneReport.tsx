@@ -1,3 +1,4 @@
+import { modelLabel } from '../../lib/clinicalPresentation'
 import {t} from '../../lib/i18n'
 
 const labels:Record<string,string>={accuracy:'准确率',macro_f1:'宏平均 F1',macro_precision:'宏平均精确率',macro_recall:'宏平均召回率',
@@ -24,18 +25,19 @@ export function Comparison({metrics}:{metrics:any}){
 
 export default function FineTuneReport({run}:{run:any}){
   const info=run.metrics||{}, cfg=run.config||{}
+  const kind=run.kind || cfg.task_kind || cfg.lifecycle_kind
   const history=run.history || []
   const losses=history.map((h:any)=>h.train_loss)
   const high=Math.max(...losses,1e-9)
   const points=losses.map((loss:number,i:number)=>[10+580*i/Math.max(1,losses.length-1),135-120*loss/high])
   return <div className="space-y-3">
     <div className="grid gap-3 rounded-xl bg-sand-50 p-4 text-sm md:grid-cols-2">
-      <div>{t('初始版本')} · {cfg.base_version||cfg.base_version_id||'—'}</div>
+      <div>{t('初始版本')} · {run.base_identity ? modelLabel(kind, run.base_identity, t) : t(cfg.mode === 'scratch' ? '从头训练' : '未登记')}</div>
       <div>{t('数据集')} · {cfg.dataset_name||run.dataset_id} · {cfg.dataset_version||cfg.dataset_revision_id}</div>
       <div>{t('训练步数')} · {info.steps||0} · Loss {fmt(info.loss)}</div>
       <div>{t('训练耗时')} · {info.elapsed_seconds||0} s · {cfg.device}</div>
       <div>{t('训练轮次')} {run.epoch}/{run.total_epochs} · {Math.round((run.progress||0)*100)}%</div>
-      <div>{t('新版本')} · {info.version||cfg.version_number||'—'}</div>
+      <div>{t('新版本')} · {modelLabel(kind, run, t)}</div>
       {info.weights_path&&<details className="break-all md:col-span-2"><summary className="cursor-pointer text-xs">{t('查看权重路径')}</summary>{info.weights_path}</details>}
     </div>
     {losses.length>0&&<figure className="rounded-xl border border-sand-300 p-3">

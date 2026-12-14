@@ -1,3 +1,4 @@
+import { modelLabel, clinicalTask } from '../../lib/clinicalPresentation'
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, Download, Eye, RefreshCw, RotateCcw, XCircle } from 'lucide-react'
 import { api } from '../../lib/api'
@@ -279,7 +280,7 @@ function JobList() {
               <option value="">{t("全部类型")}</option>
               {t(kinds.map((item) => (
                 <option key={item.kind} value={item.kind}>
-                  {t(item.label)}
+                  {clinicalTask(item.kind, t)}
                 </option>
               )))}
             </Select>
@@ -318,12 +319,12 @@ function JobList() {
               columns={[
                 {
                   key: 'kind',
-                  label: '类型',
+                  label: '模型版本',
                   render: (row) => (
                     <div>
-                      <p className="font-medium text-ink">{t(row.kind_label ?? row.kind)}</p>
+                      <p className="font-medium text-ink">{modelLabel(row.kind, row.model_identity, t)}</p>
                       <p className="font-mono text-[11px] text-ink-300">
-                        {t(shortId(row.id))} · {t(row.kind)}
+                        {row.slide_id ? t('切片') + ' ' + shortId(row.slide_id) : t('任务') + ' ' + shortId(row.id)}
                       </p>
                     </div>
                   ),
@@ -359,12 +360,6 @@ function JobList() {
                       {row.actual_device?.workers && row.actual_device.workers.length > 1 ? ` × ${row.actual_device.workers.length}` : ''}
                     </span>
                   ),
-                },
-                {
-                  key: 'algorithm',
-                  label: '算法版本',
-                  className: 'w-28',
-                  render: (row) => <span className="font-mono text-xs text-ink-400">{row.algorithm_version || '—'}</span>,
                 },
                 {
                   key: 'created_at',

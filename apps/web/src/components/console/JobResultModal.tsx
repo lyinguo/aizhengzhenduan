@@ -1,3 +1,4 @@
+import { modelLabel } from '../../lib/clinicalPresentation'
 /** 任务结果弹窗：关键指标 + 明细表 + 叠加层清单 + 矢量产物说明。 */
 import { useCallback, useEffect, useState } from 'react'
 import { Download, ExternalLink } from 'lucide-react'
@@ -291,7 +292,7 @@ export function JobResultModal({
   return (
     <Modal
       open={Boolean(job)}
-      title={t(job ? `任务结果：${job.kind_label ?? job.kind}` : '任务结果')}
+      title={job ? modelLabel(job.kind, job.model_identity, t) : t('任务结果')}
       onClose={onClose}
       size="xl"
       footer={
@@ -317,10 +318,7 @@ export function JobResultModal({
       ) : data ? (
         <div className="space-y-5">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="pine">{t(String(summary.result_name ?? data.kind))}</Badge>
-            <span className="font-mono text-xs text-ink-400">
-              {String(summary.algorithm_version ?? data.algorithm_version ?? '—')}
-            </span>
+            <Badge tone="pine">{t('识别完成')}</Badge>
             <span className="font-mono text-xs text-ink-400">{t("设备")}{data.device?.backend==='rocm'?'AMD ROCm · '+(data.device.worker||'GPU'):t(data.device?.type ?? '—')}</span>
             <span className="font-mono text-xs text-ink-400">{t("坐标空间")}{t(data.coordinate_space)}</span>
           </div>

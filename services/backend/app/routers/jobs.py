@@ -36,6 +36,7 @@ from app.services.execution_devices import device_status
 from app.services.analysis_devices import choose_device, gpu_routes
 from app.services import tiles
 from app.services.interpretation import generate, slide_context
+from app.services.model_editions import version_identities
 from app.services.jobview import job_brief, job_result, read_vector
 from app.services.slide_io import dzi_max_level
 from app.services.slide_io import get_reader
@@ -153,8 +154,9 @@ def list_jobs(
         stmt = stmt.where(Job.slide_id == slide_id)
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     jobs = list(db.scalars(stmt.order_by(Job.created_at.desc()).offset(offset).limit(limit)))
+    identities = version_identities(db, (job.model_version_id for job in jobs))
     return {
-        "items": [{**job_brief(job), "kind_label": KIND_LABELS.get(job.kind, job.kind)} for job in jobs],
+        "items": [{**job_brief(job), "model_identity": identities.get(job.model_version_id), "kind_label": KIND_LABELS.get(job.kind, job.kind)} for job in jobs],
         "total": total,
         "limit": limit,
         "offset": offset,
@@ -402,6 +404,7 @@ def get_job(
     require_project_access(project_id, db, user)
     job = _get_job(db, project_id, job_id)
     payload = _brief_with_storage(db,job,user)
+    payload["model_identity"] = version_identities(db, [job.model_version_id]).get(job.model_version_id)
     payload["kind_label"] = KIND_LABELS.get(job.kind, job.kind)
     if job.state == "succeeded":
         payload["result_url"] = f"{settings.api_prefix}/projects/{project_id}/jobs/{job.id}/result"
@@ -503,6 +506,7 @@ def get_result(
     if job.state != "succeeded":
         raise AppError("RESULT_NOT_READY", "任务尚未成功发布结果", 409)
     payload = job_result(job, db)
+    payload["model_identity"] = version_identities(db, [job.model_version_id]).get(job.model_version_id)
     payload["artifact_dir"] = None
     payload["overlay_url"] = (
         f"{settings.api_prefix}/projects/{project_id}/jobs/{job.id}/overlay/{{z}}/{{x}}_{{y}}.png"

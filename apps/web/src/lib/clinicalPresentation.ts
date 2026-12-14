@@ -12,9 +12,7 @@ export function slideLabel(name: string, tags: string[] = []): string {
 }
 
 export function analysisName(kind: string, fallback = '分析结果'): string {
-  return ({ tissue_semantic: '组织分析', virtual_shg: '虚拟 SHG 成像', nuclei_segmentation: '细胞核分析',
-    virtual_her2: 'HER2 虚拟染色', tumor_heatmap: '肿瘤分析', fine_tissue: '结直肠组织分类',
-    lung_segmentation: '肺组织分割' } as Record<string, string>)[kind] || fallback
+  return presetTitles[modelCategory(kind)] ? clinicalTask(kind, text => text) : auxiliaryTitles[kind] || fallback
 }
 
 export function analysisSummary(kind: string): string {
@@ -29,6 +27,7 @@ export const presetTitles: Record<string, string> = {
   tissue_semantic: '组织分析', virtual_shg: '虚拟SHG成像', nuclei_segmentation: '细胞核分析',
   virtual_her2: 'HER2虚拟染色', tumor_heatmap: '肿瘤分析',
 }
+const auxiliaryTitles: Record<string, string> = { tissue_mask: '组织前景估计', similar_patches: '相似图块检索', patch_index: '图块嵌入索引' }
 const specialties: Record<string, [string, string]> = {
   fine_tissue: ['tissue_semantic', '结直肠九分类'],
   lung_segmentation: ['tumor_heatmap', '肺腺癌区域分割'],
@@ -39,8 +38,30 @@ type Translate = (text: string) => string
 export const modelCategory = (kind: string) => specialties[kind]?.[0] || kind
 
 export function clinicalTask(kind: string, t: Translate) {
-  const name = t(presetTitles[modelCategory(kind)] || (kind === 'patch_index' ? '相似图块检索' : '未分类模型'))
+  const name = t(presetTitles[modelCategory(kind)] || auxiliaryTitles[kind] || '未分类模型')
   return specialties[kind] ? name + ' · ' + t(specialties[kind][1]) : name
+}
+
+// One immutable weight can serve two different cards. The caller supplies the
+// task being displayed, never infer it from a name or model architecture.
+export interface ModelIdentity {
+  number?: string | null
+  version?: string | null
+  training_name?: string | null
+  task?: string | null
+  origin?: string
+  source?: string
+  preset?: boolean
+}
+
+export function modelLabel(kind: string, item: ModelIdentity | null | undefined, t: Translate) {
+  const title = presetTitles[modelCategory(kind)] ? clinicalTask(kind, t) : t(analysisName(kind, kind || '模型'))
+  if (!item) return title
+  const number = [item.number, item.version].find(n => /^v[1-9]\d*$/i.test(n || ''))?.toUpperCase()
+  const custom = item.training_name?.trim() || item.task?.trim()
+  const preset = item.origin === 'installed' || item.preset === true || item.source === 'pretrained'
+  const name = preset ? t('预置模型') : custom || (item.origin === 'published' || item.source === 'trained' || item.preset === false ? t('训练版本') : '')
+  return [title, number, name].filter(Boolean).join(' · ')
 }
 
 export function familyLabel(family: ModelFamily | undefined, t: Translate) {

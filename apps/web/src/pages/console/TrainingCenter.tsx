@@ -1,6 +1,6 @@
 import { trainingBases, trainingDataQuery, preferredRevision } from '../../lib/trainingData'
 import { evaluationUrl } from '../../lib/evaluationSelection'
-import { clinicalTask, trainingLabel, familyLabel, compareFamilies } from '../../lib/clinicalPresentation'
+import { clinicalTask, trainingLabel, modelLabel, compareFamilies } from '../../lib/clinicalPresentation'
 import FineTuneReport from '../../components/console/FineTuneReport'
 import { lifecycleState } from '../../lib/lifecycleState'
 import { useEffect, useState } from 'react'
@@ -355,8 +355,7 @@ export default function TrainingCenter() {
                   {!activeBase && <option value="" disabled>{t('请选择基础权重版本')}</option>}
                   {bases.map((v) => (
                     <option key={v.id} value={v.id}>
-                      {!simple && v.family ? familyLabel(v.family, t) + ' · ' : ''}{v.number || v.version}
-                      {v.original ? ' · ' + t('原始预置权重') : v.source === 'trained' ? ' · ' + t('历史训练权重') : ''}
+                      {modelLabel(kind, v.original ? {...v, preset:true} : v, t)}
                     </option>
                   ))}
                 </select>
@@ -440,7 +439,7 @@ export default function TrainingCenter() {
                 className={input}
                 aria-label={t('训练任务名称')}
                 maxLength={128}
-                placeholder={t('例如：组织分析第一轮')}
+                placeholder={t('例如 test-v1，系统会自动添加功能和版本号')}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
@@ -594,9 +593,7 @@ export default function TrainingCenter() {
                   key={r.id}
                   to={'/console/training/' + r.id}
                 >
-                  {r.config?.task_kind && <strong>{clinicalTask(r.config.task_kind, t)} · </strong>}
-                  {r.config?.version_number && <strong>{r.config.version_number} · </strong>}
-                  {r.name} · {r.config?.device === 'cuda' ? 'GPU' : 'CPU'} · {trainingState(r)} · 第 {r.epoch}/{r.total_epochs} 轮
+                  <strong translate="no">{modelLabel(r.kind || r.config?.task_kind || r.config?.lifecycle_kind, r, t)}</strong> · {r.config?.device === 'cuda' ? 'GPU' : 'CPU'} · {trainingState(r)} · 第 {r.epoch}/{r.total_epochs} 轮
                   <progress className="ml-3" value={r.progress || 0} max={1} />
                 </Link>
               ))}
@@ -611,11 +608,10 @@ export default function TrainingCenter() {
       {detail ? (
         <Card className="space-y-3">
           <h3>
-            {detail.name} · {detail.config.device === 'cuda' ? 'GPU' : 'CPU'} · {trainingState(detail)}
+            <span translate="no">{modelLabel(detail.kind || detail.config.task_kind || detail.config.lifecycle_kind, detail, t)}</span> · {detail.config.device === 'cuda' ? 'GPU' : 'CPU'} · {trainingState(detail)}
           </h3>
           <p className="text-sm">
-            {clinicalTask(detail.config.task_kind || detail.config.lifecycle_kind, t)}{' '}
-            · {t(modes[detail.config.mode] || detail.config.mode)}
+            {t(modes[detail.config.mode] || detail.config.mode)}
           </p>
           <Link className="text-sm text-pine-700" to={'/console/model-versions?model_id=' + detail.model_id}>
             {t('模型版本管理')}

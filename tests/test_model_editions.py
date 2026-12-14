@@ -192,3 +192,31 @@ def test_aliases_agree_across_dataset_catalog_and_versions(lifecycle_app):
     assert {r['model_id']:r['family'] for r in rows if r['kind']==kind}==families
     assert all(r['number']=='V1' and r['model_name']=='duplicate' for r in rows if r['model_id'] in ('a','b'))
     assert any(r['model_id']=='z' and r['number']=='V1' for r in rows)
+
+
+def test_one_version_identity_across_private_views_without_public_training_name(tmp_path, monkeypatch):
+    from app.services.model_editions import version_identities, run_identities
+    from app.services.model_catalog import catalog_payload
+    from app.models.lifecycle import ModelProfile
+
+    sessions, (rid, _) = setup(tmp_path, monkeypatch)
+    with sessions() as db:
+        run = db.get(TrainingRun, rid)
+        run.name = "test-v1"
+        model = db.get(MLModel, run.model_id)
+        version = ModelVersion(model_id=model.id, source="trained", version="trained-internal",
+                               training_run_id=rid)
+        db.add(version)
+        db.flush()
+        db.add(ModelEdition(model_id=model.id, run_id=rid, version_id=version.id, ordinal=6))
+        db.flush()
+        private = version_identities(db, [None, version.id, version.id])
+        assert private == {version.id: {"number": "V6", "training_name": "test-v1", "preset": False}}
+        assert version_identities(db, [version.id], public=True) == {version.id: {"number": "V6", "preset": False}}
+        assert version_identities(db, ["unknown"]) == {}
+        assert run_identities(db, [run])[rid]["number"] == "V6"
+        assert run_identities(db, [run])[rid]["kind"] == "tissue_semantic"
+        entry = catalog_payload(db, model, db.get(ModelProfile, model.id))["versions"][0]
+        assert entry["training_name"] == run.name and entry["number"] == "V6"
+        assert version.version == "trained-internal"
+        assert not db.dirty

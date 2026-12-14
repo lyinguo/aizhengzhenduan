@@ -70,12 +70,16 @@ def version_payload(version):
         'params':version.params_json,'dataset_id':version.dataset_id,'training_run_id':version.training_run_id,'metrics':version.metrics_json,'created_at':str(version.created_at)}
 def catalog_payload(db,model,p):
     editions={e.version_id:e for e in db.scalars(select(ModelEdition).where(ModelEdition.model_id==model.id))}
+    from app.services.model_editions import version_identities
+    versions = list(db.scalars(select(ModelVersion).where(ModelVersion.model_id == model.id)
+                               .order_by(ModelVersion.created_at.desc())))
+    names = version_identities(db, (v.id for v in versions))
     def describe(v):
         item=editions.get(v.id)
-        return {**version_payload(v),'number':item.number if item else None,
+        return {**version_payload(v), **names.get(v.id, {}),
                 'disease_tags':item.disease_tags if item else []}
     return {'id':model.id,'key':model.key,'name':model.name,'kind':p.kind,'task':model.task,'adapter':p.adapter,'contract':p.contract,
-      'source_url':model.source_url,'license':model.license,'versions':[describe(v) for v in db.scalars(select(ModelVersion).where(ModelVersion.model_id==model.id).order_by(ModelVersion.created_at.desc()))]}
+      'source_url':model.source_url,'license':model.license,'versions':[describe(v) for v in versions]}
 def check_version(db,id,device='cpu'):
     import torch,numpy as np
     version=db.get(ModelVersion,id)

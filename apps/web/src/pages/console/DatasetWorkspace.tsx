@@ -9,7 +9,7 @@ import { t, useI18n } from '../../lib/i18n'
 import DatasetImageUpload from '../../components/console/DatasetImageUpload'
 import { datasetNameError, parseDatasetLabels, datasetTrainingLink, requiresDatasetLabels } from '../../lib/datasetInput'
 import { formatDateTime } from '../../components/console/data-format'
-import { slideLabel, clinicalTask, trainingLabel, compareFamilies } from '../../lib/clinicalPresentation'
+import { slideLabel, clinicalTask, modelLabel, trainingLabel, compareFamilies } from '../../lib/clinicalPresentation'
 const input = 'w-full rounded-lg border border-sand-300 bg-white p-2 text-sm'
 
 export function datasetState(row: any) {
@@ -662,12 +662,12 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
           {usage?.training_runs.map((r: any) => (
             <div key={r.id} className="border-t border-sand-200 pt-2">
               <Link className="text-pine-700" to={'/console/training/' + r.id}>
-                {r.name}
+                {modelLabel(r.kind || detail.kind, r, t)}
               </Link>{' '}
               · {detail.revisions.find((v: any) => v.id === r.revision_id)?.version || t('未记录版本')} ·{' '}
               {t(lifecycleState(r.state))}
               <p className="text-xs text-ink-500">
-                {trainingLabel(detail.kind, models.find((m) => m.id === r.model_id)?.family, t)} · {formatDateTime(r.created_at)}
+                {formatDateTime(r.created_at)}
               </p>
             </div>
           ))}
@@ -675,7 +675,7 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
             const model = models.find(m => m.versions.some((version: any) => version.id === v.id))
             const version = model?.versions.find((item: any) => item.id === v.id)
             return <p key={v.id}>
-              {trainingLabel(detail.kind, model?.family, t)} · {version?.number || t('模型版本')} · {t(lifecycleState(v.status))}
+              {modelLabel(detail.kind, version || v, t)} · {t(lifecycleState(v.status))}
             </p>
           })}
         </Card>

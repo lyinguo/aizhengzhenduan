@@ -9,7 +9,7 @@ import ProjectPanel from './ProjectPanel'
 import ReportPanel from './ReportPanel'
 import IntensityDistribution from './IntensityDistribution'
 import type { HistoryEntry } from './resultSelection'
-import { analysisName, slideLabel } from '../lib/clinicalPresentation'
+import { analysisName, modelLabel, slideLabel } from '../lib/clinicalPresentation'
 import { isAnalysisBusy } from './analysisRequest'
 import { resultLegend, statisticClassKey } from './layerSelection'
 import {
@@ -89,15 +89,6 @@ interface RightPanelProps {
   onExportJob: () => void
   exporting: boolean
   onCollapse?: () => void
-}
-
-const KIND_LABEL: Record<string, string> = {
-  tissue_mask: '组织前景估计',
-  tissue_semantic: '组织语义分割',
-  tumor_heatmap: '肿瘤分布热图',
-  nuclei_segmentation: '细胞核分割与分型',
-  similar_patches: '相似图块检索',
-  patch_index: '图块嵌入索引',
 }
 
 function describeScope(result: JobResult): string {
@@ -347,7 +338,7 @@ function StatsTab({ result, visibleClasses, onSelectClass, intensityRange, onSel
     return (
       <div className="space-y-4">
         <div className="rounded-xl border border-sand-300/70 bg-white px-3 py-2">
-          <p className="lamina-label">{t(summary.result_name || '类别分布')}</p>
+          <p className="lamina-label">{modelLabel(kind, result.model_identity, t)}</p>
           {kind !== 'tumor_heatmap' && <StatRow label={t(kind === 'lung_segmentation' ? '已分类标签像素' : kind === 'fine_tissue' ? '已分类图块' : '组织网格')} value={formatInt(summary.tissue_cells)} />}
           <StatRow label={t(kind === 'tumor_heatmap' ? '已保存热图网格（含零值）' : kind === 'lung_segmentation' ? '有效标签像素' : kind === 'fine_tissue' ? '有效图块' : '有效网格')} value={formatInt(summary.valid_cells)} />
           {t(kind === 'tumor_heatmap' ? (
@@ -363,9 +354,7 @@ function StatsTab({ result, visibleClasses, onSelectClass, intensityRange, onSel
           {summary.model?.training_data?.demo_only && (
             <StatRow label={t('训练样例')} value={t(summary.model.training_data.name || '—')} />
           )}
-          <StatRow label={t('算法')} value={summary.algorithm_version || '—'} />
-          <StatRow label={t('模型')} value={summary.model?.name || summary.model?.arch || '—'} />
-          <StatRow label={t('版本')} value={summary.model?.version || '—'} />
+          <StatRow label={t('模型版本')} value={modelLabel(kind, result.model_identity, t)} />
           <StatRow label={t('阳性类别')} value={summary.positive_label || '—'} />
           <p className="mt-2 text-xs text-ink-500">{t(summary.value_contract?.source === 'patch_classifier_softmax_uint8'
             ? '本结果来自本机图块分类器，数值为目标类别softmax分数乘255后取整；不是TCGACancerMaps原始结果，也不是已校准的患癌概率。'
@@ -666,7 +655,7 @@ function RoiTab({
           results.map((item) => (
             <div key={item.job_id} className="rounded-xl border border-sand-300/70 bg-white px-3 py-2">
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-xs font-medium text-ink">{t(KIND_LABEL[item.kind] || item.kind)}</span>
+                <span className="text-xs font-medium text-ink">{modelLabel(item.kind, item.model_identity, t)}</span>
                 <span className="font-mono text-[10px] text-ink-400">
                   {t(item.overlay ? '叠加层' : '')}
                   {t(item.overlay && item.vector ? ' · ' : '')}
@@ -852,11 +841,11 @@ export default function RightPanel({
               <button type="button" aria-pressed={current} disabled={current} onClick={() => onSelectResult(item.job_id)}
                 className="block w-full rounded-xl p-3 text-left text-xs enabled:hover:bg-sand-100 disabled:cursor-default">
                 <span className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-ink">{t(analysisName(item.kind, model?.title))} · {t('结果')} {version}</span>
+                  <span className="font-semibold text-ink">{modelLabel(item.kind, item.model_identity, t)}</span>
                   {current ? <span className="shrink-0 font-medium text-pine-700">{t('当前查看')}</span> : <ChevronRight className="h-4 w-4 shrink-0 text-ink-400" />}
                 </span>
                 <span className="mt-2 block text-ink-500">
-                  {created || t('时间未知')} · {!scope || scope.type === 'whole_slide' ? t('整张切片') : t('局部 ROI')}
+                  {t('结果序号')} {version.replace(/^V/, '')} · {created || t('时间未知')} · {!scope || scope.type === 'whole_slide' ? t('整张切片') : t('局部 ROI')}
                 </span>
               </button>
               {current && isProject ? <div className="px-3 pb-3">

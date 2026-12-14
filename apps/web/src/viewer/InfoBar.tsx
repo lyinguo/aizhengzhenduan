@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { ArrowLeft, Download, PanelRightOpen, FileText } from 'lucide-react'
 import { Badge, Button, Select } from '../components/ui'
 import { deviceLabel } from './format'
-import { analysisName, slideLabel } from '../lib/clinicalPresentation'
+import { analysisName, modelLabel, slideLabel } from '../lib/clinicalPresentation'
 import type { JobResult, ShowcaseModel, SlideOption, ViewerMode, ViewerSlide } from './types'
 // localized-interface-v1
 import { t, useI18n } from "../lib/i18n"
@@ -61,8 +61,9 @@ export default function InfoBar({
           ) : null)}
         </div>
         <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-ink-400">
-          <span className="truncate" title={result?.algorithm_version || undefined}>
-            {t(analysisName(result?.kind || model?.kind || '', model?.title || '未选择模型'))}
+          <span className="truncate" translate="no" title={result?.model_identity ? modelLabel(result.kind, result.model_identity, t) : undefined}>
+            {result?.model_identity ? modelLabel(result.kind, result.model_identity, t)
+              : t(analysisName(result?.kind || model?.kind || '', model?.title || '未选择模型'))}
           </span>
         </div>
       </div>

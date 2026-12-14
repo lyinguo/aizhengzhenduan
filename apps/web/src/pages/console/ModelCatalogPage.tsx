@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ModelShowcase } from '../../components/portal/ModelShowcase'
-import { clinicalTask, trainingLabel } from '../../lib/clinicalPresentation'
+import { clinicalTask, trainingLabel, modelLabel } from '../../lib/clinicalPresentation'
 import { lifecycleState } from '../../lib/lifecycleState'
 import { evaluationUrl } from '../../lib/evaluationSelection'
 import { api } from '../../lib/api'
@@ -20,7 +20,7 @@ function TraceSummary({ row, records }: { row: Edition; records: Map<string, Edi
       {row.task && <><dt>{t('训练任务')}</dt><dd translate="no">{row.task}</dd></>}
       {row.preset && <><dt>{t('版本来源')}</dt><dd>{t('原始预置权重')}</dd></>}
       {base && <><dt>{t('基础权重版本')}</dt><dd>
-        {base.model_id !== row.model_id && trainingLabel(base.kind || '', base.family, t) + ' · '}{base.number}
+        {modelLabel(base.kind || '', base, t)}
       </dd></>}
       {dataset && <><dt>{t('数据集')}</dt><dd translate="no">{dataset}</dd></>}
       {modes[config.mode] && <><dt>{t('训练方式')}</dt><dd>{t(modes[config.mode])}</dd></>}
@@ -246,7 +246,7 @@ function CatalogRecords({ modelId, requestedKind }: { modelId?: string; requeste
               model.versions.map((v: any) => (
                 <div className="space-y-2 rounded-lg border border-sand-300 p-3" key={v.id}>
                   <p>
-                    <strong>{v.number || v.version}</strong> ·{' '}
+                    <strong translate="no">{modelLabel(v.params?.lifecycle_kind || model.kind, v, t)}</strong> ·{' '}
                     {t(
                       (
                         {

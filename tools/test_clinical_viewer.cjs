@@ -38,7 +38,7 @@ for(const mode of ['demo','project']){
  const tabs=elements.filter(e=>e.props.role==='tab')
  assert.equal(tabs.length,5)
  assert.equal(elements.some(e=>e.type==='select'),false)
- assert.deepEqual(tabs.map(row=>row.props.children.props.children[0].props.children),['组织分析','虚拟 SHG 成像','细胞核分析','HER2 虚拟染色','肿瘤分析'])
+ assert.deepEqual(tabs.map(row=>row.props.children.props.children[0].props.children),['组织分析','虚拟SHG成像','细胞核分析','HER2虚拟染色','肿瘤分析'])
  assert.equal(tabs[0].props.disabled,mode==='demo')
  if(mode==='project'){
   tabs.forEach(tab=>tab.props.onClick())

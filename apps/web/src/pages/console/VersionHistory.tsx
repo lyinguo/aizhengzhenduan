@@ -4,7 +4,7 @@ import { Button, Card, ErrorNotice, SectionTitle } from '../../components/ui'
 import { api } from '../../lib/api'
 import { t, useI18n } from '../../lib/i18n'
 import { lifecycleState } from '../../lib/lifecycleState'
-import { type ModelFamily, clinicalTask, compareFamilies, modelCategory, trainingLabel } from '../../lib/clinicalPresentation'
+import { type ModelFamily, modelLabel, clinicalTask, compareFamilies, modelCategory, trainingLabel } from '../../lib/clinicalPresentation'
 import { coreKinds } from '../../lib/releaseSteps'
 import { evaluationUrl } from '../../lib/evaluationSelection'
 
@@ -46,12 +46,6 @@ function editionKinds(row: Edition) {
 
 const kindName = (kind: string) => clinicalTask(kind, t)
 const byVersion = (a: Edition, b: Edition) => a.number.localeCompare(b.number, 'en', { numeric: true })
-const versionType = (row: Edition) => {
-  if (row.preset_kinds?.length || (row.preset && row.number === 'V1')) return t('原始版本')
-  if (row.preset) return t('预置版本')
-  return t(row.version_id ? '训练版本' : '训练任务')
-}
-
 // This grouping is for browsing only. Training, review and release keep the exact task and model IDs.
 const category = modelCategory
 const purpose: Record<string, string> = {
@@ -214,8 +208,9 @@ function Scores({ row }: { row: Edition }) {
   )
 }
 
-function VersionRow({ row, same, tags, busy, checkedDigest, reload, check, archive }: {
+function VersionRow({ row, taskKind, same, tags, busy, checkedDigest, reload, check, archive }: {
   row: Edition
+  taskKind: string
   same?: string
   tags: string[]
   busy: boolean
@@ -228,11 +223,9 @@ function VersionRow({ row, same, tags, busy, checkedDigest, reload, check, archi
     <article className="border-t border-sand-200">
       <details className="text-xs">
         <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 py-3 hover:bg-sand-50">
-          <strong className="min-w-10 rounded-lg bg-pine-50 px-2 py-1.5 text-center text-sm text-pine-700">
-            {row.number}
+          <strong className="min-w-0 break-words text-sm text-pine-700" translate="no">
+            {modelLabel(taskKind, row, t)}
           </strong>
-          <span className="text-sm font-medium">{versionType(row)}</span>
-          {row.task?.trim() && <span className="max-w-48 truncate text-ink-500" title={row.task} translate="no">{row.task}</span>}
           {editionKinds(row).length > 1 && (
             <span className="text-ink-500">
               {editionKinds(row).map(kindName).join(' / ')}{t('共用')}
@@ -463,7 +456,7 @@ export default function VersionHistory() {
                     </Link>}
                   </div>
                   {group.map(row => (
-                    <VersionRow key={row.id} row={row} same={sameWeights(family, row)} tags={tags} busy={busy}
+                    <VersionRow key={row.id} row={row} taskKind={task} same={sameWeights(family, row)} tags={tags} busy={busy}
                       checkedDigest={row.version_id ? verified[row.version_id] : undefined}
                       reload={load} check={check} archive={archive} />
                   ))}

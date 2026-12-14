@@ -145,6 +145,49 @@ def model_families(db):
     return families
 
 
+def version_identities(db, version_ids, *, public=False):
+    """Batch-read presentation metadata only. Never index or renumber during polling."""
+    ids = {vid for vid in version_ids if vid}
+    if not ids:
+        return {}
+    query = (select(ModelVersion.id, ModelEdition.ordinal, ModelVersion.version,
+                    TrainingRun.name, ModelVersion.source, ModelVersion.params_json['runtime'],
+                    select(LocalPreset.kind).where(LocalPreset.version_id == ModelVersion.id).exists())
+             .outerjoin(ModelEdition, ModelEdition.version_id == ModelVersion.id)
+             .outerjoin(TrainingRun, TrainingRun.id == ModelVersion.training_run_id)
+             .where(ModelVersion.id.in_(ids)))
+    result = {}
+    for vid, seq, original, name, source, runtime, local in db.execute(query):
+        number = seq or ordinal(original)
+        # Installed checkpoints can be recorded as trained (e.g. the seed classifier).
+        preset = bool(local or source == "pretrained" or runtime)
+        result[vid] = {"number": f"V{number}" if number else None, "preset": preset}
+        if not public and not preset and name:
+            result[vid]["training_name"] = name
+    return result
+
+
+def run_identities(db, runs):
+    """Older runs predate task_kind and version_number in the training config."""
+    if not runs:
+        return {}
+    query = (select(TrainingRun.id, ModelEdition.ordinal, ModelProfile.kind)
+             .outerjoin(ModelEdition, ModelEdition.run_id == TrainingRun.id)
+             .outerjoin(ModelProfile, ModelProfile.model_id == TrainingRun.model_id)
+             .where(TrainingRun.id.in_([run.id for run in runs])))
+    indexed = {rid: (seq, kind) for rid, seq, kind in db.execute(query)}
+    bases = version_identities(db, ((r.config_json or {}).get("base_version_id") for r in runs))
+    result = {}
+    for run in runs:
+        config = run.config_json or {}
+        seq, kind = indexed.get(run.id, (None, None))
+        result[run.id] = {"number": f"V{seq}" if seq else config.get("version_number"),
+                          "kind": config.get("task_kind") or config.get("lifecycle_kind") or kind,
+                          "base_identity": bases.get(config.get("base_version_id")),
+                          "training_name": run.name}
+    return result
+
+
 def history(db):
     families = model_families(db)
     # Avoid loading dataset manifests, image data and unbounded logs into the list.

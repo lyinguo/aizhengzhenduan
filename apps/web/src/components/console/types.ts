@@ -203,6 +203,7 @@ export interface JobKindItem {
 }
 
 export interface JobBrief {
+  model_identity?: import('../../lib/clinicalPresentation').ModelIdentity | null
   lease_expired?: boolean
   id: string
   project_id: string
@@ -253,6 +254,7 @@ export interface OverlayManifest {
 }
 
 export interface JobResultPayload {
+  model_identity?: import('../../lib/clinicalPresentation').ModelIdentity | null
   job_id: string
   kind: string
   state: string

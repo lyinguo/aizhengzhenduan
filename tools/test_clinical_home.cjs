@@ -25,9 +25,9 @@ for (const [i,s] of slides.entries()) {
 }
 assert(shortTitles.includes('膀胱切片 · A0F0'))
 const types=compile('components/portal/types.ts',{'../../lib/api':{apiUrl:p=>'/api/v1'+p,withToken:p=>p}})
-const {ModelGrid}=compile('components/portal/ModelShowcase.tsx',{'../../lib/clinicalPresentation':labels,'../ui':ui,'../../lib/i18n':i18n,'../../lib/api':{},'./types':types,'./LocalPreset':compile('components/portal/LocalPreset.tsx',{'../ui':ui,'../../lib/i18n':i18n,'../../lib/api':{}})})
+const {ModelGrid}=compile('components/portal/ModelShowcase.tsx',{'../../lib/clinicalPresentation':labels,'../ui':ui,'../../lib/i18n':i18n,'../../lib/api':{},'./types':types,'./LocalPreset':compile('components/portal/LocalPreset.tsx',{'../../lib/clinicalPresentation':labels,'../ui':ui,'../../lib/i18n':i18n,'../../lib/api':{}})})
 const kinds=['tissue_semantic','virtual_shg','nuclei_segmentation','virtual_her2','tumor_heatmap']
-const items=kinds.map((kind,i)=>({kind,model_id:'id-'+i,version:'actual-'+i,status:'on_demand',
+const items=kinds.map((kind,i)=>({kind,model_id:'id-'+i,version:'actual-'+i,number:'V'+(i+1),status:'on_demand',
   examples:[{slide_id:'slide-'+i,job_id:'job-'+i,current:i!==3}]}))
 const renderCards=(items,manage=false)=>renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},
   React.createElement(ModelGrid,{items,manage})))
@@ -36,7 +36,8 @@ assert.equal((html.match(/<article/g)||[]).length,5)
 for (const label of ['组织分析','虚拟SHG成像','细胞核分析','HER2虚拟染色','肿瘤分析']) assert.ok(html.includes(label))
 for(const [i,kind] of kinds.entries()){
   assert.ok(html.includes('/viewer/slide-'+i+'?model='+kind+'&amp;analysis_job=job-'+i))
-  assert.ok(html.includes('actual-'+i))
+  assert.ok(!html.includes('actual-'+i))
+  assert.ok(html.includes('V'+(i+1)+' · 预置模型'))
 }
 assert.match(html,/待确认/);assert.match(html,/按需加载/);assert.match(html,/查看历史效果/)
 assert.doesNotMatch(html,/开始识别|重新识别|上传切片|管理模型|已加载|胃癌|甲状腺癌/)
@@ -111,3 +112,9 @@ assert.match(home,/<details id="data"/);assert.match(home,/if \(location.hash ==
 const locale=fs.readFileSync(path.join(root,'apps/web/src/lib/i18n-runtime.tsx'),'utf8')
 assert.match(locale,/function initialLocale\(\): Locale \{\s*return 'zh'/)
 console.log('PASS: compact Chinese home, five model cards and pinned result links, no repeated promotion, retained data disclosure and viewer route')
+
+const withTraining = [{...items[0],release_id:'trial',training_name:'test-v1',number:'V6'}, ...items.slice(1)]
+assert.match(renderCards(withTraining,true),/V6 · test-v1/)
+assert.doesNotMatch(renderCards(withTraining),/test-v1/)
+assert.equal(labels.modelLabel('fine_tissue',{number:'V3',training_name:'复核-1'},v=>v),'组织分析 · 结直肠九分类 · V3 · 复核-1')
+assert.equal(labels.modelLabel('virtual_shg',{version:'internal-cpu-123',preset:true},v=>v),'虚拟SHG成像 · 预置模型')

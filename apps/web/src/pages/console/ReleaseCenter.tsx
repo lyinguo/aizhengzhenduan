@@ -5,7 +5,7 @@ import { Button, Card, ErrorNotice, Modal, SectionTitle, Tabs } from '../../comp
 import { formatDateTime } from '../../components/console/data-format'
 import { t, useI18n } from '../../lib/i18n'
 import { lifecycleState } from '../../lib/lifecycleState'
-import { analysisName, slideLabel } from '../../lib/clinicalPresentation'
+import { clinicalTask, modelLabel, slideLabel } from '../../lib/clinicalPresentation'
 import { evaluationUrl } from '../../lib/evaluationSelection'
 import {
   actionBody,
@@ -19,7 +19,7 @@ import {
 } from '../../lib/releaseSteps'
 
 const input = 'mt-1 w-full min-w-0 rounded-lg border border-sand-300 bg-white p-2 text-sm'
-const label = (kind: string) => t(analysisName(kind, kind))
+const label = (kind: string) => clinicalTask(kind, t)
 const stageTitle = (row: any) =>
   t(
     row.state === 'listed'
@@ -28,9 +28,7 @@ const stageTitle = (row: any) =>
         ? '待检查'
         : lifecycleState(row.state),
   )
-const versionLabel = (v: any) => v?.number || v?.version || t('原始配置')
-const title = (v: any) =>
-  v ? [v.training_name || v.model_name || v.model?.name, versionLabel(v)].filter(Boolean).join(' · ') : t('原始配置')
+const title = (v: any, kind = v?.kind) => v ? modelLabel(kind, v, t) : t('原始配置')
 
 export default function ReleaseCenter() {
   const [search] = useSearchParams()
@@ -181,7 +179,7 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
       if (next === 'publish' || next === 'rollback' || (next === 'list' && canAnalyze(detail.kind))) setTab('history')
     })
   const rows = tab === 'todo' ? todo : history
-  const named = (row: any) => title(row)
+  const named = (row: any) => title(row, row.kind || detail?.kind || target?.kind)
   const showRecord = (row: any) => show(pendingRelease(row) ? 'todo' : 'history', row.id)
 
   const renderCurrent = (b: any) => {
@@ -190,11 +188,11 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
     return (
       <div key={b.kind} className="flex flex-wrap items-center gap-3 py-4">
         <div className="min-w-0 flex-1 basis-56">
-          <h3 className="font-semibold">{label(b.kind)}</h3>
+          <h3 className="break-words font-semibold" translate="no">{b.current ? title(record || b.current, b.kind) : label(b.kind)}</h3>
           {b.current && (
             <details className="mt-1 text-xs text-ink-500">
               <summary className="cursor-pointer">{t('版本详情')}</summary>
-              <p className="mt-2 break-words text-sm">{named(record || b.current)}</p>
+              <p className="mt-2 break-words text-sm">{b.current.model_name} · {b.current.version}</p>
             </details>
           )}
         </div>
@@ -371,8 +369,7 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
                       <option value="">{t('请选择模型版本')}</option>
                       {choices.map((v) => (
                         <option key={v.id} value={v.id}>
-                          {label(v.kind)} · {title(v)}
-                          {v.number && v.version !== v.number ? ' (' + v.version + ')' : ''}
+                          {title(v)}
                           {current(v.kind)?.current?.model_version_id === v.id ? ' · ' + t('正在使用') : ''}
                         </option>
                       ))}
@@ -383,7 +380,7 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
                       <div className="rounded-lg bg-sand-100 p-3">
                         <p>
                           {t('当前使用')} ·{' '}
-                          {current(target.kind)?.current ? named(current(target.kind).current) : t('原始配置')}
+                          {current(target.kind)?.current ? title(current(target.kind).current, target.kind) : t('原始配置')}
                         </p>
                         <p className="mt-1 break-words">
                           {t('申请版本')} · {title(target)}
@@ -448,7 +445,7 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
             <Card className="space-y-3 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="break-all text-base font-semibold">
-                  {label(detail.kind)} · {named(detail)}
+                  {named(detail)}
                 </h2>
                 <span>{activeId === detail.id ? t('正在使用') : stageTitle(detail)}</span>
               </div>
@@ -563,7 +560,7 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
                   }
                 >
                   <span className="min-w-0 flex-1 basis-48 break-words">
-                    {label(r.kind)} · {named(r)}
+                    {named(r)}
                   </span>
                   <span className="text-xs text-ink-500">{formatDateTime(r.created_at)}</span>
                   <span className="text-pine-700">

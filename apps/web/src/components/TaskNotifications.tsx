@@ -1,3 +1,4 @@
+import { modelLabel } from '../lib/clinicalPresentation'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Bell, CheckCheck, ExternalLink, RefreshCw, X } from 'lucide-react'
@@ -22,8 +23,7 @@ function storedSeen(user: string): string[] | null {
 
 // A slide keeps the same identifier across models and repeat analyses.
 function notificationTitle(item: TaskNotice) {
-  const model = item.kind === 'virtual_shg' ? 'H&E→SHG'
-    : item.kind === 'virtual_her2' ? 'H&E→HER2' : t(item.kind)
+  const model = modelLabel(item.kind, item.model_identity, t)
   return item.slide_id ? `${model} · ${t('切片')} ${item.slide_id.slice(0, 8)}` : model
 }
 

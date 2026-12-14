@@ -94,7 +94,10 @@ async function test(){
  uiFeed.interrupted[0].slide_id=slideA
  Object.assign(uiFeed,{gpu_worker_limit:4,running_count:2,queued_count:1})
  uiFeed.active_count=uiFeed.active.length
- const imports={react:{...React,useContext:()=>({feed:uiFeed,error:feedError,authenticated:true}),useState:initial=>[hook++===0?true:initial,()=>{}],useEffect:()=>{}},
+ uiFeed.items[1].model_identity={number:'V6',training_name:'test-v1'}
+ const labels={exports:{}}
+ vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,'apps/web/src/lib/clinicalPresentation.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,labels)
+ const imports={'../lib/clinicalPresentation':labels.exports,react:{...React,useContext:()=>({feed:uiFeed,error:feedError,authenticated:true}),useState:initial=>[hook++===0?true:initial,()=>{}],useEffect:()=>{}},
   '../lib/api':{api:{},tokenStore:{get:()=>null}},'../lib/i18n':{t:value=>value,useI18n:()=>({locale:'zh'})},'./ui':{pushToast:()=>{}},'../lib/taskNotifications':scope.exports}
  const componentScope={exports:{},window:{isSecureContext:false},require:name=>Object.hasOwn(imports,name)?imports[name]:require(path.join(modules,name))}
  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,'apps/web/src/components/TaskNotifications.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,componentScope)
@@ -108,11 +111,11 @@ async function test(){
  assert.ok(html.includes('analysis_job='+uiFeed.active[0].id))
  assert.match(html,/analysis_job=failed/)
  const visible=html.replace(/<[^>]+>/g,'')
- assert.doesNotMatch(visible,/2bf4c1c7|b245ea81|virtual_her2|virtual_shg|虚拟染色|aaaaaaaa-0000|bbbbbbbb-0000/)
- assert.match(visible,/H&amp;E→HER2 · 切片 aaaaaaaa/)
- assert.match(visible,/H&amp;E→SHG · 切片 aaaaaaaa/)
- assert.match(visible,/H&amp;E→SHG · 切片 bbbbbbbb/)
- assert.match(visible,/tissue_semantic · 切片 bbbbbbbb/)
+ assert.doesNotMatch(visible,/2bf4c1c7|b245ea81|virtual_her2|virtual_shg|aaaaaaaa-0000|bbbbbbbb-0000/)
+ assert.match(visible,/HER2虚拟染色 · 切片 aaaaaaaa/)
+ assert.match(visible,/虚拟SHG成像 · 切片 aaaaaaaa/)
+ assert.match(visible,/虚拟SHG成像 · 切片 bbbbbbbb/)
+ assert.match(visible,/组织分析 · V6 · test-v1 · 切片 bbbbbbbb/)
  assert.equal(visible.split(' · 切片 ').length-1,4,'no fake slide label when slide_id is missing')
  assert.match(visible,/任务心跳已过期/)
  assert.match(visible,/提交时间/)
@@ -138,7 +141,7 @@ async function test(){
   componentScope.announce(item)
   const notice=desktop.at(-1)
   const state=taskStateLabel(item.state)
-  const title=item.state==='failed'?'tissue_semantic · 切片 bbbbbbbb':'H&E→HER2 · 切片 aaaaaaaa'
+  const title=item.state==='failed'?'组织分析 · V6 · test-v1 · 切片 bbbbbbbb':'HER2虚拟染色 · 切片 aaaaaaaa'
   assert.deepEqual(toasts.at(-1),[state+' · '+title,item.state==='failed'?'error':'success'])
   assert.equal(notice.title,state)
   assert.equal(notice.body,title)

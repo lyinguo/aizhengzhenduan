@@ -1,3 +1,4 @@
+import { modelLabel } from '../../lib/clinicalPresentation'
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { t } from '../../lib/i18n'
@@ -6,6 +7,7 @@ import { Button, ErrorNotice, Modal, Spinner } from '../ui'
 interface Config {
   directory: string
   root: string
+  number?: string | null
   version_id: string
   version: string
   model: string
@@ -51,7 +53,7 @@ export function LocalPreset({kind, title, close}: {kind: string, title: string, 
   return <Modal open title={title + ' · ' + t('本地加载')} onClose={() => { if (!loading) close() }}>
     {!config && !error ? <Spinner /> : null}
     {config && <form className="space-y-4 text-sm" onSubmit={e => {e.preventDefault(); void load()}}>
-      <p className="break-all">{config.model} · {config.version}</p>
+      <p className="break-all">{modelLabel(kind, {...config, preset:true}, t)}</p>
       <label className="block font-medium">{t('模型本地路径')}
         <input required maxLength={512} disabled={loading} value={directory} onChange={e => {setDirectory(e.target.value); setError(undefined)}}
           className="mt-2 block w-full rounded-lg border border-sand-300 p-2.5 font-mono text-sm" />

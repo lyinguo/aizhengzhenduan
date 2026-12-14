@@ -80,6 +80,7 @@ export interface OverlayManifest {
 export type ResultSummary = Record<string, any>
 
 export interface JobResult {
+  model_identity?: import('../lib/clinicalPresentation').ModelIdentity | null
   model_version_id?: string | null
   job_id: string
   created_at?: string
@@ -210,6 +211,7 @@ export interface JobKindItem {
 }
 
 export interface JobBrief {
+  model_identity?: import('../lib/clinicalPresentation').ModelIdentity | null
   model_version_id?: string | null
   reused?: boolean
   lease_expired?: boolean
@@ -317,11 +319,11 @@ export interface ViewerSource {
 
 /** showcase_models 不可用时的兜底页签（kind 与后端一致）。 */
 export const DEFAULT_MODELS: ShowcaseModel[] = [
-  { key: 'semantic', title: '组织语义分割', subtitle: 'patch_classifier', badge: 'SEMANTIC SEGMENTATION', kind: 'tissue_semantic' },
-  { key: 'shg', title: '虚拟 SHG 成像', subtitle: 'UW-LOCI H&E-to-SHG', badge: 'VIRTUAL SHG', kind: 'virtual_shg' },
-  { key: 'nuclei', title: '细胞核分割与分型', subtitle: 'nuclei_sam@1.0.0', badge: 'NUCLEI INSTANCE', kind: 'nuclei_segmentation' },
-  { key: 'her2', title: 'HER2 虚拟染色', subtitle: 'BCI Attention-U-Net', badge: 'VIRTUAL HER2', kind: 'virtual_her2' },
-  { key: 'tumor', title: '肿瘤分布热图', subtitle: 'patch_classifier', badge: 'TUMOR MAP', kind: 'tumor_heatmap' },
+  { key: 'semantic', title: '组织分析', subtitle: 'patch_classifier', badge: 'SEMANTIC SEGMENTATION', kind: 'tissue_semantic' },
+  { key: 'shg', title: '虚拟SHG成像', subtitle: 'UW-LOCI H&E-to-SHG', badge: 'VIRTUAL SHG', kind: 'virtual_shg' },
+  { key: 'nuclei', title: '细胞核分析', subtitle: 'nuclei_sam@1.0.0', badge: 'NUCLEI INSTANCE', kind: 'nuclei_segmentation' },
+  { key: 'her2', title: 'HER2虚拟染色', subtitle: 'BCI Attention-U-Net', badge: 'VIRTUAL HER2', kind: 'virtual_her2' },
+  { key: 'tumor', title: '肿瘤分析', subtitle: 'patch_classifier', badge: 'TUMOR MAP', kind: 'tumor_heatmap' },
 ]
 
 /** Auxiliary implementations remain usable in analysis/history, not new perspectives. */
@@ -329,8 +331,8 @@ export const ANALYSIS_MODELS: ShowcaseModel[] = [
   ...DEFAULT_MODELS,
   { key: 'tissue', title: '组织前景估计', subtitle: 'tissue_mask@1.0.0', badge: 'TISSUE FOREGROUND', kind: 'tissue_mask' },
   { key: 'similar', title: '相似图块检索', subtitle: 'similar_patches@1.0.0', badge: 'SIMILAR PATCHES', kind: 'similar_patches' },
-  { key: 'lung', title: '肺腺癌区域分割（研究基线）', subtitle: 'Lamina Lung U-Net', badge: 'LUAD SEGMENTATION', kind: 'lung_segmentation' },
-  { key: 'fine', title: '九类结直肠组织分类', subtitle: 'PathMNIST ResNet18', badge: '9-CLASS TISSUE', kind: 'fine_tissue' },
+  { key: 'lung', title: '肿瘤分析 · 肺腺癌区域分割', subtitle: 'Lamina Lung U-Net', badge: 'LUAD SEGMENTATION', kind: 'lung_segmentation' },
+  { key: 'fine', title: '组织分析 · 结直肠九分类', subtitle: 'PathMNIST ResNet18', badge: '9-CLASS TISSUE', kind: 'fine_tissue' },
 ]
 
 /** 参与展示的结果类型（patch_index 等中间产物不进入页签）。 */

@@ -71,7 +71,9 @@ def describe(db, kind):
     row = db.get(LocalPreset, kind)
     if row and row.version_id != version.id:
         row = None
-    return {"version_id": version.id, "version": version.version, "model": spec["model"],
+    from app.services.model_editions import version_identities
+    return {**version_identities(db, [version.id], public=True).get(version.id, {}),
+            "version_id": version.id, "version": version.version, "model": spec["model"],
             "root": str(root()), "directory": row.directory if row else str(root() / kind),
             "checked_at": row.checked_at.isoformat() + "Z" if row else None,
             "evidence": row.evidence if row else None}

@@ -18,7 +18,7 @@ for(const kind of ['nuclei_segmentation','virtual_shg','virtual_her2']){
  assert.equal(steps.pendingRelease({kind,state:'listed'}),true)
 }
 const model = {name:'模型 A',kind:'tissue_semantic',versions:[
- {id:'a',weights_state:'verified-local',version:'v2'}, {id:'b',weights_state:'missing'},
+ {id:'a',weights_state:'verified-local',version:'v2',number:'V6',training_name:'test-v1'}, {id:'b',weights_state:'missing'},
  {id:'c',weights_state:'verified-local',status:'archived'}]}
 const results=['a','b','c'].map(model_version_id=>({model_version_id,state:'passed',policy:{request_sequence:1}}))
 assert.equal(steps.candidates([model],results,'portal_demo').length,1)
@@ -53,7 +53,7 @@ assert.match(show('current'),/预置模型/)
 assert.doesNotMatch(show('current'),/raw-secret-hash|发布说明|审核通过|恢复上一版本/)
 assert.match(show('apply'),/去评估/)
 scope.evaluations=results
-assert.match(show('apply'),/模型 A/)
+assert.match(show('apply'),/组织分析 · V6 · test-v1/)
 for(const env of ['portal_demo','production']){
  const form=show('apply','?version=a&environment='+env)
  assert.match(form,/提交上架申请/)

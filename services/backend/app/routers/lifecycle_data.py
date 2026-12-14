@@ -232,7 +232,10 @@ def source_slides(db:DB,user:Admin):
 @router.get('/datasets/{id}/usage')
 def usage(id:str,db:DB,user:Admin):
     get_dataset(db,id)
-    return {'training_runs':[{'id':r.id,'created_at':str(r.created_at),'model_id':r.model_id,'name':r.name,'state':r.state,'revision_id':(r.config_json or {}).get('dataset_revision_id')} for r in db.scalars(select(TrainingRun).where(TrainingRun.dataset_id==id))],
+    from app.services.model_editions import run_identities
+    runs = list(db.scalars(select(TrainingRun).where(TrainingRun.dataset_id == id)))
+    names = run_identities(db, runs)
+    return {'training_runs':[{**names[r.id], 'id':r.id,'created_at':str(r.created_at),'model_id':r.model_id,'name':r.name,'state':r.state,'revision_id':(r.config_json or {}).get('dataset_revision_id')} for r in runs],
      'model_versions':[{'id':v.id,'version':v.version,'status':v.status} for v in db.scalars(select(ModelVersion).where(ModelVersion.dataset_id==id))]}
 
 @router.get("/datasets/{id}/samples")
