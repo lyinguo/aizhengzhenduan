@@ -25,7 +25,7 @@ for (const [i,s] of slides.entries()) {
 }
 assert(shortTitles.includes('膀胱切片 · A0F0'))
 const types=compile('components/portal/types.ts',{'../../lib/api':{apiUrl:p=>'/api/v1'+p,withToken:p=>p}})
-const {ModelGrid}=compile('components/portal/ModelShowcase.tsx',{'../ui':ui,'../../lib/i18n':i18n,'../../lib/api':{},'./types':types,'./LocalPreset':compile('components/portal/LocalPreset.tsx',{'../ui':ui,'../../lib/i18n':i18n,'../../lib/api':{}})})
+const {ModelGrid}=compile('components/portal/ModelShowcase.tsx',{'../../lib/clinicalPresentation':labels,'../ui':ui,'../../lib/i18n':i18n,'../../lib/api':{},'./types':types,'./LocalPreset':compile('components/portal/LocalPreset.tsx',{'../ui':ui,'../../lib/i18n':i18n,'../../lib/api':{}})})
 const kinds=['tissue_semantic','virtual_shg','nuclei_segmentation','virtual_her2','tumor_heatmap']
 const items=kinds.map((kind,i)=>({kind,model_id:'id-'+i,version:'actual-'+i,status:'on_demand',
   examples:[{slide_id:'slide-'+i,job_id:'job-'+i,current:i!==3}]}))

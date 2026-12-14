@@ -1,6 +1,6 @@
 import { trainingBases, trainingDataQuery, preferredRevision } from '../../lib/trainingData'
 import { evaluationUrl } from '../../lib/evaluationSelection'
-import { analysisName } from '../../lib/clinicalPresentation'
+import { clinicalTask, trainingLabel, familyLabel, compareFamilies } from '../../lib/clinicalPresentation'
 import FineTuneReport from '../../components/console/FineTuneReport'
 import { lifecycleState } from '../../lib/lifecycleState'
 import { useEffect, useState } from 'react'
@@ -171,15 +171,15 @@ export default function TrainingCenter() {
   const model = models.find((m) => m.id === activeId),
     detail = runs.find((r) => r.id === runId)
   const trainable = models.filter(
-    (m) => m.kind === (kind === 'tumor_heatmap' ? 'tissue_semantic' : kind) && m.contract.training_modes.length,
-  )
+    (m) => (m.kind === kind || (kind === 'tumor_heatmap' && m.kind === 'tissue_semantic')) && m.contract.training_modes.length,
+  ).sort(compareFamilies)
   const maxBatch = model?.contract.max_batch_size || 128
   const allowed: string[] = (model?.contract.training_modes || []).filter(
     (m: string) => !simple || m !== 'scratch',
   )
   const activeMode = allowed.includes(mode) ? mode : allowed.find((m) => m !== 'scratch') || allowed[0] || ''
 
-  const classes = Array.from(new Set([...presets.map((p) => p.kind), ...models.map((m) => m.kind)]))
+  const classes = Array.from(new Set([...presets.map((p) => p.kind), ...models.filter(m => m.contract.training_modes.length).map((m) => m.kind)]))
   const fields: Record<string, string> = {
     epochs: '训练轮次',
     batch_size: '每批样本数',
@@ -275,7 +275,7 @@ export default function TrainingCenter() {
                       setMode('head')
                     }}
                   >
-                    <strong>{t(p.name)}</strong>
+                    <strong>{clinicalTask(p.kind, t)}</strong>
                     <span className="mt-1 block truncate text-xs" title={p.version}>
                       {t(p.version ? '预置权重' : '待加载')}
                     </span>
@@ -310,16 +310,16 @@ export default function TrainingCenter() {
                   >
                     {classes.map((k) => (
                       <option key={k} value={k}>
-                        {t(analysisName(k, k))}
+                        {clinicalTask(k, t)}
                       </option>
                     ))}
                   </select>
                 </label>
                 <label>
-                  {t('选择预置模型')}
+                  {t('训练模型')}
                   <select
                     className={input}
-                    aria-label={t('选择预置模型')}
+                    aria-label={t('训练模型')}
                     value={modelId}
                     onChange={(e) => {
                       setModelId(e.target.value)
@@ -331,16 +331,17 @@ export default function TrainingCenter() {
                     <option value="">请选择模型</option>
                     {trainable.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.name.trim().split(/[\\/]/).pop()} · {m.adapter}
-                        {trainable.filter((other) => other.name === m.name).length > 1
-                          ? ' · ' + m.id.slice(0, 6)
-                          : ''}
+                        {trainingLabel(kind, m.family, t)}
                       </option>
                     ))}
                   </select>
                 </label>
               </>
             )}
+            {!simple && model && <details className="col-span-full break-all text-xs text-ink-500">
+              <summary className="cursor-pointer">{t('模型技术信息')}</summary>
+              <p translate="no">{model.name} · {model.adapter}</p>
+            </details>}
             {activeMode !== 'scratch' && (
               <label>
                 {t('基础权重版本')}
@@ -354,7 +355,7 @@ export default function TrainingCenter() {
                   {!activeBase && <option value="" disabled>{t('请选择基础权重版本')}</option>}
                   {bases.map((v) => (
                     <option key={v.id} value={v.id}>
-                      {simple ? '' : v.model_name + ' · '}{v.number || v.version}
+                      {!simple && v.family ? familyLabel(v.family, t) + ' · ' : ''}{v.number || v.version}
                       {v.original ? ' · ' + t('原始预置权重') : v.source === 'trained' ? ' · ' + t('历史训练权重') : ''}
                     </option>
                   ))}
@@ -545,7 +546,10 @@ export default function TrainingCenter() {
               </p>
             )}
           </details>
-          <p className="text-xs text-ink-500">{t('训练生成独立版本，保留原权重。完成后可用测试集评估。')}</p>
+          <p className="text-xs text-ink-500">
+            {model && <strong>{t('保存到')} {trainingLabel(kind, model.family, t)}。 </strong>}
+            {t('训练生成独立版本，保留原权重。完成后可用测试集评估。')}
+          </p>
           {problem && (selectedRevision || !query) && (
             <p role="status" className="text-ink-500">
               {t(problem)}
@@ -590,6 +594,7 @@ export default function TrainingCenter() {
                   key={r.id}
                   to={'/console/training/' + r.id}
                 >
+                  {r.config?.task_kind && <strong>{clinicalTask(r.config.task_kind, t)} · </strong>}
                   {r.config?.version_number && <strong>{r.config.version_number} · </strong>}
                   {r.name} · {r.config?.device === 'cuda' ? 'GPU' : 'CPU'} · {trainingState(r)} · 第 {r.epoch}/{r.total_epochs} 轮
                   <progress className="ml-3" value={r.progress || 0} max={1} />
@@ -609,11 +614,7 @@ export default function TrainingCenter() {
             {detail.name} · {detail.config.device === 'cuda' ? 'GPU' : 'CPU'} · {trainingState(detail)}
           </h3>
           <p className="text-sm">
-            {t(
-              presets.find((p) => p.kind === detail.config.task_kind)?.name ||
-                detail.config.adapter ||
-                detail.phase,
-            )}{' '}
+            {clinicalTask(detail.config.task_kind || detail.config.lifecycle_kind, t)}{' '}
             · {t(modes[detail.config.mode] || detail.config.mode)}
           </p>
           <Link className="text-sm text-pine-700" to={'/console/model-versions?model_id=' + detail.model_id}>

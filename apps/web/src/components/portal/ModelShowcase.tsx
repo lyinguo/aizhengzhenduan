@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { presetTitles } from '../../lib/clinicalPresentation'
 import { LocalPreset } from './LocalPreset'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Boxes, CircleDot, Droplets, Layers, Radio, ScanLine } from 'lucide-react'
@@ -8,11 +9,11 @@ import { slideThumbnailUrl } from './types'
 import { t, useI18n } from '../../lib/i18n'
 
 const presentation = {
-  tissue_semantic: { title: '组织分析', summary: '查看组织分区与各类组织的面积占比。', icon: Layers, color: 'bg-blue-50 text-blue-700' },
-  virtual_shg: { title: '虚拟SHG成像', summary: '查看 H&E 切片的虚拟 SHG 图像与亮度分布。', icon: Radio, color: 'bg-violet-50 text-violet-700' },
-  nuclei_segmentation: { title: '细胞核分析', summary: '查看细胞核轮廓、分型和数量统计。', icon: Boxes, color: 'bg-sky-50 text-sky-700' },
-  virtual_her2: { title: 'HER2虚拟染色', summary: '对照原图查看 HER2 虚拟染色预测。', icon: Droplets, color: 'bg-amber-50 text-amber-800' },
-  tumor_heatmap: { title: '肿瘤分析', summary: '通过热图查看模型预测的肿瘤区域分布。', icon: ScanLine, color: 'bg-rose-50 text-rose-700' },
+  tissue_semantic: { title: presetTitles.tissue_semantic, summary: '查看组织分区与各类组织的面积占比。', icon: Layers, color: 'bg-blue-50 text-blue-700' },
+  virtual_shg: { title: presetTitles.virtual_shg, summary: '查看 H&E 切片的虚拟 SHG 图像与亮度分布。', icon: Radio, color: 'bg-violet-50 text-violet-700' },
+  nuclei_segmentation: { title: presetTitles.nuclei_segmentation, summary: '查看细胞核轮廓、分型和数量统计。', icon: Boxes, color: 'bg-sky-50 text-sky-700' },
+  virtual_her2: { title: presetTitles.virtual_her2, summary: '对照原图查看 HER2 虚拟染色预测。', icon: Droplets, color: 'bg-amber-50 text-amber-800' },
+  tumor_heatmap: { title: presetTitles.tumor_heatmap, summary: '通过热图查看模型预测的肿瘤区域分布。', icon: ScanLine, color: 'bg-rose-50 text-rose-700' },
 }
 
 const statuses = {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { trainingLabel, compareFamilies } from '../../lib/clinicalPresentation'
 import { api, apiFetch } from '../../lib/api'
 import { packageTemplate, uploadDataset } from '../../lib/datasetUpload'
 import { t } from '../../lib/i18n'
@@ -134,9 +135,9 @@ export function ModelMatch({match}:{match:any}) {
   return <Card className="space-y-2 text-sm">
     <h3 className="font-semibold">{t('模型匹配')} · {t(match.can_train?'可准备训练版本':'暂不可训练')}</h3>
     {common.map((message:string)=><p key={message} className="text-coral-600">{t(message)}</p>)}
-    {match.models.map((model:any)=><div className="flex flex-wrap justify-between gap-2 border-t border-sand-200 pt-2" key={model.id}>
-      <Link className="text-pine-700" to={'/console/catalog/'+model.id}>{model.name.trim().split(/[\\/]/).pop()}</Link>
-      <span className="text-xs text-ink-500">{model.trainable ? model.size+' px · '+model.normalization :
+    {match.models.slice().sort(compareFamilies).map((model:any)=><div className="flex flex-wrap justify-between gap-2 border-t border-sand-200 pt-2" key={model.id}>
+      <Link className="text-pine-700" to={'/console/catalog/'+model.id}>{trainingLabel(match.kind, model.family, t)}</Link>
+      <span className="text-xs text-ink-500">{model.trainable ? t('匹配') :
         model.reasons.filter((message:string)=>!common.includes(message)).map((reason:string)=>t(reason)).join(' · ')||t('待校验')}</span>
     </div>)}
   </Card>

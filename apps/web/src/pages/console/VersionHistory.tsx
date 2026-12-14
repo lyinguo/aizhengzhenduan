@@ -4,7 +4,7 @@ import { Button, Card, ErrorNotice, SectionTitle } from '../../components/ui'
 import { api } from '../../lib/api'
 import { t, useI18n } from '../../lib/i18n'
 import { lifecycleState } from '../../lib/lifecycleState'
-import { analysisName } from '../../lib/clinicalPresentation'
+import { type ModelFamily, clinicalTask, compareFamilies, modelCategory, trainingLabel } from '../../lib/clinicalPresentation'
 import { coreKinds } from '../../lib/releaseSteps'
 import { evaluationUrl } from '../../lib/evaluationSelection'
 
@@ -12,6 +12,7 @@ export type Edition = {
   id: string
   model_id: string
   model_name: string
+  family?: ModelFamily
   number: string
   kind: string | null
   preset_kinds?: string[]
@@ -43,20 +44,16 @@ function editionKinds(row: Edition) {
   return [...new Set(kinds)]
 }
 
-const kindName = (kind: string) => t(analysisName(kind, kind))
+const kindName = (kind: string) => clinicalTask(kind, t)
 const byVersion = (a: Edition, b: Edition) => a.number.localeCompare(b.number, 'en', { numeric: true })
 const versionType = (row: Edition) => {
-  if (row.preset_kinds?.length) return t('原始预置模型')
+  if (row.preset_kinds?.length || (row.preset && row.number === 'V1')) return t('原始版本')
   if (row.preset) return t('预置版本')
   return t(row.version_id ? '训练版本' : '训练任务')
 }
 
 // This grouping is for browsing only. Training, review and release keep the exact task and model IDs.
-const parentKinds: Record<string, string> = {
-  fine_tissue: 'tissue_semantic',
-  lung_segmentation: 'tumor_heatmap',
-}
-const category = (kind: string) => parentKinds[kind] || kind
+const category = modelCategory
 const purpose: Record<string, string> = {
   tissue_semantic: '区分组织类型，查看分布和占比',
   virtual_shg: '从 H&E 切片预测胶原纤维分布',
@@ -64,13 +61,6 @@ const purpose: Record<string, string> = {
   virtual_her2: '从 H&E 切片预测 HER2 染色效果',
   tumor_heatmap: '查看疑似肿瘤区域和分布',
 }
-const taskTitle = (kind: string) => t(({
-  tissue_semantic: '通用组织分类',
-  fine_tissue: '结直肠组织九分类',
-  tumor_heatmap: '肿瘤概率热图',
-  lung_segmentation: '肺腺癌区域分割',
-} as Record<string, string>)[kind] || analysisName(kind, '未分类模型'))
-
 function sameWeights(list: Edition[], row: Edition) {
   if (!row.weights_sha256 || !/^[0-9a-f]{64}$/i.test(row.weights_sha256)) return
   const first = list.find(r => r.model_id === row.model_id && r.weights_sha256 === row.weights_sha256)
@@ -241,17 +231,17 @@ function VersionRow({ row, same, tags, busy, checkedDigest, reload, check, archi
           <strong className="min-w-10 rounded-lg bg-pine-50 px-2 py-1.5 text-center text-sm text-pine-700">
             {row.number}
           </strong>
-          {row.task?.trim() && <span className="min-w-0 break-words text-sm font-medium" translate="no">{row.task}</span>}
-          <span className={row.task ? 'text-ink-500' : 'text-sm font-medium'}>{versionType(row)}</span>
+          <span className="text-sm font-medium">{versionType(row)}</span>
+          {row.task?.trim() && <span className="max-w-48 truncate text-ink-500" title={row.task} translate="no">{row.task}</span>}
           {editionKinds(row).length > 1 && (
             <span className="text-ink-500">
               {editionKinds(row).map(kindName).join(' / ')}{t('共用')}
             </span>
           )}
-          {same && <span className="text-ink-500">{t('相同权重')} · {same}</span>}
           <span className="rounded bg-sand-100 px-2 py-1">
             {t(row.status === 'running' ? '训练中' : lifecycleState(row.status))}
           </span>
+          {same && <span className="text-ink-500">{t('相同权重')} · {same}</span>}
           {row.disease_tags.map(tag => (
             <span key={tag} className="rounded-full bg-pine-50 px-2 py-1 text-pine-700">{tag}</span>
           ))}
@@ -301,15 +291,18 @@ function VersionRow({ row, same, tags, busy, checkedDigest, reload, check, archi
             </div>
           )}
           <div className="mt-3 space-y-2 break-all">
-            <p>{t('原始模型名称')} · <span translate="no">{row.model_name}</span></p>
-            {row.original && <p>{t('原始版本名')} · <span translate="no">{row.original}</span></p>}
+            {row.task && <p>{t('训练任务')} · <span translate="no">{row.task}</span></p>}
             {row.dataset_id && (
               <p>{t('数据集')} · {row.dataset_name || row.dataset_id} · {row.dataset_version || t('未记录版本')}</p>
             )}
             <p>{t('创建时间')} · {new Date(row.created_at).toLocaleString()}</p>
             <Scores row={row} />
           </div>
-          <p className="mt-2 break-all">{row.weights_path || t('暂无本地权重路径')}</p>
+          <details className="mt-3 space-y-2 break-all text-ink-500">
+          <summary className="cursor-pointer">{t('模型技术信息')}</summary>
+          <p>{t('原始模型名称')} · <span translate="no">{row.model_name}</span></p>
+          {row.original && <p>{t('原始版本名')} · <span translate="no">{row.original}</span></p>}
+          <p>{row.weights_path || t('暂无本地权重路径')}</p>
           <p className="break-all">SHA-256 · {row.weights_sha256 || '—'}</p>
           <pre className="mt-2 max-h-72 overflow-auto rounded bg-sand-50 p-3">
             {JSON.stringify(
@@ -324,6 +317,7 @@ function VersionRow({ row, same, tags, busy, checkedDigest, reload, check, archi
               2,
             )}
           </pre>
+          </details>
         </div>
       </details>
       {!row.version_id && active(row) && (
@@ -379,7 +373,8 @@ export default function VersionHistory() {
     editionKinds(row).some(task => category(task) === key))
   const selectedModel = model ? editions.filter(row => row.model_id === model) : []
   const defaultKind = coreKinds.find(key => inCategory(key).length) || coreKinds[0]
-  const target = model ? selectedModel[0]?.kind || '' : requested || defaultKind
+  const target = model ? selectedModel.find(r => r.family?.role === 'preset' && r.preset)?.kind
+    || selectedModel[0]?.kind || '' : requested || defaultKind
   const kind = category(target)
   const source = model ? selectedModel : target === kind ? inCategory(kind)
     : editions.filter(row => editionKinds(row).includes(target))
@@ -452,46 +447,29 @@ export default function VersionHistory() {
           {rows && !visible.length && <p>{t('暂无符合条件的版本')}</p>}
           {tasks.map(task => {
             const all = source.filter(row => taskFor(row) === task).sort(byVersion)
-            const list = visible.filter(row => taskFor(row) === task)
-            const ids = [...new Set(all.map(row => row.model_id))]
-            const train = new URLSearchParams({ kind: task })
-            const presets = [...new Set(all.filter(r => r.preset && r.status !== 'archived').map(r => r.model_id))]
-            if (model) train.set('model_id', model)
-            else if (!coreKinds.includes(task) && presets.length === 1) train.set('model_id', presets[0])
-            return (
-              <Card key={task} className="min-w-0">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-semibold">{taskTitle(task)}</h2>
-                  {task && <Link className="text-sm font-medium text-pine-700" to={'/console/training?' + train}>
-                    {t('微调训练')}
-                  </Link>}
-                </div>
-                {ids.map(id => {
-                  const group = list.filter(row => row.model_id === id).sort(byVersion)
-                  if (!group.length) return null
-                  const family = all.filter(row => row.model_id === id)
-                  const first = family[0]
-                  return (
-                    <div key={id}>
-                      {ids.length > 1 && (
-                        <h3 className="bg-sand-50 px-2 py-2 text-xs font-medium text-ink-500">
-                          {first.preset ? t('预置模型') :
-                            t('微调记录') + ' · ' + new Date(first.created_at).toLocaleString()}
-                        </h3>
-                      )}
-                      {group.map(row => {
-                        const same = sameWeights(family, row)
-                        return (
-                          <VersionRow key={row.id} row={row} same={same} tags={tags} busy={busy}
-                            checkedDigest={row.version_id ? verified[row.version_id] : undefined}
-                            reload={load} check={check} archive={archive} />
-                        )
-                      })}
-                    </div>
-                  )
-                })}
-              </Card>
-            )
+            const ids = [...new Set(all.slice().sort(compareFamilies).map(row => row.model_id))]
+            return ids.map(id => {
+              const family = all.filter(row => row.model_id === id)
+              const group = family.filter(row => visible.includes(row))
+              if (!group.length) return null
+              const first = family[0]
+              const train = new URLSearchParams({ kind: task, model_id: id })
+              return (
+                <Card key={task + id} className="min-w-0">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-semibold">{trainingLabel(task, first.family, t)}</h2>
+                    {task && <Link className="text-sm font-medium text-pine-700" to={'/console/training?' + train}>
+                      {t('微调训练')}
+                    </Link>}
+                  </div>
+                  {group.map(row => (
+                    <VersionRow key={row.id} row={row} same={sameWeights(family, row)} tags={tags} busy={busy}
+                      checkedDigest={row.version_id ? verified[row.version_id] : undefined}
+                      reload={load} check={check} archive={archive} />
+                  ))}
+                </Card>
+              )
+            })
           })}
           {unmapped.length > 0 && (
             <details className="text-sm text-ink-500">

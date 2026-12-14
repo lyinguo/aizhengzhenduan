@@ -12,7 +12,7 @@ export function trainingBases(models: any[], model: any, kind: string, preset?: 
       if (v.status === 'archived' || (v.params?.lifecycle_kind && v.params.lifecycle_kind !== kind)) return []
       if (['input_size', 'normalization'].some((k) => v.params?.[k] != null && v.params[k] !== model.contract[k])) return []
       if (!original && (v.weights_state !== 'verified-local' || (dense && v.source !== 'trained'))) return []
-      return [{ ...v, model_name: m.name, original }]
+      return [{ ...v, model_name: m.name, family: m.family, original }]
     }))
     .sort((a, b) => Number(b.original) - Number(a.original))
 }

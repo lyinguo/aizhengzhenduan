@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ModelShowcase } from '../../components/portal/ModelShowcase'
+import { clinicalTask, trainingLabel } from '../../lib/clinicalPresentation'
 import { lifecycleState } from '../../lib/lifecycleState'
 import { evaluationUrl } from '../../lib/evaluationSelection'
 import { api } from '../../lib/api'
@@ -100,7 +101,7 @@ function CatalogRecords({ modelId, requestedKind }: { modelId?: string; requeste
               >
                 {categories.map((c) => (
                   <option key={c.kind} value={c.kind}>
-                    {t(c.name)}
+                    {clinicalTask(c.kind, t)}
                   </option>
                 ))}
               </select>
@@ -137,7 +138,7 @@ function CatalogRecords({ modelId, requestedKind }: { modelId?: string; requeste
           <option value="">{t('全部类别')}</option>
           {categories.map((c) => (
             <option key={c.kind} value={c.kind}>
-              {t(c.name)}
+              {clinicalTask(c.kind, t)}
             </option>
           ))}
         </select>
@@ -147,15 +148,15 @@ function CatalogRecords({ modelId, requestedKind }: { modelId?: string; requeste
         .map((model) => (
           <Card className="space-y-3" key={model.id}>
             <h2 className="font-semibold">
-              <Link to={'/console/catalog/' + model.id}>{model.name}</Link>
+              <Link to={'/console/catalog/' + model.id}>{trainingLabel(model.kind, model.family, t)}</Link>
             </h2>
             <p>
-              {t(categories.find((c) => c.kind === model.kind)?.name || model.kind)} · {model.versions.length}{' '}
+              {model.versions.length}{' '}
               {t('个版本')}
             </p>
             <details className="text-sm">
               <summary className="cursor-pointer text-ink-500">{t('模型说明与来源')}</summary>
-              <p>{model.adapter}</p>
+              <p translate="no">{model.name} · {model.adapter}</p>
               <p className="break-all text-xs">
                 ID: {model.id} · {model.license}
               </p>

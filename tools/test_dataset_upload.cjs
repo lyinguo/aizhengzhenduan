@@ -40,7 +40,8 @@ for(const [kind,task,key] of [['tissue_semantic','classification','label'],['tum
  assert.ok(manifest.samples.every(x=>x[key]&&x.group_id&&x.image))
  assert.equal(new Set(manifest.samples.map(x=>x.split)).size,3)
 }
-const {BatchProgress}=compile('apps/web/src/components/console/DatasetBatch.tsx',{'../../lib/api':{},'../../lib/i18n':i18n,'../ui':ui,'../../lib/datasetUpload':uploader})
+const display=compile('apps/web/src/lib/clinicalPresentation.ts')
+const {BatchProgress}=compile('apps/web/src/components/console/DatasetBatch.tsx',{'../../lib/clinicalPresentation':display,'../../lib/api':{},'../../lib/i18n':i18n,'../ui':ui,'../../lib/datasetUpload':uploader})
 assert.match(renderToStaticMarkup(React.createElement(BatchProgress,{progress:46})),/46%/)
 assert.match(renderToStaticMarkup(React.createElement(BatchProgress,{progress:100})),/正在校验/)
 const Upload=compile('apps/web/src/components/console/DatasetImageUpload.tsx',{'../../lib/datasetUpload':uploader,'./DatasetBatch':{BatchProgress},'../../lib/api':{api:{post:()=>assert.fail('Rendering must not upload')}},'../../lib/i18n':i18n,'../ui':ui,'../../lib/datasetInput':helper}).default
@@ -52,7 +53,7 @@ console.log('PASS: custom labels, duplicate validation, immutable training links
 
 // UI fixtures exercise empty legacy drafts and saved versions without issuing writes.
 const {StaticRouter}=require(path.join(modules,'react-router-dom/server'))
-const batch=compile('apps/web/src/components/console/DatasetBatch.tsx',{'../../lib/api':{},'../../lib/i18n':i18n,'../ui':ui,'../../lib/datasetUpload':uploader})
+const batch=compile('apps/web/src/components/console/DatasetBatch.tsx',{'../../lib/clinicalPresentation':display,'../../lib/api':{},'../../lib/i18n':i18n,'../ui':ui,'../../lib/datasetUpload':uploader})
 let row, slot, panel
 const hooks={...React,useState:value=>{
  const n=slot++
@@ -61,7 +62,7 @@ const hooks={...React,useState:value=>{
 const page=compile('apps/web/src/pages/console/DatasetWorkspace.tsx',{
  react:hooks,'../../lib/api':{},'../../lib/i18n':i18n,'../../components/ui':ui,'../../lib/datasetUpload':uploader,
  '../../lib/datasetInput':helper,'../../components/console/DatasetBatch':batch,
- '../../components/console/DatasetImageUpload':{default:Upload},'../../lib/clinicalPresentation':{},
+ '../../components/console/DatasetImageUpload':{default:Upload},'../../lib/clinicalPresentation':display,'../../lib/lifecycleState':compile('apps/web/src/lib/lifecycleState.ts'),
  '../../components/console/data-format':{formatDateTime:()=>''}
 })
 function show(data,tab=''){

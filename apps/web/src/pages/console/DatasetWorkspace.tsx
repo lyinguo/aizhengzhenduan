@@ -2,13 +2,14 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { DatasetPackage, ModelMatch, SampleBrowser } from '../../components/console/DatasetBatch'
 import { issueText } from '../../lib/datasetUpload'
+import { lifecycleState } from '../../lib/lifecycleState'
 import { api } from '../../lib/api'
 import { Button, Card, ErrorNotice, Field, pushToast } from '../../components/ui'
 import { t, useI18n } from '../../lib/i18n'
 import DatasetImageUpload from '../../components/console/DatasetImageUpload'
 import { datasetNameError, parseDatasetLabels, datasetTrainingLink, requiresDatasetLabels } from '../../lib/datasetInput'
 import { formatDateTime } from '../../components/console/data-format'
-import { slideLabel } from '../../lib/clinicalPresentation'
+import { slideLabel, clinicalTask, trainingLabel, compareFamilies } from '../../lib/clinicalPresentation'
 const input = 'w-full rounded-lg border border-sand-300 bg-white p-2 text-sm'
 
 export function datasetState(row: any) {
@@ -45,8 +46,6 @@ const fieldNames: Record<string, string> = {
 }
 const labelsText = (labels: any[]) =>
   labels.every((v) => typeof v === 'string' && !/[,，\n]/.test(v)) ? labels.join('\n') : JSON.stringify(labels)
-const modelTitle = (m: any) => String(m.name).trim().split(/[\\/]/).pop() || m.name
-
 export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
   useI18n()
   const url = '/lifecycle/datasets/' + datasetId
@@ -145,8 +144,9 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
   const compatible = models.filter(
     (model) =>
       (model.kind === detail?.kind || (detail?.kind === 'tumor_heatmap' && model.kind === 'tissue_semantic')) &&
-      model.contract.training_modes.length,
-  )
+      model.contract.training_modes.length &&
+      (!detail?.matching?.can_train || detail.matching.models.some((m: any) => m.id === model.id && m.trainable)),
+  ).sort(compareFamilies)
   const choosePreprocess = (id: string) => {
     setPreprocessModel(id)
     const model = models.find((m) => m.id === id)
@@ -269,7 +269,7 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
         <div className="min-w-0">
           <h1 className="break-all text-2xl font-semibold">{detail.name}</h1>
           <p className="mt-2 flex flex-wrap items-center gap-3 text-sm text-ink-500">
-            <span>{t(detail.matching?.title || detail.kind)}</span>
+            <span>{clinicalTask(detail.kind, t)}</span>
             {detail.source_info?.synthetic && <span>{t('合成示例')}</span>}
             <span>
               {detail.item_count} {t('个样本')}
@@ -468,20 +468,36 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
       )}
       {page === 'versions' && (
         <>
-          <p className="text-sm text-ink-500">{t('每个版本保存当时的样本、标签、数据划分和预处理设置。另存为 v2 后，使用 v1 的训练记录不变。')}</p>
+          {!locked && compatible.length > 0 && (
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <label htmlFor="dataset-training-model" className="font-medium">{t('训练模型')}</label>
+              <select id="dataset-training-model" aria-label={t('训练模型')} className={input + ' w-auto max-w-full'}
+                value={preprocessModel} onChange={(e) => choosePreprocess(e.target.value)}>
+                {compatible.map((m) => (
+                  <option key={m.id} value={m.id}>{trainingLabel(detail.kind, m.family, t)}</option>
+                ))}
+              </select>
+              {preprocessModel && <details className="text-xs text-ink-500">
+                <summary className="cursor-pointer">{t('模型技术信息')}</summary>
+                <p className="mt-1 break-all" translate="no">{models.find(m => m.id === preprocessModel)?.name}</p>
+              </details>}
+            </div>
+          )}
           {detail.revisions.map((rev: any) => (
             <Card key={rev.id} className="space-y-3 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="break-all font-semibold">
-                  {rev.version} · {rev.validation.samples} {t('个样本')}
+                  {t('数据集版本')} {rev.version} · {rev.validation.samples} {t('个样本')}
                 </h3>
-                {rev.training_models?.length && !locked ? (
+                {!locked && preprocessModel && rev.training_models?.length && !rev.training_models.includes(preprocessModel) ? (
+                  <span className="text-ink-500">{t('此数据版本与所选模型不匹配')}</span>
+                ) : rev.training_models?.length && !locked ? (
                   <Link
                     className="rounded-xl bg-pine-600 px-4 py-2 text-white"
                     to={datasetTrainingLink(
                       detail.kind,
                       rev.id,
-                      rev.training_models.includes(preprocessModel) ? preprocessModel : rev.training_models[0],
+                      preprocessModel || rev.training_models[0],
                     )}
                   >
                     {t('使用此版本训练')}
@@ -524,6 +540,7 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
           {ready && !locked && catalog && (
             <Card className="space-y-4 text-sm">
               <h3 className="font-semibold">{t('保存新版本')}</h3>
+              <p className="text-xs text-ink-500">{t('每个版本保存当时的样本、标签、数据划分和预处理设置。另存为 v2 后，使用 v1 的训练记录不变。')}</p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label>
                   {t('版本号')}
@@ -534,25 +551,6 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
                     onChange={(e) => setVersion(e.target.value)}
                   />
                 </label>
-                {compatible.length > 0 && (
-                  <label>
-                    {t('训练模型')}
-                    <select
-                      className={input}
-                      value={preprocessModel}
-                      onChange={(e) => choosePreprocess(e.target.value)}
-                    >
-                      {compatible.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {modelTitle(m)}
-                          {compatible.filter((c) => modelTitle(c) === modelTitle(m)).length > 1
-                            ? ' · ' + m.id.slice(0, 6)
-                            : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
               </div>
               {compatible.length > 0 ? (
                 <details>
@@ -667,17 +665,19 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
                 {r.name}
               </Link>{' '}
               · {detail.revisions.find((v: any) => v.id === r.revision_id)?.version || t('未记录版本')} ·{' '}
-              {t(r.state)}
+              {t(lifecycleState(r.state))}
               <p className="text-xs text-ink-500">
-                {models.find((m) => m.id === r.model_id)?.name} · {formatDateTime(r.created_at)}
+                {trainingLabel(detail.kind, models.find((m) => m.id === r.model_id)?.family, t)} · {formatDateTime(r.created_at)}
               </p>
             </div>
           ))}
-          {usage?.model_versions.map((v: any) => (
-            <p key={v.id}>
-              {t('模型版本')} · {v.version} · {t(v.status)}
+          {usage?.model_versions.map((v: any) => {
+            const model = models.find(m => m.versions.some((version: any) => version.id === v.id))
+            const version = model?.versions.find((item: any) => item.id === v.id)
+            return <p key={v.id}>
+              {trainingLabel(detail.kind, model?.family, t)} · {version?.number || t('模型版本')} · {t(lifecycleState(v.status))}
             </p>
-          ))}
+          })}
         </Card>
       )}
       {page === 'settings' && (
