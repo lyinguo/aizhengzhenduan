@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Bell, CheckCheck, ExternalLink, RefreshCw, X } from 'lucide-react'
 import { api, apiFetch, tokenStore } from '../lib/api'
@@ -99,15 +99,23 @@ function RemainingTime({item}: {item: TaskNotice}) {
 export default function TaskNotifications() {
   useI18n()
   const {feed, error, authenticated} = useContext(Context)
+  const container = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [permission, setPermission] = useState(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
   const desktopAvailable = typeof window !== 'undefined' && window.isSecureContext && typeof Notification !== 'undefined'
   useEffect(() => {
     if (!open) return
+    const closeOutside = (event: MouseEvent) => {
+      if (container.current && !event.composedPath().includes(container.current)) setOpen(false)
+    }
     const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false) }
+    document.addEventListener('click', closeOutside, true)
     window.addEventListener('keydown', escape)
-    return () => window.removeEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('click', closeOutside, true)
+      window.removeEventListener('keydown', escape)
+    }
   }, [open])
   if (!authenticated) return null
   const unread = feed?.unread_count || 0, active = error ? 0 : feed?.active_count || 0
@@ -133,7 +141,7 @@ export default function TaskNotifications() {
     setPermission(result)
     if (result !== 'granted') pushToast(t('未开启桌面提醒，站内通知仍可使用'), 'info')
   }
-  return <div className="relative shrink-0">
+  return <div ref={container} className="relative shrink-0">
     <button type="button" onClick={() => { setOpen(!open); refreshTaskNotifications() }} aria-label={t('任务与通知')}
       aria-expanded={open} className="flex items-center gap-1.5 rounded-xl border border-sand-300 bg-white px-3 py-2 text-xs text-ink-500 hover:bg-sand-100">
       <Bell className="h-4 w-4" /><span className="hidden sm:inline">{t('任务与通知')}</span>
@@ -144,8 +152,7 @@ export default function TaskNotifications() {
       {interrupted.length > 0 && <span className="text-amber-700" aria-label={t('任务心跳已过期')}>!</span>}
       {unread > 0 ? <span aria-label={t('未读任务通知')} className="rounded-full bg-coral-600 px-1.5 py-0.5 text-white">{unread > 99 ? '99+' : unread}</span> : null}
     </button>
-    {open ? <>
-      <button className="fixed inset-0 z-[69] cursor-default" aria-label={t('关闭任务通知')} onClick={() => setOpen(false)} />
+    {open ? (
       <section aria-label={t('任务通知列表')} className="fixed right-3 top-[4.5rem] z-[70] max-h-[calc(100dvh-6rem)] w-[min(25rem,calc(100vw-1.5rem))] overflow-y-auto rounded-2xl border border-sand-300 bg-white p-4 shadow-panel sm:absolute sm:right-0 sm:top-full sm:mt-2">
         <div className="flex items-center justify-between gap-3"><h2 className="font-semibold">{t('任务与通知')}</h2><button aria-label={t('关闭任务通知')} onClick={() => setOpen(false)}><X className="h-4 w-4" /></button></div>
         <div className="my-3 flex flex-wrap items-center gap-3 text-xs text-pine-700">
@@ -193,6 +200,6 @@ export default function TaskNotifications() {
           <p className="mt-1">{t('桌面提醒需要 HTTPS 和浏览器授权，且本站仍有页面打开；完全关闭浏览器后，重新打开查看未读通知。')}</p>
         </div>
       </section>
-    </> : null}
+    ) : null}
   </div>
 }
