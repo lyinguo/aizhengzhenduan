@@ -63,7 +63,9 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   const sameRegion = Boolean(region && saved && ['x', 'y', 'width', 'height'].every(key => region[key as keyof RoiRect] === saved[key as keyof RoiRect]))
   const progress = pendingJob?.state !== 'canceled' && pendingJob?.total_units ? Math.min(100, Math.floor((pendingJob.done_units || 0) / pendingJob.total_units * 100)) : null
   const disk = pendingJob?.state === 'waiting_resources' ? pendingJob.storage_status : null
-  const gib = (value: number) => `${(value / 1024 ** 3).toFixed(1)} GiB`
+  const gib = (value: number) => value > 0 && value < 0.1 * 1024 ** 3 ? '<0.1 GiB' : `${(value / 1024 ** 3).toFixed(1)} GiB`
+  const usable = disk ? Math.max(0, disk.free_bytes - disk.safety_reserve_bytes - disk.reserved_remaining_bytes) : 0
+  const waitingDisk = pendingJob?.state === 'waiting_resources'
   const exportControl = <div className="space-y-2">
     <p className="lamina-label">{t('产物导出')}</p>
     <Button size="sm" variant="secondary" className="w-full" onClick={onExportJob} loading={exporting} disabled={!canExport}
@@ -103,7 +105,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       </Field>
       <Button size="sm" variant="primary" onClick={() => submit()} loading={creating} disabled={busy || unavailable || Boolean(issue) || (scope === 'rect' && current?.supports_roi === false)}
         icon={result?.kind === kind ? <RefreshCw className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}>
-        {t(creating ? '正在提交' : checkingJob ? '正在查询任务' : pendingJob?.state === 'cancel_requested' ? '取消中' : isAnalysisBusy(pendingJob) ? '任务处理中' : wholeSlideBlocked ? '整片暂不可运行' : result?.kind === kind ? '识别（优先复用）' : pendingJob?.lease_expired || pendingJob?.state === 'canceled' ? '重新识别' : '开始识别')}
+        {t(creating ? '正在提交' : checkingJob ? '正在查询任务' : pendingJob?.state === 'cancel_requested' ? '取消中' : waitingDisk ? '等待磁盘空间' : isAnalysisBusy(pendingJob) ? '任务处理中' : wholeSlideBlocked ? '整片暂不可运行' : result?.kind === kind ? '识别（优先复用）' : pendingJob?.lease_expired || pendingJob?.state === 'canceled' ? '重新识别' : '开始识别')}
       </Button>
     </div>
     {unavailable ? (
@@ -146,17 +148,34 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
     {pendingJob ? <div aria-label={t('当前任务进度')} className="rounded-lg border border-sand-300 bg-white p-2 text-xs">
       {pendingJob.state === 'cancel_requested' ? <p role="status" className="mb-2 text-amber-700">{t('已收到取消请求，后台正在结束任务。')}</p>
         : pendingJob.lease_expired ? <p role="status" className="mb-2 text-amber-700">{t('旧任务长时间未响应。重新识别将创建新任务，保留原记录。')}</p>
-        : isAnalysisBusy(pendingJob) ? <p className="mb-2 text-pine-700">{t('此模型在后台处理，可切换其他模型继续识别。')}</p> : null}
+        : !waitingDisk && isAnalysisBusy(pendingJob) ? <p className="mb-2 text-pine-700">{t('此模型在后台处理，可切换其他模型继续识别。')}</p> : null}
       <div className="flex flex-wrap justify-between gap-2"><span>{t(pendingJob.kind_label || pendingJob.kind)}</span><span>{t(analysisStatus(pendingJob, pendingJob.kind, null, false))}{progress !== null ? ` · ${progress}% (${pendingJob.done_units || 0}/${pendingJob.total_units})` : ''}</span></div>
       {progress !== null ? <div role="progressbar" aria-label={t('识别进度')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-2 h-1.5 overflow-hidden rounded-full bg-sand-200"><div className="h-full bg-pine-600 transition-all" style={{width: `${progress}%`}} /></div> : null}
-      {disk ? <div aria-label={t('磁盘空间账目')} className="mt-2 space-y-1 text-ink-600">
-        <p>{t('当前空间被后台任务预留，任务已进入等待队列；空间满足后自动开始，可继续浏览切片。')}</p>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
-          {(['当前空闲磁盘','本任务预计占用','其他任务剩余预留','安全保留空间'] as const).map((label,index) => <div key={label}><dt>{t(label)}</dt><dd>{gib([disk.free_bytes,disk.requested_bytes,disk.reserved_remaining_bytes,disk.safety_reserve_bytes][index])}</dd></div>)}
-        </dl>
-        {disk.blocking_jobs.map((job,index) => <p key={job.job_id || index}>{t(kinds.find(item=>item.kind===job.kind)?.label || job.kind)} · {job.job_id?.slice(0,8)} · {job.total_units ? `${Math.floor(job.done_units/job.total_units*100)}%` : t('排队中')}</p>)}
-      </div> : null}
-      {isAnalysisBusy(pendingJob) && pendingJob.state !== 'cancel_requested' ? <Spinner label={t(pendingJob.state === 'queued' && pendingJob.requested_device === 'cuda' ? '正在等待可用 GPU，空闲后自动开始，可离开本页。' : pendingJob.state === 'waiting_resources' ? '等待空间，不会重复提交或截取局部代替整片。' : '正在处理，请勿重复提交；可继续浏览切片。')} /> : null}
+      {waitingDisk ? <div role="status" aria-label={t('磁盘空间账目')} className="mt-2 space-y-2 text-ink-600">
+        {disk && disk.shortfall_bytes > 0 ? <>
+          <p className="font-medium text-amber-700">{t('可用空间')} {gib(usable)} · {t('预计需要')} {gib(disk.requested_bytes)} · {t('还差约')} {gib(disk.shortfall_bytes)}</p>
+          <p>{t(disk.free_bytes < disk.requested_bytes + disk.safety_reserve_bytes
+            ? '扣除安全保留后，磁盘空间不足。请释放空间或扩容，空间满足后自动开始。'
+            : '其他任务正在预留磁盘空间，空间满足后自动开始。')}</p>
+          <details>
+            <summary className="cursor-pointer text-pine-700">{t('空间明细')}</summary>
+            <dl className="mt-1 space-y-1">
+              {(['当前空闲磁盘','安全保留空间','其他任务剩余预留'] as const).map((label,index) => <div className="flex justify-between" key={label}><dt>{t(label)}</dt><dd>{gib([disk.free_bytes,disk.safety_reserve_bytes,disk.reserved_remaining_bytes][index])}</dd></div>)}
+            </dl>
+            {disk.blocking_jobs.map((job,index) => (
+              <p key={job.job_id || index}>
+                {t(kinds.find(item => item.kind === job.kind)?.label || job.kind)} · {t(
+                  job.state === 'running' ? '识别中' : job.state === 'cancel_requested' ? '取消中' : '排队中'
+                )}
+                {job.total_units > 0 && job.state === 'running' ? ` ${Math.floor(job.done_units / job.total_units * 100)}%` : null}
+              </p>
+            ))}
+          </details>
+        </> : <p>{t(disk ? '空间已满足，等待调度。' : '正在核对磁盘空间，无需重复提交。')}</p>}
+      </div> : isAnalysisBusy(pendingJob) && pendingJob.state !== 'cancel_requested' ? (
+        <Spinner label={t(pendingJob.state === 'queued' && pendingJob.requested_device === 'cuda'
+          ? '正在等待可用 GPU，空闲后自动开始，可离开本页。' : '正在处理，请勿重复提交；可继续浏览切片。')} />
+      ) : null}
       {canCancelAnalysis(pendingJob) && onCancelJob ? <Button size="sm" variant="secondary" onClick={onCancelJob} loading={cancellingJob}>{t('取消当前任务')}</Button> : null}
       {pendingJob.error_message ? <p role="alert" className="mt-2 text-coral-600">{t(pendingJob.error_message)}</p> : null}
       {busy && result ? <p className="mt-2 text-ink-500">{t('正在显示旧结果；新任务完成后才会替换。')}</p> : null}
