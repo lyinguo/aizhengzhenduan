@@ -21,23 +21,75 @@ from app.services.intensity import intensity_statistics
 from app.services.slide_io import get_reader,dzi_max_level
 from app.services.wsi_streaming import plan, stain_budget
 from app.services.analysis.stain_checkpoint import checkpoint
+from app.services.analysis.stain_peers import Exchange
 
 
 def check_cancel(ctx):
     if ctx.cancelled():raise RuntimeError('CANCELLED')
 
 
-def shg_core(reader,model,x,y,w,h,width,height,device,cancelled,progress=None):
-    from app.services.analysis.shg import predict
-    # Global window origins are multiples of 96. A 128px window intersects
-    # [x, x+w) iff its origin is strictly greater than x-128 and below x+w.
+def source_window(reader, kind, x, y, w, h, width, height):
+    if kind != 'virtual_shg':
+        return reader.read_region(x, y, w, h, 0)[..., :3], 0, 0
+    # Global window origins are multiples of 96. Read the same halo on both GPUs.
     left = max(0, ((x - 128) // 96 + 1) * 96)
     top = max(0, ((y - 128) // 96 + 1) * 96)
     right = min(width, ((x + w - 1) // 96) * 96 + 128)
     bottom = min(height, ((y + h - 1) // 96) * 96 + 128)
-    rgb = reader.read_region(left, top, right-left, bottom-top, 0)[..., :3]
-    output = predict(model, rgb, device, progress, cancelled, extent=(y+h-top, x+w-left))
-    return output[y-top:, x-left:]
+    return reader.read_region(left, top, right-left, bottom-top, 0)[..., :3], x-left, y-top
+
+
+class TileInference:
+    """Use a single reader thread. Keep at most one extra local RGB window."""
+    def __init__(self, ctx, plan, reader, model, provider):
+        self.ctx, self.plan, self.reader = ctx, plan, reader
+        self.model, self.provider = model, provider
+        self.step = plan['chunk_size']
+        self.cols = math.ceil(plan['width'] / self.step)
+        self.pending = None
+        self.prefetched = None
+        self.pool = None
+        self.remote = (getattr(reader, 'source_provenance', None) or {}).get('mode') == 'official-native-tile-streaming'
+
+    def __enter__(self):
+        if self.ctx.device == 'cuda' and not self.remote and not self.ctx.assisting:
+            self.pool = ThreadPoolExecutor(max_workers=1)
+        return self
+
+    def __exit__(self, *args):
+        if self.pool:
+            self.pool.shutdown(wait=True, cancel_futures=True)
+
+    def read(self, index):
+        y, x = divmod(index, self.cols)
+        x *= self.step
+        y *= self.step
+        w = min(self.step, self.ctx.width0-x)
+        h = min(self.step, self.ctx.height0-y)
+        window = source_window(self.reader, self.plan['kind'], x, y, w, h, self.ctx.width0, self.ctx.height0)
+        return (*window, w, h)
+
+    def predict(self, index, progress=None, peers=None):
+        check_cancel(self.ctx)
+        if self.pool:
+            if self.prefetched != index or self.pending is None:
+                if self.pending:
+                    self.pending.cancel()
+                self.pending = self.pool.submit(self.read, index)
+            rgb, dx, dy, w, h = self.pending.result()
+            self.prefetched = index + 1
+            if peers and peers.staged(self.prefetched):
+                self.prefetched += 1
+            self.pending = (self.pool.submit(self.read, self.prefetched)
+                            if self.prefetched < self.plan['chunks'] else None)
+        else:
+            rgb, dx, dy, w, h = self.read(index)
+        check_cancel(self.ctx)
+        if self.plan['kind'] == 'virtual_shg':
+            output = self.provider.predict(self.model, rgb, self.ctx.device, progress,
+                                           self.ctx.cancelled, extent=(dy+h, dx+w))
+            return output[dy:, dx:]
+        return self.provider.predict(self.model, rgb, self.ctx.device)
 
 
 def ensure_space(ctx, needed):
@@ -167,6 +219,22 @@ def run(ctx,kind):
     legacy_key = hashlib.sha256(json.dumps({**identity, 'plan': legacy_plan}, sort_keys=True).encode()).hexdigest()
     identity.update(algorithm='native-inline-v3', plan={k:v for k,v in p.items() if k!='estimated_disk_bytes'})
     key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    tiles = TileInference(ctx, p, reader, model, provider)
+    peers = Exchange(ctx, key, p['chunks'], kind)
+    # Do not multiply requests to the remote slide service.
+    peers.disabled = tiles.remote or not (settings.wsi_shg_gpu_assist if kind == 'virtual_shg'
+                                          else settings.wsi_her2_gpu_assist)
+    if ctx.assisting:
+        if peers.disabled:
+            return
+        if ctx.device != 'cuda':
+            raise RuntimeError('GPU_REQUIRED_FOR_ANALYSIS')
+        limit = int(step * step * (4 if kind == 'virtual_shg' else 3) * 1.01) + 16384
+        with tiles:
+            peers.help(lambda i: encode_chunk(tiles.predict(i), step), limit,
+                       settings.wsi_streaming_disk_reserve_bytes)
+        return
+    gpu_blocks = {}
     base = ctx.artifact_dir.parent/'stream-cache'
     cache = base/key
     cache.mkdir(parents=True, exist_ok=True)
@@ -174,37 +242,52 @@ def run(ctx,kind):
     start=time.monotonic();done=0;reused=0;raw_sum=0.;raw_min=float('inf');raw_max=float('-inf')
     raw_name='virtual-shg-raw.tiff' if kind=='virtual_shg' else 'virtual-her2.tiff'
     raw_path=ctx.artifact_dir/raw_name
-    with checkpoint(cache, p) as store, ThreadPoolExecutor(max_workers=1) as encoder:
-        pending = None
-        for y in range(0,height,step):
-            for x in range(0,width,step):
-                check_cancel(ctx)
-                ensure_space(ctx, 2*store.limit + 1024**2)
-                w,h=min(step,width-x),min(step,height-y)
-                decode = lambda block: decode_chunk(block, kind, step, h, w)
-                output = store.restore(decode)
-                if output is not None:
-                    reused += 1
-                else:
-                    output = legacy_chunk(base/legacy_key/f'{x}_{y}.deflate', store.limit, decode)
+    with checkpoint(cache, p) as store:
+        with ThreadPoolExecutor(max_workers=1) as encoder, tiles, peers:
+            pending = None
+            for y in range(0,height,step):
+                for x in range(0,width,step):
+                    check_cancel(ctx)
+                    ensure_space(ctx, 2*store.limit + 1024**2)
+                    w,h=min(step,width-x),min(step,height-y)
+                    decode = lambda block: decode_chunk(block, kind, step, h, w)
+                    output = store.restore(decode)
                     if output is not None:
                         reused += 1
                     else:
-                        progress=lambda phase,n,total:ctx.report('compute',done*1000+int(n/total*1000),p['chunks']*1000)
-                        output=shg_core(reader,model,x,y,w,h,width,height,ctx.device,ctx.cancelled,progress) if kind=='virtual_shg' else provider.predict(model,reader.read_region(x,y,w,h,0)[...,:3],ctx.device)
-                    # Keep at most one encoded tile in flight during GPU inference.
-                    if pending is not None:
-                        store.append(pending.result())
-                    pending = encoder.submit(encode_chunk, output, step)
-                if kind=='virtual_shg':
-                    raw_sum+=float(output.sum(dtype=np.float64))
-                    raw_min=min(raw_min,float(output.min()))
-                    raw_max=max(raw_max,float(output.max()))
-                done+=1;ctx.report('compute',done*1000,p['chunks']*1000)
-                del output
-        if pending is not None:
-            store.append(pending.result())
-        check_cancel(ctx)
+                        ready = None
+                        output = legacy_chunk(base/legacy_key/f'{x}_{y}.deflate', store.limit, decode)
+                        if output is not None:
+                            reused += 1
+                        else:
+                            peers.advance(done)
+                            ready = peers.take(done, store.limit, decode)
+                            if ready is not None:
+                                worker, encoded, output = ready
+                            else:
+                                worker = ctx.worker_name
+                                progress=lambda phase,n,total:ctx.report('compute',done*1000+int(n/total*1000),p['chunks']*1000)
+                                output = tiles.predict(done, progress, peers)
+                            if ctx.device == 'cuda':
+                                gpu_blocks[worker] = gpu_blocks.get(worker, 0) + 1
+                        # Finish the previous write only after overlapping it with inference.
+                        if pending is not None:
+                            store.append(pending.result())
+                        if ready is not None:
+                            store.append(encoded)
+                            pending = None
+                            del ready, encoded
+                        else:
+                            pending = encoder.submit(encode_chunk, output, step)
+                    if kind=='virtual_shg':
+                        raw_sum+=float(output.sum(dtype=np.float64))
+                        raw_min=min(raw_min,float(output.min()))
+                        raw_max=max(raw_max,float(output.max()))
+                    done+=1;ctx.report('compute',done*1000,p['chunks']*1000)
+                    del output
+            if pending is not None:
+                store.append(pending.result())
+            check_cancel(ctx)
         raw_sha = store.seal(ctx)
         # The cache and the published TIFF reference the same inode. Retry
         # interrupted pyramids in place rather than accumulating partial PNGs.
@@ -221,6 +304,8 @@ def run(ctx,kind):
              'note':provider.NOTE,'warnings':[provider.NOTE],'elapsed_seconds':round(time.monotonic()-start,3),'device':{'type':ctx.device},
              'model':{'name':'UW-LOCI residual SHG generator' if kind=='virtual_shg' else 'BCI released attention_unet_32','source':provider.SOURCE,'weights_sha256':provider.WEIGHTS_SHA256,'patch_size':128 if kind=='virtual_shg' else 1024},
              'display':{'raw_file':raw_name,'display_file':'preview.png','preview_only':True},**statistics}
+    if gpu_blocks:
+        summary['gpu_blocks'] = gpu_blocks
     if kind=='virtual_shg':summary['predicted_intensity']={'min':raw_min,'max':raw_max,'mean':raw_sum/(width*height),'unit':'unitless model output in [0,1]; not collagen fraction'}
     write_json(ctx.artifact_dir/'summary.json',summary)
     write_json(ctx.artifact_dir/'manifest.json',{'schema_version':1,'summary':'summary.json','overlay':overlay,'image':'preview.png','raw_prediction':raw_name,'coordinate_space':'level0_px','preview_only':True})

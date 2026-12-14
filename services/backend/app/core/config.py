@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     shg_weights_path: str = ""
     shg_max_pixels: int = 4_000_000
     gpu_assist_min_host_bytes: int = 4 * 1024**3
+    # Enable only where an idle peer beats the single-GPU pipeline.
+    wsi_shg_gpu_assist: bool = True
+    wsi_her2_gpu_assist: bool = False
     wsi_streaming_enabled: bool = False
     wsi_streaming_max_pixels: int = 10_000_000_000
     wsi_streaming_disk_reserve_bytes: int = 10 * 1024**3

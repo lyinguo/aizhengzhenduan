@@ -50,6 +50,19 @@ def predict(model, rgb, device="cpu", progress=None, cancelled=None, *, extent=N
     feather = ramp[:, None] * ramp[None, :]
     positions = [(x, y) for y in range(0, height, stride) for x in range(0, width, stride)]
     batch_size = 32 if device == "cuda" else 1
+    def blend(output, batch):
+        if output.shape != (len(batch),1,size,size) or not np.isfinite(output).all():
+            raise RuntimeError("SHG 模型返回无效图像")
+        for (x, y), tile in zip(batch,output):
+            h, w = min(size,height-y), min(size,width-x)
+            value = tile[0,:h,:w]
+            if value.min() < 0 or value.max() > 1:
+                raise RuntimeError("SHG 模型强度超出约定范围")
+            result[y:y+h,x:x+w] += value * feather[:h,:w]
+            weights[y:y+h,x:x+w] += feather[:h,:w]
+
+    pipeline = device == 'cuda' and extent is not None and len(positions) > batch_size
+    pending = None
     with torch.inference_mode():
         for start in range(0, len(positions), batch_size):
             if cancelled and cancelled():
@@ -68,18 +81,25 @@ def predict(model, rgb, device="cpu", progress=None, cancelled=None, *, extent=N
             if extent and device == "cuda" and len(positions) >= batch_size:
                 patches.extend([patches[-1]] * (batch_size - len(batch)))
             tensor = torch.from_numpy(np.stack(patches)).to(device).permute(0,3,1,2).float().div_(255)
-            output = model(tensor)[:len(batch)].cpu().numpy()
-            if output.shape != (len(batch),1,size,size) or not np.isfinite(output).all():
-                raise RuntimeError("SHG 模型返回无效图像")
-            for (x, y), tile in zip(batch,output):
-                h, w = min(size,height-y), min(size,width-x)
-                value = tile[0,:h,:w]
-                if value.min() < 0 or value.max() > 1:
-                    raise RuntimeError("SHG 模型强度超出约定范围")
-                result[y:y+h,x:x+w] += value * feather[:h,:w]
-                weights[y:y+h,x:x+w] += feather[:h,:w]
+            output = model(tensor)[:len(batch)].to('cpu', non_blocking=pipeline)
+            if pipeline:
+                # Enqueue the next forward pass before blending the previous batch.
+                # The event protects host reads even with an asynchronous D2H copy.
+                event = torch.cuda.Event()
+                event.record()
+                if pending is not None:
+                    previous, previous_batch, finished = pending
+                    finished.synchronize()
+                    blend(previous.numpy(), previous_batch)
+                pending = (output, batch, event)
+            else:
+                blend(output.numpy(), batch)
             if progress:
                 progress("compute", start+len(batch), len(positions))
+        if pending is not None:
+            previous, previous_batch, finished = pending
+            finished.synchronize()
+            blend(previous.numpy(), previous_batch)
     if not (weights > 0).all():
         raise RuntimeError("SHG 结果存在未覆盖像素")
     np.divide(result, weights, out=result)

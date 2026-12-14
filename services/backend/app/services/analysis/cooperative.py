@@ -93,6 +93,7 @@ def idle_target(db, kinds, settings):
     from sqlalchemy import select
     from app.models.entities import Job, utcnow
     from app.services.analysis_devices import gpu_ready
+    from . import stain_peers
     # Reserve capacity for independent model requests before duplicating a large
     # worker's model and native slide buffers on another device.
     if db.scalar(select(Job.id).where(Job.state == 'queued', Job.requested_device == 'cuda',
@@ -112,6 +113,8 @@ def idle_target(db, kinds, settings):
             import psutil
             if psutil.virtual_memory().available < settings.gpu_assist_min_host_bytes:
                 return None
+            if job.kind in stain_peers.KINDS and not stain_peers.available(path.parent):
+                continue
             return job.id, job.attempt
 
 
@@ -159,6 +162,23 @@ def assist(loop, target, sessions, settings):
         if job.input_json.get("roi"):
             return
     if cancelled():
+        return
+    from . import stain_peers
+    if kind in stain_peers.KINDS:
+        from . import streaming_stain
+        from app.services.local_presets import selected_path
+        with stain_peers.slot(marker.parent) as acquired:
+            if not acquired or cancelled():
+                return
+            meta = get_reader(path).metadata()
+            ctx = AnalysisContext(job_id, slide_id, Path(path), meta.width0, meta.height0,
+                                  dzi_max_level(meta.width0, meta.height0), meta.mpp_x, meta.mpp_y,
+                                  work, device="cuda", params=params, is_cancelled=cancelled,
+                                  worker_name=loop.name, assisting=True)
+            with sessions() as db:
+                ctx.local_weights = selected_path(db, kind, version)
+            if not cancelled():
+                streaming_stain.run(ctx, kind)
         return
     meta = get_reader(path).metadata()
     ctx = AnalysisContext(job_id, slide_id, Path(path), meta.width0, meta.height0,
