@@ -75,6 +75,9 @@ def test_public_and_private_api_filters_and_validation(tmp_path):
             db.add(Slide(id=scope, project_id=scope, name="Protocol image", state="ready", width0=256, height0=1))
             db.add(Job(id=scope, project_id=scope, slide_id=scope, kind="virtual_her2", state="succeeded", artifact_dir=str(tmp_path), result_json={}))
         db.add(DemoSlide(slide_id="public", title="Protocol image", visible=True))
+        from app.models.entities import SiteSetting
+        from app.services.portal_demo import KEY
+        db.add(SiteSetting(key=KEY, value_json={"slide_id": "public", "jobs": {"virtual_her2": "public"}}))
         db.commit()
     app = FastAPI()
     install_error_handlers(app)

@@ -45,6 +45,8 @@ def test_five_cards_keep_history_separate_and_never_submit(monkeypatch):
         result("unversioned", "first", None, "virtual_her2")
         result("failed", "first", "v2", "virtual_her2", state="failed")
         result("different", "first", "v1", "fine_tissue")
+        from app.services.portal_demo import KEY
+        db.add(SiteSetting(key=KEY, value_json={"slide_id": "second", "jobs": {kind: "current-whole"}}))
         db.commit()
         api = FastAPI()
         api.include_router(portal.router)
@@ -57,12 +59,29 @@ def test_five_cards_keep_history_separate_and_never_submit(monkeypatch):
             kind, "virtual_shg", "nuclei_segmentation", "virtual_her2", "tumor_heatmap"]
         assert cards[0]["version"] == "reviewed" and cards[0]["model_id"] == "classifier"
         assert cards[0]["status"] == "load_verified" and cards[0]["indication"] == "confirmed"
-        assert [item["job_id"] for item in cards[0]["examples"]] == ["current-whole", "current-roi"]
+        assert [item["job_id"] for item in cards[0]["examples"]] == ["current-whole"]
         assert all(item["current"] for item in cards[0]["examples"])
         assert cards[1]["status"] == "not_loaded" and not cards[1]["examples"]
         assert cards[3]["indication"] is None and cards[3]["status"] == "on_demand"
-        assert cards[3]["examples"][0]["current"] is False
+        assert cards[3]["examples"] == []
         assert db.scalar(select(func.count(Job.id))) == 9
+        result("workbench-newer", "second", "v1")
+        db.commit()
+        assert portal_cards.model_cards(db)["items"][0]["examples"] == cards[0]["examples"]
+        import pytest
+        from app.core.errors import AppError
+        from app.routers.admin import put_setting
+        for task, jid in [(kind, "current-roi"), ("virtual_her2", "current-whole"), (kind, "missing")]:
+            with pytest.raises(AppError):
+                put_setting(KEY, None, db, {"slide_id": "second", "jobs": {task: jid}})
+        assert portal_cards.model_cards(db)["items"][0]["examples"] == cards[0]["examples"]
+        db.get(Job, "current-whole").state = "failed"
+        db.commit()
+        assert not portal_cards.model_cards(db)["items"][0]["examples"]
+        put_setting(KEY, None, db, {"slide_id": "second", "jobs": {kind: "workbench-newer"}})
+        assert portal_cards.model_cards(db)["items"][0]["examples"][0]["job_id"] == "workbench-newer"
+        put_setting(KEY, None, db, {})
+        assert not portal_cards.model_cards(db)["items"][0]["examples"]
 
 
 def test_status_does_not_treat_weights_as_a_loaded_model():

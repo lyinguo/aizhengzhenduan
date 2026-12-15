@@ -4,6 +4,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.services import portal_demo
 from app.models.entities import (
     AnnotationCategory,
     AnnotationStat,
@@ -28,9 +29,7 @@ PRIMARY_MODELS = [
 ]
 
 
-# Only renderable outputs belong in a public demo. Patch indices and similarity
-# searches may refer to other project slides.
-DEMO_KINDS = {model["kind"] for model in PRIMARY_MODELS} | {"tissue_mask", "fine_tissue", "lung_segmentation"}
+DEMO_KINDS = portal_demo.KINDS
 
 
 def portal_payload(db: Session) -> dict:
@@ -140,11 +139,11 @@ def portal_payload(db: Session) -> dict:
                 model.update({"title": "细胞核分割与分型", "subtitle": "细胞实例分析", "badge": "NUCLEI",
                               "description": "新研究任务可使用HoVer-NeXt；已有结果保留其实际模型与分类。"})
     saved_kinds: dict[str, set[str]] = {}
-    for sid, kind in db.execute(select(Job.slide_id, Job.kind).join(DemoSlide, DemoSlide.slide_id == Job.slide_id)
-                               .where(DemoSlide.visible.is_(True), Job.state == "succeeded")):
+    for sid, kind in db.execute(select(Job.slide_id, Job.kind).join(Slide, Slide.id == Job.slide_id)
+                               .where(Job.project_id == Slide.project_id, portal_demo.job_filter(db))):
         if kind in DEMO_KINDS:
             saved_kinds.setdefault(sid, set()).add(kind)
-    for demo in db.scalars(select(DemoSlide).order_by(DemoSlide.order_index)):
+    for demo in db.scalars(select(DemoSlide).where(DemoSlide.slide_id == portal_demo.selection(db)[0])):
         if not demo.visible:
             continue
         slide = db.get(Slide, demo.slide_id)
@@ -212,25 +211,3 @@ def portal_payload(db: Session) -> dict:
         "demo_slides": demo_slides,
         "steps": steps,
     }
-
-
-def demo_slide_results(db: Session, slide_id: str) -> list[dict]:
-    jobs = db.scalars(
-        select(Job)
-        .where(Job.slide_id == slide_id, Job.state == "succeeded")
-        .order_by(Job.created_at)
-    )
-    results = []
-    for job in jobs:
-        results.append(
-            {
-                "job_id": job.id,
-                "kind": job.kind,
-                "algorithm_version": job.algorithm_version,
-                "device": job.actual_device_json,
-                "created_at": job.created_at.isoformat() if job.created_at else None,
-                "summary": job.result_json,
-                "artifact_dir": job.artifact_dir,
-            }
-        )
-    return results

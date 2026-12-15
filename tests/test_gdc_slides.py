@@ -194,9 +194,14 @@ def test_catalog_registration_preserves_private_slides_and_is_idempotent(tmp_pat
     app.dependency_overrides[get_db] = session
     client = TestClient(app)
     catalog = client.get('/api/v1/portal/demo/slides').json()
-    assert catalog['total'] == 7 and all(row['kinds'] == [] for row in catalog['items'])
-    assert client.get('/api/v1/portal/demo/slides?organ=LUAD').json()['total'] == 2
-    assert client.get('/api/v1/portal/demo/slides?q=TCGA-05-4244').json()['total'] == 1
+    assert catalog['total'] == 0  # Registration alone does not publish a slide.
+    with sessions() as db:
+        from app.models.entities import SiteSetting
+        from app.services.portal_demo import KEY
+        db.add(SiteSetting(key=KEY, value_json={"slide_id": first[0]["slide_id"], "jobs": {}}))
+        db.commit()
+    assert client.get('/api/v1/portal/demo/slides').json()['total'] == 1
+    assert client.get('/api/v1/portal/demo/slides/'+first[1]['slide_id']).status_code == 404
     assert client.get('/api/v1/portal/demo/slides/private').status_code == 404
     payload = client.get('/api/v1/portal/demo/slides/'+first[0]['slide_id']).json()
     assert payload['slide']['width'] == 101184 and payload['slide']['levels']['source']['provider'] == 'NCI-GDC'

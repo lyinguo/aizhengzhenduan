@@ -12,7 +12,7 @@ from app.core.db import get_db
 from app.core.errors import AppError
 from app.core.deps import get_current_user, require_project_access
 from app.models.entities import DemoSlide, Job, Slide, User
-from app.services import tiles
+from app.services import tiles, portal_demo
 from app.services.interpretation import generate, slide_context
 from app.services.jobview import job_result, read_vector
 from app.services.portal import DEMO_KINDS, portal_payload
@@ -43,17 +43,14 @@ def _public_result(value):
 
 
 def _demo_slide(db: Session, slide_id: str) -> Slide:
-    demo = db.scalar(select(DemoSlide).where(DemoSlide.slide_id == slide_id, DemoSlide.visible.is_(True)))
-    if not demo:
-        raise AppError("NOT_FOUND", "演示切片不存在", 404)
-    slide = db.get(Slide, slide_id)
-    if not slide or slide.state != "ready":
+    slide = portal_demo.visible_slide(db, slide_id)
+    if not slide:
         raise AppError("NOT_FOUND", "演示切片不可用", 404)
     return slide
 
 
 def _demo_job(db: Session, job_id: str) -> Job:
-    job = db.get(Job, job_id)
+    job = db.scalar(select(Job).where(Job.id == job_id, portal_demo.job_filter(db)))
     if not job or not job.slide_id or job.state != "succeeded" or job.kind not in DEMO_KINDS:
         raise AppError("NOT_FOUND", "结果不存在", 404)
     if _demo_slide(db, job.slide_id).project_id != job.project_id:
@@ -88,13 +85,15 @@ def demo_catalog(db: Annotated[Session, Depends(get_db)],
                  q: Annotated[str, Query(max_length=120)] = "",
                  organ: Annotated[str, Query(max_length=64)] = "") -> dict:
     rows = db.execute(select(DemoSlide, Slide).join(Slide, Slide.id == DemoSlide.slide_id)
-                      .where(DemoSlide.visible.is_(True), Slide.state == "ready")
+                      .where(DemoSlide.visible.is_(True), Slide.state == "ready",
+                             Slide.id == portal_demo.selection(db)[0])
                       .order_by(DemoSlide.order_index, DemoSlide.id)).all()
     organs = sorted({demo.organ_code for demo, _ in rows if demo.organ_code})
     ids = [slide.id for _, slide in rows]
     capabilities: dict[str, set] = {slide_id: set() for slide_id in ids}
     if ids:
-        for slide_id, kind in db.execute(select(Job.slide_id, Job.kind).where(Job.slide_id.in_(ids), Job.state == "succeeded")):
+        for slide_id, kind in db.execute(select(Job.slide_id, Job.kind).where(
+                Job.slide_id.in_(ids), Job.project_id == rows[0][1].project_id, portal_demo.job_filter(db))):
             if kind in DEMO_KINDS:
                 capabilities[slide_id].add(kind)
     items = []
@@ -149,7 +148,7 @@ def _demo_jobs(db: Session, slide: Slide) -> list[Job]:
         db.scalars(
             select(Job)
             .where(Job.slide_id == slide.id, Job.project_id == slide.project_id,
-                   Job.state == "succeeded", Job.kind.in_(DEMO_KINDS))
+                   portal_demo.job_filter(db))
             .order_by(Job.created_at)
         )
     )
@@ -235,6 +234,8 @@ def demo_interpret(
     if payload.job_ids:
         wanted = set(payload.job_ids)
         jobs = [job for job in jobs if job.id in wanted]
+        if {job.id for job in jobs} != wanted:
+            raise AppError("NOT_FOUND", "所选结果不属于当前演示切片", 404)
     scope = normalize_scope(payload.scope, slide.width0, slide.height0)
     summaries = scoped_summaries(jobs, slide, scope, db)
     return generate(

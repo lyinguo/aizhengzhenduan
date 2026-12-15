@@ -48,6 +48,9 @@ def report_app(tmp_path, monkeypatch):
         db.add(Slide(id=slide_id, project_id=project_id, name="测试切片", state="ready", width0=40, height0=20,
                      source_path=str(path), mpp_x=0.25, mpp_y=0.25, tags=[]))
         db.add(DemoSlide(slide_id=slide_id, title="Demo A", organ_code="lung", visible=True))
+        from app.models.entities import SiteSetting
+        from app.services.portal_demo import KEY
+        db.add(SiteSetting(key=KEY, value_json={"slide_id": slide_id, "jobs": {"tissue_semantic": job_id}}))
         db.add(Job(id=job_id, project_id=project_id, slide_id=slide_id, kind="tissue_semantic", state="succeeded",
                    artifact_dir=str(artifact), input_json={}, result_json={"kind": "tissue_semantic"}))
         db.commit()
@@ -211,6 +214,9 @@ def test_real_saved_nuclear_area_is_returned_by_public_detail_and_roi_api(report
     with sessions() as db:
         job = db.get(Job, job_id)
         job.kind = "nuclei_segmentation"
+        from app.models.entities import SiteSetting
+        from app.services.portal_demo import KEY
+        db.get(SiteSetting, KEY).value_json = {"slide_id": slide_id, "jobs": {job.kind: job_id}}
         root = Path(job.artifact_dir)
         (root / "manifest.json").write_text(json.dumps({"vector": "nuclei.json"}))
         (root / "nuclei.json").write_text(json.dumps({"types": [{"key": "a", "label": "A"}, {"key": "b", "label": "B"}],
@@ -226,6 +232,20 @@ def test_real_saved_nuclear_area_is_returned_by_public_detail_and_roi_api(report
     nuclear = response.json()["items"][0]
     assert nuclear["total_nuclear_area_px"] == 10
     assert nuclear["nuclei_area_distribution"][0]["percent"] == 100
+
+
+def test_reports_do_not_adopt_later_workbench_jobs(report_app):
+    app, sessions, slide_id, job_id = report_app
+    client = TestClient(app)
+    with sessions() as db:
+        other = str(uuid4())
+        db.add(Job(id=other, project_id=db.get(Job, job_id).project_id, slide_id=slide_id,
+                   kind="tissue_semantic", state="succeeded"))
+        db.commit()
+    assert create(client, slide_id, other).status_code == 404
+    report_id = client.post("/api/v1/reports", json={"slide_id": slide_id}).json()["id"]
+    with sessions() as db:
+        assert db.get(AnalysisReport, report_id).job_ids_json == [job_id]
 
 
 def test_catalog_search_organ_filter_and_roi_statistics_api(report_app):

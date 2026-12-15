@@ -63,6 +63,8 @@ def test_only_visible_ready_demo_media_and_saved_results(session_api, tmp_path, 
     tifffile.imwrite(source, np.zeros((64, 64, 3), dtype=np.uint8), photometric="rgb")
     with Session(engine) as db:
         db.add(SiteSetting(key="internal", value_json={"note": "not public"}))
+        from app.services.portal_demo import KEY
+        db.add(SiteSetting(key=KEY, value_json={"slide_id": "visible", "jobs": {"tissue_semantic": "visible"}}))
         for sid in ("visible", "hidden", "archived", "private"):
             db.add(Slide(id=sid, name=sid, project_id="p", source_path=str(source),
                          width0=64, height0=64, state="archived" if sid == "archived" else "ready"))
@@ -72,6 +74,7 @@ def test_only_visible_ready_demo_media_and_saved_results(session_api, tmp_path, 
                        result_json={"model": {"weights_path": "/internal/weights.pth"}}))
         db.add(Job(id="index", project_id="p", slide_id="visible", kind="patch_index", state="succeeded"))
         db.add(Job(id="pending", project_id="p", slide_id="visible", kind="virtual_shg", state="running"))
+        db.add(Job(id="workbench", project_id="p", slide_id="visible", kind="tissue_semantic", state="succeeded"))
         db.commit()
     assert "internal" not in client.get("portal").json()["settings"]
     assert [s["id"] for s in client.get("portal/demo/slides").json()["items"]] == ["visible"]
@@ -88,7 +91,8 @@ def test_only_visible_ready_demo_media_and_saved_results(session_api, tmp_path, 
         for suffix in ("", "/thumbnail", "/tiles/0/0_0.jpg", "/dzi"):
             assert client.get("portal/demo/slides/" + sid + suffix).status_code == 404
         assert client.post(base + "/statistics", json={"job_ids": [sid]}).status_code == 404
-    for jid in ("hidden", "archived", "private", "index", "pending"):
+    assert client.post(base + "/statistics", json={"job_ids": ["workbench"]}).status_code == 404
+    for jid in ("hidden", "archived", "private", "index", "pending", "workbench"):
         for suffix in ("/vector", "/overlay/0/0_0.png"):
             assert client.get("portal/demo/jobs/" + jid + suffix).status_code == 404
 

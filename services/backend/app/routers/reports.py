@@ -14,9 +14,10 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.db import get_db
-from app.core.deps import get_current_user_optional, require_project_access
+from app.core.deps import get_current_user_optional, project_role, require_project_access
 from app.core.errors import AppError
-from app.models.entities import AnalysisReport, DemoSlide, Job, Slide, User, utcnow
+from app.models.entities import AnalysisReport, Job, Slide, User, utcnow
+from app.services import portal_demo
 from app.services.reports import export_html, export_markdown, export_pdf, report_directory
 from app.services.scoped_results import latest_jobs, normalize_scope
 from app.services.translations import localize_report
@@ -52,12 +53,19 @@ def _slide(db: Session, slide_id: str, user: User | None) -> Slide:
     slide = db.get(Slide, slide_id)
     if not slide:
         raise AppError("NOT_FOUND", "切片不存在", 404)
-    public = db.scalar(select(DemoSlide.id).where(DemoSlide.slide_id == slide.id, DemoSlide.visible.is_(True)))
+    public = portal_demo.visible_slide(db, slide_id)
     if not public:
         if not user:
             raise AppError("UNAUTHENTICATED", "项目切片报告需要登录", 401)
         require_project_access(slide.project_id, db, user)
     return slide
+
+
+def _public_ids(db, slide, user):
+    if user and project_role(db, user, slide.project_id):
+        return None
+    return set(db.scalars(select(Job.id).where(Job.slide_id == slide.id, Job.project_id == slide.project_id,
+                                               portal_demo.job_filter(db))))
 
 
 def _payload(report: AnalysisReport, detail: bool = False) -> dict:
@@ -75,7 +83,9 @@ def _report(db: Session, report_id: str, owner: str, user: User | None) -> Analy
     report = db.get(AnalysisReport, report_id)
     if not report or report.owner_key != owner or report.expires_at <= utcnow():
         raise AppError("NOT_FOUND", "报告不存在、已过期或无访问权限", 404)
-    _slide(db, report.slide_id, user)  # Recheck permissions after unpublishing/removing membership.
+    allowed = _public_ids(db, _slide(db, report.slide_id, user), user)
+    if allowed is not None and not (report.job_ids_json and allowed.issuperset(report.job_ids_json)):
+        raise AppError("NOT_FOUND", "报告不存在、已过期或无访问权限", 404)
     return report
 
 
@@ -90,7 +100,9 @@ def create_report(payload: ReportCreate, request: Request, response: Response, d
         AnalysisReport.owner_key == owner, AnalysisReport.created_at >= utcnow() - timedelta(hours=1))) or 0
     if count >= get_settings().report_max_per_hour:
         raise AppError("RATE_LIMITED", "报告生成次数已达本小时上限，请稍后重试", 429)
-    jobs = list(db.scalars(select(Job).where(Job.slide_id == slide.id, Job.state == "succeeded")))
+    query = select(Job).where(Job.slide_id == slide.id, Job.project_id == slide.project_id, Job.state == "succeeded")
+    allowed = _public_ids(db, slide, user)
+    jobs = list(db.scalars(query if allowed is None else query.where(Job.id.in_(allowed))))
     if payload.job_ids:
         wanted = set(payload.job_ids)
         jobs = [job for job in jobs if job.id in wanted]
@@ -111,12 +123,14 @@ def create_report(payload: ReportCreate, request: Request, response: Response, d
 @router.get("")
 def list_reports(request: Request, response: Response, db: DB, user: OptionalUser,
                  slide_id: Annotated[str, Query(max_length=36)], limit: Annotated[int, Query(ge=1, le=100)] = 30) -> dict:
-    _slide(db, slide_id, user)
+    allowed = _public_ids(db, _slide(db, slide_id, user), user)
     owner = _owner(request, response, user)
     rows = list(db.scalars(select(AnalysisReport).where(AnalysisReport.owner_key == owner,
                      AnalysisReport.slide_id == slide_id, AnalysisReport.expires_at > utcnow())
                      .order_by(AnalysisReport.created_at.desc()).limit(limit)))
-    return {"items": [_payload(row) for row in rows], "retention_hours": get_settings().report_retention_hours}
+    return {"items": [_payload(row) for row in rows
+                      if allowed is None or (row.job_ids_json and allowed.issuperset(row.job_ids_json))],
+            "retention_hours": get_settings().report_retention_hours}
 
 
 @router.get("/{report_id}")

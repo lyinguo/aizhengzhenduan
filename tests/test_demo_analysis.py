@@ -27,7 +27,10 @@ def test_public_analysis_context_preserves_project_permissions_and_persists_real
         slide = Slide(project_id=project.id, name="test", state="ready", width0=256, height0=256)
         db.add_all([member, slide]); db.flush()
         demo = DemoSlide(slide_id=slide.id, title="test", visible=True)
-        db.add(demo); db.commit()
+        from app.models.entities import SiteSetting
+        from app.services.portal_demo import KEY
+        setting = SiteSetting(key=KEY, value_json={"slide_id": slide.id, "jobs": {}})
+        db.add_all([demo, setting]); db.commit()
         app = FastAPI(); install_error_handlers(app)
         app.include_router(portal.router); app.include_router(jobs.router)
         app.dependency_overrides[get_db] = lambda: db
@@ -61,6 +64,10 @@ def test_public_analysis_context_preserves_project_permissions_and_persists_real
             assert len(list(db.scalars(select(Job)))) == 1
             assert client.get('/portal').json()['demo_slides'][0]['result_kinds'] == []
             saved.state = 'succeeded'; db.commit()
+            assert client.get('/portal').json()['demo_slides'][0]['result_kinds'] == []
+            assert client.get(f'/portal/demo/slides/{slide.id}').json()['results'] == []
+            setting.value_json = {"slide_id": slide.id, "jobs": {"tissue_mask": saved.id}}
+            db.commit()
             assert client.get('/portal').json()['demo_slides'][0]['result_kinds'] == ['tissue_mask']
             assert client.get(f'/portal/demo/slides/{slide.id}').json()['results'][0]['created_at'].endswith('Z')
             body["scope"]["geometry"]["max_x"] = 300

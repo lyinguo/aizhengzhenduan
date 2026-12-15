@@ -6,6 +6,7 @@ from app.models.entities import DemoSlide, Deployment, Job, ModelVersion, SiteSe
 from app.services.model_releases import public_bindings
 from app.services.model_editions import version_identities
 from app.services.portal import PRIMARY_MODELS
+from app.services.portal_demo import job_filter
 
 
 def _status(current, checked):
@@ -44,30 +45,18 @@ def model_cards(db: Session, *, public=True) -> dict:
     # this exact version, so publishing a replacement cannot inherit a claim.
     setting = db.get(SiteSetting, "model_indications")
     indications = setting.value_json if setting and isinstance(setting.value_json, dict) else {}
-    examples = {kind: {} for kind in kinds}
+    examples = {}
     query = (
-        select(Job.kind, Job.id, Job.slide_id, Job.model_version_id,
-               Job.input_json["scope"]["type"].as_string().label("scope"),
-               DemoSlide.title, Slide.name, DemoSlide.order_index)
+        select(Job.kind, Job.id, Job.slide_id, Job.model_version_id, DemoSlide.title, Slide.name)
         .join(DemoSlide, DemoSlide.slide_id == Job.slide_id)
         .join(Slide, Slide.id == Job.slide_id)
         .where(DemoSlide.visible.is_(True), Slide.state == "ready",
-               Job.state == "succeeded", Job.kind.in_(kinds))
-        .order_by(DemoSlide.order_index, Job.created_at.desc(), Job.id)
+               Job.project_id == Slide.project_id, job_filter(db), Job.kind.in_(kinds))
     )
     for row in db.execute(query):
         version = (bindings.get(row.kind) or {}).get("model_version_id")
-        matches = bool(version and version == row.model_version_id)
-        # Prefer the current version, then a whole-slide result. Ties retain
-        # the newest job for this slide. Unversioned results remain historical.
-        rank = (not matches, row.scope != "whole_slide", row.order_index)
-        previous = examples[row.kind].get(row.slide_id)
-        if previous and previous[0] <= rank:
-            continue
-        examples[row.kind][row.slide_id] = (rank, {
-            "slide_id": row.slide_id, "job_id": row.id, "title": row.title or row.name,
-            "current": matches,
-        })
+        examples[row.kind] = [{"slide_id": row.slide_id, "job_id": row.id, "title": row.title or row.name,
+                               "current": bool(version and version == row.model_version_id)}]
 
     cards = []
     for kind in kinds:
@@ -75,12 +64,11 @@ def model_cards(db: Session, *, public=True) -> dict:
         version = current.get("model_version_id")
         confirmed = indications.get(kind)
         indication = confirmed.get(version) if version and isinstance(confirmed, dict) else None
-        ordered = sorted(examples[kind].values(), key=lambda item: item[0])
         cards.append({
             **names.get(version, {}),
             "kind": kind, "release_id": current.get("release_id"), "model_name": current.get("model_name"), "model_id": model_ids.get(version),
             "version": current.get("version"), "status": _status(current, checked.get(version)),
             "indication": indication.strip() if isinstance(indication, str) else None,
-            "examples": [item for _, item in ordered],
+            "examples": examples.get(kind, []),
         })
     return {"items": cards}

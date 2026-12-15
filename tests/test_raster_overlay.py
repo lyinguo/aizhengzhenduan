@@ -59,6 +59,9 @@ def test_public_legacy_raster_api_returns_saved_png_and_preserves_manifest(tmp_p
         db.add(Project(id="project", name="Rendering test"))
         db.add(Slide(id="slide", project_id="project", name="Constructed test image", state="ready"))
         db.add(DemoSlide(slide_id="slide", title="Rendering test", visible=True))
+        from app.models.entities import SiteSetting
+        from app.services.portal_demo import KEY
+        db.add(SiteSetting(key=KEY, value_json={"slide_id": "slide", "jobs": {"virtual_shg": "legacy"}}))
         db.add(Job(id="legacy", project_id="project", slide_id="slide", kind="virtual_shg", state="succeeded", artifact_dir=str(tmp_path)))
         db.commit()
         app = FastAPI(); app.include_router(router, prefix="/api/v1")

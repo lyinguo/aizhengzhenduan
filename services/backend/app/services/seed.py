@@ -592,6 +592,15 @@ def _run_job(
         job.artifact_dir = str(artifact_dir)
         job.actual_device_json = result.device_info or {"type": "cpu"}
         job.finished_at = utcnow()
+        # Only the installer may register precomputed examples. Never promote a project job.
+        from app.services import portal_demo
+        if kind in portal_demo.KINDS:
+            row = db.get(SiteSetting, portal_demo.KEY)
+            if row is None:
+                row = SiteSetting(key=portal_demo.KEY, value_json={"slide_id": slide.id, "jobs": {}})
+                db.add(row)
+            if row.value_json.get("slide_id") == slide.id:
+                row.value_json = {"slide_id": slide.id, "jobs": {kind: job.id, **row.value_json["jobs"]}}
         db.commit()
         return job
     except Exception as exc:  # noqa: BLE001

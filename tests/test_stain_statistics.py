@@ -123,6 +123,9 @@ def test_public_statistics_api_reads_persisted_jobs_and_validates_scope(tmp_path
         db.add(Project(id="project", name="Test"))
         db.add(Slide(id="slide", project_id="project", name="Protocol image", state="ready", width0=511, height0=257))
         db.add(DemoSlide(slide_id="slide", title="Protocol image", visible=True))
+        from app.models.entities import SiteSetting
+        from app.services.portal_demo import KEY
+        db.add(SiteSetting(key=KEY, value_json={"slide_id": "slide", "jobs": {"virtual_her2": "job"}}))
         db.add(Job(id="job", project_id="project", slide_id="slide", kind="virtual_her2", state="succeeded",
                    artifact_dir=str(tmp_path), input_json=artifact.input_json, result_json=artifact.result_json))
         db.commit()

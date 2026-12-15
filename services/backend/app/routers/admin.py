@@ -303,7 +303,10 @@ def list_settings(admin: AdminUser, db: DB) -> dict:
 @router.put("/portal/settings/{key}")
 def put_setting(key: str, admin: AdminUser, db: DB, payload: dict = Body(...)) -> dict:
     row = db.get(SiteSetting, key)
+    from app.services import portal_demo
     value = payload.get("value", payload)
+    if key == portal_demo.KEY:
+        portal_demo.validate(db, value)
     if row is None:
         row = SiteSetting(key=key, value_json=value)
         db.add(row)
