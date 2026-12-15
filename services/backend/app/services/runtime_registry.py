@@ -79,8 +79,14 @@ def sync_runtime_registry(db):
 
 def matches_version(kind, summary, algorithm):
     actual = summary.get("algorithm_version")
-    # HoVer-NeXt uses the same verified checkpoint, patch size and crop on both devices.
+    # Algorithm and checkpoint are separate. A wider field is an inference
+    # setting of the same checkpoint, but only accept a complete, known variant.
     if kind == "nuclei_segmentation" and isinstance(actual, str) and isinstance(algorithm, str):
+        suffix = "@cpu256-center224-v1"
+        if algorithm.endswith(suffix) and actual == algorithm[:-len(suffix)] + "@cuda512-deep2-center448-v1":
+            model = summary.get("model") or {}
+            return (model.get("feature_downsample") == 2 and model.get("patch_size") == 512
+                    and model.get("retained_center") == 448)
         return actual == algorithm or actual == algorithm.replace("@cpu256-", "@cuda256-")
     return actual == algorithm
 
