@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { DatasetFiles } from './DatasetFiles'
 import { Link } from 'react-router-dom'
 import { trainingLabel, compareFamilies } from '../../lib/clinicalPresentation'
 import { api, apiFetch } from '../../lib/api'
-import { packageTemplate, uploadDataset } from '../../lib/datasetUpload'
+import { packageTemplate, importDatasetFiles } from '../../lib/datasetUpload'
 import { t } from '../../lib/i18n'
 import { Button, Card, ErrorNotice } from '../ui'
 
@@ -13,23 +14,14 @@ export function BatchProgress({progress}: {progress: number}) {
   </div>
 }
 
-const rules:Record<string,string> = {
-  virtual_shg:'每张 H&E 原图配一张同尺寸、已配准的单通道 SHG 强度图。',
-  virtual_her2:'每张 H&E 原图配一张同尺寸、已配准的 RGB HER2 目标图。',
-  nuclei_segmentation:'每张图配一个 JSON 文件，sample_id 与清单 id 一致。多边形使用原图像素坐标，类别使用当前模型的标签。',
-  tumor_heatmap:'使用分类标签，包含 tumor 和至少一种非肿瘤类别。',
-}
 export function DatasetPackage({detail, disabled, setBusy, refresh}: {
   detail:any, disabled:boolean, setBusy:(value:boolean)=>void, refresh:()=>Promise<void>
 }) {
-  const [file,setFile]=useState<File>()
+  const [files,setFiles]=useState<File[]>([])
   const [progress,setProgress]=useState<number>()
   const [saved,setSaved]=useState<any>()
   const [error,setError]=useState<unknown>()
-  const picker=useRef<HTMLInputElement>(null)
   const manifest=packageTemplate(detail)
-  const rule = rules[detail.kind] || (detail.task_type==='segmentation' ? '提供同尺寸的单通道整数掩码，像素值须在标签表中。' :
-    detail.task_type==='classification' ? '每张图片填写一个 label，每个划分均须覆盖目标类别。' : '每个样本须提供原图和来源分组。')
   const download=()=>{
     const url=URL.createObjectURL(new Blob([JSON.stringify(manifest,null,2)],{type:'application/json'}))
     const a=document.createElement('a')
@@ -37,14 +29,11 @@ export function DatasetPackage({detail, disabled, setBusy, refresh}: {
     window.setTimeout(()=>URL.revokeObjectURL(url),1000)
   }
   const submit=async()=>{
-    if(!file || disabled) return
+    if(!files.length || disabled) return
     setBusy(true);setError(undefined);setSaved(undefined)
     try {
-      if (!/\.zip$/i.test(file.name) || file.size>512*1024**2) throw Error(file.name+' · 请选择 512 MiB 以内的 ZIP 文件')
-      const body=new FormData();body.append('file',file)
-      const result=await uploadDataset('/lifecycle/datasets/'+detail.id+'/import',body,setProgress)
-      setSaved(result);setFile(undefined)
-      if(picker.current)picker.current.value=''
+      const result=await importDatasetFiles(files,{dataset_id:detail.id},setProgress)
+      setSaved(result);setFiles([])
       await refresh()
     } catch(e){setError(e)} finally{setBusy(false);setProgress(undefined)}
   }
@@ -53,16 +42,15 @@ export function DatasetPackage({detail, disabled, setBusy, refresh}: {
       <h3 className="font-semibold">{t('批量上传数据集')}</h3>
       <Button size="sm" variant="secondary" onClick={download}>{t('下载清单模板')}</Button>
     </div>
-    <p className="text-sm">{t(rule)}</p>
-    <p className="text-xs leading-5 text-ink-500">{t('将 manifest.json 放在 ZIP 根目录。请替换示例编号及文件路径，同一患者使用相同的去标识化分组。解压后最多 512 MiB、5000 个文件。')}</p>
-    <details className="text-xs"><summary className="cursor-pointer text-pine-700">{t('查看本任务格式')}</summary>
+    <DatasetFiles kind={detail.kind} dataType={detail.data_type} classes={manifest.classes} files={files}
+      onChange={batch=>{setFiles(batch);setError(null);setSaved(undefined)}} disabled={disabled}/>
+    <details className="text-xs"><summary className="cursor-pointer text-pine-700">{t('使用清单导入（可选）')}</summary><p className="text-xs leading-5 text-ink-500">{t('将 manifest.json 放在 ZIP 根目录。请替换示例编号及文件路径，同一患者使用相同的去标识化分组。解压后最多 512 MiB、5000 个文件。')}</p>
+
       <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-white p-3">{JSON.stringify({...manifest,samples:manifest.samples.slice(0,1)},null,2)}</pre>
       {detail.task_type==='instance' && <pre className="mt-2 overflow-auto">{JSON.stringify({sample_id:manifest.samples[0].id,instances:[{type:manifest.classes[0],points:[[1,1],[8,1],[6,8]]}]},null,2)}</pre>}
     </details>
     <div className="flex flex-wrap items-center gap-3">
-      <input className="max-w-full text-sm" ref={picker} aria-label={t('导入ZIP数据包')} type="file" accept=".zip" disabled={disabled}
-        onChange={e=>{setFile(e.target.files?.[0]);setSaved(undefined);setError(undefined)}}/>
-      <Button disabled={disabled||!file} onClick={()=>void submit()}>{t('上传并校验')}</Button>
+      <Button disabled={disabled||!files.length} onClick={()=>void submit()}>{t('上传并校验')}</Button>
     </div>
     {progress!==undefined && <BatchProgress progress={progress}/>}
     {saved && <p role="status" className="text-sm text-pine-700">{t('上传完成')} · {saved.created} {t('样本')} · {saved.validation.state==='ready'?t('数据校验通过'):t('已保存，需补充数据')}</p>}

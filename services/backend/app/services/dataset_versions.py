@@ -11,6 +11,7 @@ from app.models.entities import Dataset, DatasetItem, TrainingRun, ModelVersion
 from app.models.lifecycle import DatasetProfile, DatasetRevision
 from app.services.dataset_format import (labels as class_keys, check_image, parse_manifest, annotate_errors,
                                           preset_labels)
+from app.services.dataset_examples import directory_manifest
 
 KINDS = {'tissue_mask':'segmentation','tissue_semantic':'classification','tumor_heatmap':'classification',
  'nuclei_segmentation':'instance','patch_index':'embedding','similar_patches':'embedding',
@@ -48,6 +49,12 @@ def validate_items(items,profile):
     source=profile.source_info or {}
     strict=source.get("format_version")==2
     contains_wsi=False
+    example_files=set()
+    def check_example(kind, item):
+        if kind:
+            if kind != profile.kind:
+                raise ValueError("示例与所选模型不匹配，请下载当前模型的示例")
+            example_files.add(item.id)
     group_samples={}
     for item in items:
         meta=dict(item.meta_json or {})
@@ -61,7 +68,7 @@ def validate_items(items,profile):
                 raise ValueError("WSI 请使用支持的切片格式，例如 TIFF、SVS 或 NDPI")
             standard=strict or meta.get("format_version")==2
             if not wsi:
-                check_image(path, target="rgb" if standard else None)
+                check_example(check_image(path, target="rgb" if standard else None), item)
             width,height,pixel_hash=image_info(path,wsi)
             digest=sha(path)
             meta.update(width=width,height=height,sha256=digest,pixel_sha256=pixel_hash)
@@ -96,7 +103,7 @@ def validate_items(items,profile):
             if mode=='paired_image':
                 asset="paired_path"
                 paired=Path(meta.get(asset,''))
-                check_image(paired,target=profile.kind if standard else None)
+                check_example(check_image(paired,target=profile.kind if standard else None), item)
                 pw,ph,pair_hash=image_info(paired)
                 if (pw,ph)!=(width,height):
                     raise ValueError(f"配对图尺寸 {pw}×{ph} 不符，请配准至 {width}×{height}")
@@ -136,6 +143,8 @@ def validate_items(items,profile):
         except Exception as exc:
             reason=str(exc) if type(exc) is ValueError else "图片或标注无法完整读取，请检查格式、文件内容及对应路径后重新导出"
             errors.append({'sample':item.id,'code':'INVALID_SAMPLE','asset':asset,'reason':reason[:240]})
+    if example_files and len(example_files) != len(items):
+        errors.append({'code':'MIXED_EXAMPLE','reason':'示例不能和真实图片混用，请单独创建数据集'})
     if not items:errors.append({'code':'EMPTY_DATASET'})
     if not all(splits.values()):errors.append({'code':'INDEPENDENT_SPLITS_REQUIRED'})
     if mode=='classification' and len(labels)<2:errors.append({'code':'AT_LEAST_TWO_CLASSES_REQUIRED'})
@@ -153,7 +162,7 @@ def validate_items(items,profile):
     annotate_errors(errors,items)
     return {'state':'ready' if not errors else 'invalid','errors':errors,'warnings':warnings,'samples':len(records),
       'splits':splits,'labels':labels,'group_count':len(groups),'records':records,'kind':profile.kind,'task':mode,'source':source,
-      'contains_wsi':contains_wsi,'split_labels':{k:sorted(v) for k,v in split_labels.items()}}
+      'contains_wsi':contains_wsi,'format_example':bool(example_files),'split_labels':{k:sorted(v) for k,v in split_labels.items()}}
 def validate_dataset(db,dataset):
     profile=profile_for(db,dataset);items=list(db.scalars(select(DatasetItem).where(DatasetItem.dataset_id==dataset.id)))
     report=validate_items(sorted(items,key=lambda it:it.created_at),profile)
@@ -166,6 +175,8 @@ def validate_dataset(db,dataset):
     dataset.state=report['state'];db.flush();return report
 def check_batch(db,dataset,created):
     report=validate_dataset(db,dataset)
+    if any(e['code']=='MIXED_EXAMPLE' for e in report['errors']):
+        raise AppError('MIXED_EXAMPLE','示例不能和真实图片混用，请单独创建数据集',422)
     if any((item.meta_json or {}).get("format_version")==2 for item in created) or (profile_for(db,dataset).source_info or {}).get("format_version")==2:
         ids={item.id for item in created}
         issues=[e for e in report["errors"] if (e.get("sample") in ids or e.get("other") in ids) and
@@ -197,11 +208,22 @@ def import_archive(db,dataset,stream):
                 if not m.is_dir():
                     target.parent.mkdir(parents=True,exist_ok=True)
                     with z.open(m) as src,target.open('wb') as dst:shutil.copyfileobj(src,dst)
-        if not (root/'manifest.json').is_file():raise ValueError('ZIP根目录缺少manifest.json；普通分类图片可使用直接上传图片入口。')
-        if (root/"manifest.json").stat().st_size>8*1024**2:
-            raise ValueError("manifest.json 超过 8 MiB，请拆分数据包")
-        manifest=json.loads((root/'manifest.json').read_text(encoding='utf-8-sig'))
+        # Accept a single outer folder from a desktop ZIP or a directory picker.
+        base=root
+        parents={name.split('/')[0] for name in files}
+        if len(parents)==1 and all('/' in name for name in files):
+            outer=next(iter(parents))
+            if (outer not in ('train','val','test') or outer+'/manifest.json' in files
+                    or all(len(Path(name).parts)==4 and Path(name).parts[1] in ('train','val','test') for name in files)):
+                base=root/outer
+                files={name.split('/',1)[1] for name in files}
         profile=profile_for(db,dataset)
+        manifest_path=base/'manifest.json'
+        if not manifest_path.exists():
+            manifest_path.write_text(canonical(directory_manifest(files,profile)),encoding='utf-8')
+        if manifest_path.stat().st_size>8*1024**2:
+            raise ValueError("manifest.json 超过 8 MiB，请拆分数据包")
+        manifest=json.loads(manifest_path.read_text(encoding='utf-8-sig'))
         known={m.get("sample_id"):m.get("filename") for m in db.scalars(select(DatasetItem.meta_json).where(DatasetItem.dataset_id==dataset.id)) if m}
         strict,used=parse_manifest(manifest,profile,KINDS[profile.kind],known)
         if strict:
@@ -221,7 +243,7 @@ def import_archive(db,dataset,stream):
                 if not value:return None
                 if not isinstance(value,str) or value not in files or value=="manifest.json":
                     raise ValueError(f"样本 {entry.get('id',entry.get('image'))} 找不到 {key} 文件 {str(value)[:105]}，请核对清单路径和大小写")
-                target=(root/value).resolve()
+                target=(base/value).resolve()
                 if not target.is_relative_to(root.resolve()) or not target.is_file():raise ValueError('MISSING_OR_UNSAFE_ASSET:'+key)
                 return str(target)
             meta={'group_id':str(entry.get('group_id','')),'filename':entry.get('image'),'data_type':entry.get('data_type','patch')}
@@ -241,7 +263,7 @@ def import_archive(db,dataset,stream):
             db.add(item);created.append(item)
         profile=profile_for(db,dataset)
         history=list((profile.source_info or {}).get('imports',[]))
-        history.append({'manifest_sha256':sha(root/'manifest.json'),'provenance':provenance,'samples':len(created)})
+        history.append({'manifest_sha256':sha(manifest_path),'provenance':provenance,'samples':len(created)})
         info = dict(profile.source_info or {})
         # Only the initial package can supply dataset-wide provenance.
         # A later batch cannot grant rights to earlier unlicensed samples.
@@ -253,6 +275,10 @@ def import_archive(db,dataset,stream):
         profile.source_info={**info,'imports':history}
         db.flush();dataset.source='upload';dataset.item_count=db.query(DatasetItem).filter_by(dataset_id=dataset.id).count()
         report=check_batch(db,dataset,created)
+        if report.get('format_example'):
+            profile.source_info={**profile.source_info,'synthetic':True}
+            report={**report,'source':profile.source_info}
+            profile.validation=report
         return len(created), report
     except Exception as exc:
         db.rollback()
@@ -265,6 +291,8 @@ def import_archive(db,dataset,stream):
 def make_revision(db,dataset,version,preprocess,user_id):
     if db.scalar(select(DatasetRevision).where(DatasetRevision.dataset_id==dataset.id,DatasetRevision.version==version)):raise AppError('VERSION_EXISTS','数据集版本已存在',409)
     report=validate_dataset(db,dataset)
+    if report.get('format_example'):
+        raise AppError('FORMAT_EXAMPLE','合成示例只用于格式校验，请新建数据集上传真实样本。',422)
     if report['errors']:raise AppError('DATASET_INVALID','校验未通过，不能冻结训练版本',422,{'validation':profile_for(db,dataset).validation})
     if any(r['meta'].get('data_type')=='wsi' for r in report['records']):raise AppError('WSI_PATCH_EXTRACTION_REQUIRED','WSI已解析；请先通过切片区域提取接口生成带来源分组的Patch，再冻结训练版本',422)
     allowed={'input_size','patch_size','normalization','augment','label_mapping'}

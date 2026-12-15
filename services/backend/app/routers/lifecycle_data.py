@@ -2,7 +2,10 @@
 from typing import Annotated
 from pathlib import Path
 import hashlib
-from fastapi import APIRouter, Depends, File, UploadFile, Form, Query, Response
+from fastapi import APIRouter, Depends, File, UploadFile, Form, Query, Response, Request
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile as MultipartFile
+from app.services.dataset_examples import example_package, folder_zip
 from app.services.dataset_format import labels, matching, preset_labels, NAMES
 from pydantic import BaseModel,Field
 from sqlalchemy import func, select
@@ -123,6 +126,7 @@ def listing(db: DB, user: Admin, compact: bool = False):
     versions = select(DatasetRevision.dataset_id, func.count().label("n")).group_by(DatasetRevision.dataset_id).subquery()
     query = (select(Dataset.id, Dataset.name, Dataset.state, DatasetProfile.kind,
                     DatasetProfile.validation["state"].as_string().label("validation_state"),
+                    DatasetProfile.validation["format_example"].as_boolean().label("format_example"),
                     func.coalesce(samples.c.n, 0).label("item_count"),
                     func.coalesce(versions.c.n, 0).label("version_count"))
              .outerjoin(DatasetProfile, DatasetProfile.dataset_id == Dataset.id)
@@ -130,13 +134,77 @@ def listing(db: DB, user: Admin, compact: bool = False):
              .outerjoin(versions, versions.c.dataset_id == Dataset.id)
              .order_by(Dataset.created_at.desc(), Dataset.id))
     return {"items": [{**row, "kind": row["kind"] or "tissue_semantic"} for row in db.execute(query).mappings()]}
-@router.post('/datasets',status_code=201)
-def create(body:Create,db:DB,user:Admin):
+def create_draft(body,db,user):
     if body.kind not in KINDS:raise AppError('INVALID_CATEGORY','只能使用现有功能类别',422)
     info=metadata_for(body)
     row=Dataset(name=checked_name(db,body.name),description=body.description,task_type=KINDS[body.kind],state='pending',source='upload',created_by=user.id)
     db.add(row);db.flush();db.add(DatasetProfile(dataset_id=row.id,kind=body.kind,data_type=body.data_type,source_info=info,label_schema=body.label_schema))
-    audit(db,user,'dataset.lifecycle.create',row.id);db.commit();return payload(db,row)
+    audit(db,user,'dataset.lifecycle.create',row.id)
+    db.flush()
+    return row
+
+@router.post('/datasets',status_code=201)
+def create(body:Create,db:DB,user:Admin):
+    row=create_draft(body,db,user)
+    db.commit()
+    return payload(db,row)
+
+
+@router.get('/dataset-examples/{kind}')
+def example(kind:str,db:DB,user:Admin):
+    try:
+        data=example_package(kind,labels(preset_labels(db).get(kind,[])))
+    except ValueError as exc:
+        raise AppError('EXAMPLE_UNAVAILABLE',str(exc),422) from exc
+    return Response(data,media_type='application/zip',
+                    headers={'Content-Disposition':f'attachment; filename="{kind}-example.zip"'})
+
+
+def import_package(form,db,user):
+    draft, dataset_id = form.get('draft'), form.get('dataset_id')
+    files, archive = form.getlist('files'), form.get('file')
+    if (bool(draft)==bool(dataset_id) or bool(files)==bool(archive) or
+            any(len(form.getlist(key))>1 for key in ('draft','dataset_id','file')) or
+            not all(isinstance(value,str) for value in (draft,dataset_id) if value is not None)):
+        raise AppError('INVALID_PACKAGE','请选择一个文件夹或一个 ZIP 文件',422)
+    try:
+        if draft:
+            body=Create.model_validate_json(draft)
+            row=create_draft(body,db,user)
+        else:
+            row=editable(db,str(dataset_id))
+        if archive:
+            if not isinstance(archive,MultipartFile) or not (archive.filename or '').lower().endswith('.zip'):
+                raise AppError('NOT_ZIP','请上传 ZIP 格式的数据包',415)
+            if (archive.size or 0) > 512*1024**2:
+                raise AppError('PACKAGE_TOO_LARGE','压缩包超过 512 MiB，请分批上传',413)
+            count,report=import_archive(db,row,archive.file)
+        else:
+            if not all(isinstance(f,MultipartFile) for f in files):
+                raise ValueError('请重新选择文件夹')
+            with folder_zip(files) as stream:
+                count,report=import_archive(db,row,stream)
+        audit(db,user,'dataset.lifecycle.import',row.id,{'samples':count})
+        db.commit()
+        return {'id':row.id,'created':count,'validation':report}
+    except ValueError as exc:
+        db.rollback()
+        raise AppError('INVALID_PACKAGE',str(exc)[:250],422) from exc
+    except Exception:
+        db.rollback()
+        raise
+
+
+@router.post('/dataset-packages',status_code=201)
+async def package(request:Request,db:DB,user:Admin):
+    # Keep the files open until the synchronous validator finishes. Creation
+    # and first import share a transaction so rejected uploads leave no draft.
+    if int(request.headers.get('content-length') or 0) > 520*1024**2:
+        raise AppError('PACKAGE_TOO_LARGE','每批最多 512 MiB，请分批上传',413)
+    async with request.form(max_files=5000,max_fields=3) as form:
+        return await run_in_threadpool(import_package,form,db,user)
+
+
 @router.get('/datasets/{id}')
 def detail(id:str,db:DB,user:Admin):
     row=get_dataset(db,id)

@@ -16,6 +16,7 @@ TARGET = {"paired_image": "paired_image", "segmentation": "mask", "instance": "a
 FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".tif": "TIFF",
            ".tiff": "TIFF", ".bmp": "BMP", ".webp": "WEBP"}
 SPLITS = ("train", "val", "test")
+DEMO_TAG = 'lamina-format-example'
 
 
 def labels(schema):
@@ -40,6 +41,7 @@ def preset_labels(db):
     version = db.get(ModelVersion, dep.model_version_id) if dep else None
     classes = ((version.params_json or {}).get("labels") or []) if version else []
     cell_types = PROFILES[CONTRACTS[get_settings().hovernext_profile][0]][1]
+    classes = classes or ["normal", "tumor"]
     return {"tissue_semantic": classes, "tumor_heatmap": classes,
             "nuclei_segmentation": cell_types, "fine_tissue": LABELS,
             "lung_segmentation": ["0", "1", "2", "3"]}
@@ -57,7 +59,9 @@ def check_image(path, *, target=None):
             raise ValueError("SHG 目标图应为单通道强度图，请以原始单通道导出")
         if target in ("rgb", "virtual_her2") and image.mode != "RGB":
             raise ValueError("请提供三通道 RGB 图像")
+        example_kind = image.info.get(DEMO_TAG)
         image.verify()
+        return example_kind
 
 
 def parse_manifest(manifest, profile, task, existing):
@@ -146,6 +150,8 @@ def annotate_errors(errors, items):
 def matching(db, profile, report):
     """Separate dataset readiness from training support and fixed checkpoint classes."""
     reasons = []
+    if report.get("format_example"):
+        reasons.append("合成示例只用于格式校验，请新建数据集上传真实样本。")
     if report.get("state") != "ready":
         reasons.append("请先完成文件、标签和数据划分校验")
     if report.get("contains_wsi"):

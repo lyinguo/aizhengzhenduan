@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { DatasetFiles } from '../../components/console/DatasetFiles'
+import { BatchProgress } from '../../components/console/DatasetBatch'
+import { importDatasetFiles } from '../../lib/datasetUpload'
+import { modelCategory, presetTitles, clinicalTask } from '../../lib/clinicalPresentation'
 import { api } from '../../lib/api'
-import { Button, Card, ErrorNotice, Field, SectionTitle, Modal } from '../../components/ui'
+import { Button, Card, ErrorNotice, Field, SectionTitle, Modal, pushToast } from '../../components/ui'
 import { t, useI18n } from '../../lib/i18n'
 import { requiresDatasetLabels, validateDatasetDraft } from '../../lib/datasetInput'
 import DatasetWorkspace, { datasetState } from './DatasetWorkspace'
@@ -15,6 +19,8 @@ export default function DatasetCenter() {
 
 function DatasetList() {
   const navigate = useNavigate()
+  const [files, setFiles] = useState<File[]>([])
+  const [progress, setProgress] = useState<number>()
   const [items, setItems] = useState<any[]>([]),
     [categories, setCategories] = useState<any[]>([])
   const [params, setParams] = useSearchParams()
@@ -42,6 +48,7 @@ function DatasetList() {
         const requested = kinds.items.find((c: any) => c.kind === requestedKind)
         if (!requested) setLabels(current => current || (kinds.items.find((c: any) => c.kind === kind)?.classes || []).join('\n'))
         if (requested) {
+          setFiles([])
           setKind(requested.kind)
           setLabels((requested.classes || []).join('\n'))
         }
@@ -74,6 +81,9 @@ function DatasetList() {
   )
   const chooseKind = (value: string) => {
     setKind(value)
+    setFiles([])
+    setError(null)
+    setDataType('patch')
     const classes = categories.find((c) => c.kind === value)?.classes || []
     setLabels(classes.join('\n'))
   }
@@ -86,12 +96,13 @@ function DatasetList() {
       setError(e)
     } finally {
       setBusy(false)
+      setProgress(undefined)
     }
   }
   const visible = items.filter(
     (x) =>
       (trash ? x.state === 'deleted' : x.state !== 'deleted') &&
-      (!filter || x.kind === filter) &&
+      (!filter || modelCategory(x.kind) === filter) &&
       x.name.toLowerCase().includes(query.trim().toLowerCase()),
   )
   return (
@@ -116,6 +127,7 @@ function DatasetList() {
         onClose={() => {
           if (!busy) {
             setCreating(false)
+            setFiles([])
             setAttempted(false)
             setError(null)
           }
@@ -133,16 +145,32 @@ function DatasetList() {
             return
           }
           void run(async () => {
-            const row = await api.post<any>('/lifecycle/datasets', {
+            const draft = {
               name: name.trim(), kind, description, version: 'v1', data_type: dataType,
               source_info: { synthetic: false },
               label_schema: schema,
-            })
+            }
+            const row = files.length
+              ? await importDatasetFiles(files, {draft}, setProgress)
+              : await api.post<any>('/lifecycle/datasets', draft)
+            if (row.created) pushToast(t('样本已保存，请查看校验结果'), 'success')
             navigate('/console/data-center/' + row.id)
           })
         }}>
-          <p className="text-xs text-ink-500"><span className="text-coral-500">*</span> {t('为必填项')}</p>
-          <div className="grid gap-3 md:grid-cols-2">
+          <fieldset disabled={busy} className="min-w-0 space-y-4">
+            <legend className="mb-2 font-medium">{t('用于哪个模型？')}</legend>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+              {Object.entries(presetTitles).map(([key,title]) => {
+                const active = modelCategory(kind)===key
+                return <button key={key} type="button" aria-pressed={active}
+                  disabled={!categories.some(c=>c.kind===key)} onClick={()=>chooseKind(key)}
+                  className={'rounded-xl border px-1 py-3 text-sm font-medium ' +
+                    (active ? 'border-pine-600 bg-pine-50 text-pine-700' : 'border-sand-300 bg-white hover:border-pine-600')}>
+                  {t(title)}
+                </button>
+              })}
+            </div>
+            {!presetTitles[kind] && target && <p className="text-pine-700">{clinicalTask(kind,t)}</p>}
             <Field label="数据集名称" required>
               <input
                 aria-label={t('数据集名称')}
@@ -153,29 +181,24 @@ function DatasetList() {
               />
               {message('name')}
             </Field>
-            <Field label="功能类别" required>
-              <select
-                required
-                aria-label={t('功能类别')}
-                className={input}
-                value={kind}
-                onChange={(e) => chooseKind(e.target.value)}
-              >
-                {categories.map((c) => (
-                  <option value={c.kind} key={c.kind}>
-                    {t(c.name)}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <div className="md:col-span-2">
+            {target && <DatasetFiles key={kind+dataType} kind={kind} dataType={dataType}
+              classes={schema.map(item=>String(item?.key ?? item))} files={files} disabled={busy}
+              onChange={batch=>{setFiles(batch);setError(null)}}/>}
+            <details className="space-y-3 rounded-lg border border-sand-200 p-3" open={showIssue('labels') || undefined}>
+              <summary className="cursor-pointer text-ink-500">{t('高级设置（专项模型、标签和说明）')}</summary>
+              <Field label="功能类别" required>
+                <select aria-label={t('功能类别')} className={input} value={kind} onChange={e=>chooseKind(e.target.value)}>
+                  {categories.filter(c => !presetTitles[modelCategory(c.kind)] || modelCategory(c.kind)===modelCategory(kind))
+                    .map(c=><option value={c.kind} key={c.kind}>{clinicalTask(c.kind,t)}</option>)}
+                </select>
+              </Field>
               <Field label="数据类型" required>
                 <select
                   required
                   className={input}
                   aria-label={t('数据类型')}
                   value={dataType}
-                  onChange={(e) => setDataType(e.target.value)}
+                  onChange={(e) => { setDataType(e.target.value); setFiles([]) }}
                 >
                   {['patch', 'wsi', 'image', 'annotation'].map((x) => (
                     <option key={x} value={x}>
@@ -191,49 +214,44 @@ function DatasetList() {
                   ))}
                 </select>
               </Field>
-              <p className="mt-1 text-xs text-ink-500">
-                {t(dataType === 'wsi' ? '全切片用 ZIP 导入，训练前需先提取带标签的图块。'
-                  : target?.task === 'paired_image' ? '用 ZIP 导入原图和一一对应的目标图。'
-                  : target?.task === 'instance' ? '用 ZIP 导入图片和细胞轮廓标注。'
-                  : target?.task === 'segmentation' ? '用 ZIP 导入图片和对应的分割掩码。'
-                  : dataType === 'annotation' ? '用 ZIP 导入图片和类别清单。'
-                  : dataType === 'patch' ? '适合从切片裁出的小图，可批量上传或从切片提取。'
-                  : '适合已准备好的独立图片，可按类别批量上传。')}
-              </p>
-            </div>
-          </div>
-          <Field label="数据集说明（选填）">
-            <textarea
-              aria-label={t('数据集说明')}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={2}
-              className={input}
-            />
-          </Field>
-          {needsLabels && (
-            <>
-              <Field label="类别标签（每行一个）" required>
+              <Field label="数据集说明（选填）">
                 <textarea
-                  aria-label={t('类别标签（每行一个）')}
-                  {...field('labels')}
-                  value={labels}
-                  onChange={(e) => setLabels(e.target.value)}
+                  aria-label={t('数据集说明')}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  rows={2}
+                  className={input}
                 />
-                {message('labels')}
               </Field>
-              {kind === 'fine_tissue' && <p className="text-xs">{t('九类结直肠模型要求其固定九类标签。')}</p>}
-              {target?.classes?.length ? (
-                <Button type="button" variant="secondary" onClick={() => setLabels(target.classes.join('\n'))}>
-                  {t('填入预置模型标签')}
-                </Button>
-              ) : null}
-            </>
-          )}
-          {error ? <ErrorNotice error={error} /> : null}
-          <Button type="submit" disabled={busy || !target}>
-            {t('创建并添加样本')}
-          </Button>
+              {needsLabels && (
+                <>
+                  <Field label="类别标签（每行一个）" required>
+                    <textarea
+                      aria-label={t('类别标签（每行一个）')}
+                      {...field('labels')}
+                      value={labels}
+                      onChange={(e) => setLabels(e.target.value)}
+                    />
+                    {message('labels')}
+                  </Field>
+                  {kind === 'fine_tissue' && <p className="text-xs">{t('九类结直肠模型要求其固定九类标签。')}</p>}
+                  {target?.classes?.length ? (
+                    <Button type="button" variant="secondary" onClick={() => setLabels(target.classes.join('\n'))}>
+                      {t('填入预置模型标签')}
+                    </Button>
+                  ) : null}
+                </>
+              )}
+            </details>
+          </fieldset>
+          {progress!==undefined && <BatchProgress progress={progress}/>}
+          {error ? <div role="alert" className="whitespace-pre-line break-words"><ErrorNotice error={error}/></div> : null}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" disabled={busy || !target} loading={busy}>
+              {t(files.length ? '上传并校验' : '创建并添加样本')}
+            </Button>
+            {!files.length && <span className="text-xs text-ink-500">{t('也可先创建，稍后添加样本。')}</span>}
+          </div>
         </form>
       </Modal>
       <Card className="space-y-4">
@@ -253,7 +271,8 @@ function DatasetList() {
               onChange={(e) => setFilter(e.target.value)}
             >
               <option value="">{t('全部类别')}</option>
-              {categories.map((c) => (
+              {categories.filter(c => presetTitles[c.kind] ||
+                (!presetTitles[modelCategory(c.kind)] && items.some(item=>item.kind===c.kind))).map((c) => (
                 <option key={c.kind} value={c.kind}>
                   {t(c.name)}
                 </option>
@@ -280,7 +299,7 @@ function DatasetList() {
               <div>
                 <strong className="break-all text-pine-700">{row.name}</strong>
                 <p className="mt-1 text-xs text-ink-500">
-                  {t(categories.find((c) => c.kind === row.kind)?.name || row.kind)}
+                  {clinicalTask(row.kind,t)}
                 </p>
               </div>
               <span>

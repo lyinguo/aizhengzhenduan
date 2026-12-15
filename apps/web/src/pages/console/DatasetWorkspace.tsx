@@ -19,6 +19,7 @@ export function datasetState(row: any) {
   if (!row.item_count) return '待上传'
   const state = row.validation?.state || row.validation_state
   if (state === 'invalid') return '需修正'
+  if (row.validation?.format_example || row.format_example) return '格式示例'
   return state === 'ready' && row.state === 'ready' ? '校验通过' : '待校验'
 }
 
@@ -241,7 +242,7 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
   ]
   const methods = [
     ...(direct ? [['images', '上传图片']] : []),
-    ['zip', '导入压缩包'],
+    ['zip', '文件夹或 ZIP'],
     ...(detail.task_type === 'classification' ? [['slide', '从切片提取']] : []),
   ]
   const choose = (entries: string[][], selected: string, pick: (key: string) => void) => (
@@ -425,6 +426,10 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
           {detail.item_count > 0 ? (
             <>
               <Card className="space-y-3 text-sm">
+                {check.format_example && <p className="rounded-lg bg-sand-100 p-3 text-sm">
+                  {t(issues.length ? '合成示例只用于格式校验，请新建数据集上传真实样本。' : '示例格式校验通过。合成图不用于训练，请新建数据集上传自己的样本。')}
+                  <Link className="text-pine-700 underline" to={'/console/data-center?new=1&kind='+encodeURIComponent(detail.kind)}>{t('新建数据集')}</Link>
+                </p>}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <SplitCounts values={check.splits} />
                   {!locked && (
@@ -528,7 +533,7 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
             <Card className="space-y-3 text-sm">
               <p>
                 {t(
-                  !detail.item_count
+                  check.format_example ? '合成示例只用于格式校验，请新建数据集上传真实样本。' : !detail.item_count
                     ? '添加样本并通过校验后，即可保存版本。'
                     : check.contains_wsi
                       ? '全切片需先提取图块。'

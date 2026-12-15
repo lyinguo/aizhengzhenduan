@@ -1,6 +1,17 @@
 import { ApiError, apiUrl, tokenStore } from './api'
 import { datasetValidationMessage } from './datasetInput'
 
+export function importDatasetFiles(files: File[], target: {dataset_id:string} | {draft:object}, update:(n:number)=>void) {
+  const body=new FormData()
+  if ('draft' in target) body.append('draft',JSON.stringify(target.draft))
+  else body.append('dataset_id',target.dataset_id)
+  for(const file of files) {
+    if(file.webkitRelativePath) body.append('files',file,file.webkitRelativePath)
+    else body.append('file',file)
+  }
+  return uploadDataset('/lifecycle/dataset-packages',body,update)
+}
+
 export function issueText(error: any) {
   const file = [error.sample_id, error.filename].filter(Boolean).join(' · ')
   const fix = error.reason || datasetValidationMessage(error.code)
