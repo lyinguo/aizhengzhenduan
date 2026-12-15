@@ -1,8 +1,7 @@
-/** 顶部信息条：切片信息、合成示例徽标、当前模型与设备、切片切换与全局操作。 */
+/** 顶部信息条展示切片名称、当前模型和切片操作。 */
 import { Link } from 'react-router-dom'
 import { ArrowLeft, Download, PanelRightOpen, FileText } from 'lucide-react'
 import { Badge, Button, Select } from '../components/ui'
-import { deviceLabel } from './format'
 import { analysisName, modelLabel, slideLabel } from '../lib/clinicalPresentation'
 import type { JobResult, ShowcaseModel, SlideOption, ViewerMode, ViewerSlide } from './types'
 // localized-interface-v1
@@ -85,34 +84,31 @@ export default function InfoBar({
 
       <details className="relative shrink-0 text-xs text-ink-500">
         <summary className="cursor-pointer rounded-lg border border-sand-300 px-3 py-2">{t('切片操作')}</summary>
-        <div className="absolute right-0 top-full z-30 mt-1 w-64 space-y-2 rounded-xl border border-sand-300 bg-white p-3 shadow-panel">
+        <div className="absolute right-0 top-full z-30 mt-1 grid w-64 gap-2 rounded-xl border border-sand-300 bg-white p-3 shadow-panel">
           {extraActions}
-          {slide ? <p className="text-[11px]">{slide.width} × {slide.height} px{slide.mpp_x ? ` · ${slide.mpp_x} µm/px` : ''}{slide.objective_power ? ` · ${slide.objective_power}×` : ''}</p> : null}
-          {result ? <p className="break-all text-[11px]">{result.algorithm_version} · {deviceLabel(result.device)}</p> : null}
-      {mode === 'project' && <Button
-        size="sm"
-        variant="secondary"
-        onClick={onInterpret}
-        loading={interpreting}
-        disabled={!slide}
-        icon={<FileText className="h-3.5 w-3.5" />}
-        aria-label={t("快速解读")}
-      >
-        {t("快速解读")}
-      </Button>}
-
-      <Button
-        size="sm"
-        variant="secondary"
-        onClick={onSaveView}
-        loading={saving}
-        disabled={!slide}
-        icon={<Download className="h-3.5 w-3.5" />}
-        aria-label={t("保存当前视图")}
-        className="border-sand-300 bg-white text-pine-700 hover:border-pine-500"
-      >
-        {t("保存当前视图")}
-      </Button>
+          {mode === 'project' && <Button
+            size="sm"
+            variant="secondary"
+            onClick={onInterpret}
+            loading={interpreting}
+            disabled={!slide}
+            icon={<FileText className="h-3.5 w-3.5" />}
+            aria-label={t("快速解读")}
+          >
+            {t("快速解读")}
+          </Button>}
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={onSaveView}
+            loading={saving}
+            disabled={!slide}
+            icon={<Download className="h-3.5 w-3.5" />}
+            aria-label={t("保存当前视图")}
+            className="border-sand-300 bg-white text-pine-700 hover:border-pine-500"
+          >
+            {t("保存当前视图")}
+          </Button>
         </div>
       </details>
 

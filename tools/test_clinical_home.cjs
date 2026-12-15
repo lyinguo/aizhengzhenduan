@@ -11,7 +11,7 @@ function compile(file,imports={}){
 const i18n={t:v=>v,useI18n:()=>({locale:'zh'}),registerContentTranslations:()=>{}}
 const labels=compile('lib/clinicalPresentation.ts'),ui=compile('components/ui.tsx',{'../lib/i18n':i18n})
 const slides=JSON.parse(fs.readFileSync(path.join(root,'services/backend/app/services/gdc_catalog.json'),'utf8'))
-const InfoBar=compile('viewer/InfoBar.tsx',{'../lib/clinicalPresentation':labels,'../lib/i18n':i18n,'../components/ui':ui,'./format':{}}).default
+const InfoBar=compile('viewer/InfoBar.tsx',{'../lib/clinicalPresentation':labels,'../lib/i18n':i18n,'../components/ui':ui}).default
 const shortTitles=slides.map(s=>labels.slideLabel(s.file_name,['TCGA-'+s.cohort]))
 assert.equal(new Set(shortTitles).size,slides.length)
 assert.equal(labels.slideLabel('自定义名称.svs'),'自定义名称.svs')
@@ -47,17 +47,19 @@ const consoleHtml=renderCards(items,true)
 assert.equal((consoleHtml.match(/href="\/console\/catalog\/id-/g)||[]).length,5)
 assert.equal((consoleHtml.match(/ · 本地加载/g)||[]).length,5)
 assert.doesNotMatch(html,/本地加载|模型本地路径/)
-const Bar=compile('viewer/InfoBar.tsx',{'../components/ui':ui,'../lib/i18n':i18n,'../lib/clinicalPresentation':labels,'./format':{deviceLabel:v=>v}}).default
 const renderBar=mode=>renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},
-  React.createElement(Bar,{mode,slide:{name:'preset'},slideOptions:[]})))
+  React.createElement(InfoBar,{mode,slide:{name:'preset'},slideOptions:[]})))
 for (const mode of ['demo','project']) {
   const result={kind:'tissue_semantic',algorithm_version:'sample-v1',device:'GPU',summary:{model:{training_data:{demo_only:true}}}}
-  const bar=renderToStaticMarkup(React.createElement(StaticRouter,{},React.createElement(Bar,{
-    mode,slide:{name:'preset',tags:['合成示例']},slideOptions:[],result
+  const bar=renderToStaticMarkup(React.createElement(StaticRouter,{},React.createElement(InfoBar,{
+    mode,slide:{name:'preset',tags:['合成示例'],width:6001,height:4503,mpp_x:0.25,objective_power:40},slideOptions:[],result
   })))
   assert.doesNotMatch(bar,/样例训练模型|未验证真实病理能力/)
   assert.match(bar,/合成示例/)
-  assert.match(bar,/sample-v1/)
+  const menu=bar.match(/<details\b[\s\S]*?<\/details>/)[0]
+  assert.doesNotMatch(menu,/6001|4503|µm\/px|40×|sample-v1|GPU|CPU/)
+  assert.match(menu,/保存当前视图/)
+  assert.equal(menu.includes('快速解读'),mode==='project')
 }
 const demoBar=renderBar('demo'), projectBar=renderBar('project')
 assert.match(demoBar,/保存当前视图/)
