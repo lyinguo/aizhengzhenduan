@@ -128,6 +128,7 @@
   "特征下采样": "Feature downsampling",
   "原精度": "Native",
   "分片预览": "Tile preview",
+  "切片缩略图加载失败": "Could not load the slide thumbnail",
   "分片边长": "Tile edge",
   "使用推荐值": "Use recommendation",
   "动态特征下采样（实验性预览）": "Dynamic feature downsampling (experimental preview)",

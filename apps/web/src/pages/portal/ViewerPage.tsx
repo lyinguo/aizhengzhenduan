@@ -744,7 +744,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
         {t('专项历史结果')} · {t(activeModel?.title || '')}
       </p> : canAnalyze && slide ? kindsLoading ? <div className="p-3"><Spinner label={t('正在检查模型与分析权限…')} /></div> : kinds.length || pendingJob ? <ProjectPanel
         key={`${source?.mode}:${source?.slideId}:${activeModel?.kind}`}
-        thumbnailUrl={['lung_segmentation', 'tissue_semantic', 'tumor_heatmap'].includes(activeModel?.kind || '') ? source?.thumbnailUrl() : undefined}
+        thumbnailUrl={source?.thumbnailUrl()}
         kinds={kinds} defaultKind={activeModel?.kind || ''} roi={roi} slide={slide}
         creating={creatingJob} pendingJob={pendingJob} result={result} error={jobError || jobQueryError}
         onViewResult={handleLocateStainRegion} refreshingModels={refreshingModels}

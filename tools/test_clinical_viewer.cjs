@@ -222,11 +222,15 @@ for (const kindName of ['tissue_semantic','tumor_heatmap']){
  assert.ok(!('partition_count' in submissions.at(-1).params))
 }
 
+// The preview belongs to the slide. A model allowlist in ViewerPage used to drop the image.
+const viewerPage=fs.readFileSync(path.join(root,'apps/web/src/pages/portal/ViewerPage.tsx'),'utf8')
+assert.match(viewerPage,/<ProjectPanel\s+[^<]*thumbnailUrl=\{source\?\.thumbnailUrl\(\)\}/)
 for (const [kindName, recommended] of [['virtual_shg',9],['virtual_her2',30],
   ['nuclei_segmentation',6],['fine_tissue',4],['lung_segmentation',9]]) {
  slots=[]
  const item={...kind,kind:kindName,target_mpp:.5,max_region_pixels:32000000,max_inference_pixels:8000000}
- const panel=(extra={})=>walk(render({kinds:[item],defaultKind:kindName,
+ const thumbnailUrl='/projects/p/slides/six/thumbnail?access_token=fixture'
+ const panel=(extra={})=>walk(render({kinds:[item],defaultKind:kindName,thumbnailUrl,
    slide:{id:'six',width:6001,height:4503,mpp_x:.25,mpp_y:.25},...extra}),true)
  const field=(extra)=>panel(extra).find(e=>e.props['aria-label']==='整片分片数量')
  const launch=()=>panel().find(e=>e.type===ui.Button)
@@ -236,7 +240,21 @@ for (const [kindName, recommended] of [['virtual_shg',9],['virtual_her2',30],
  field().props.onChange({target:{value:'0'}})
  assert.ok(launch().props.disabled)
  field().props.onChange({target:{value:'13'}})
+ const beforePreview=submissions.length
+ const image=()=>panel().find(e=>e.type==='image')
+ assert.equal(image(),undefined)
+ panel().find(e=>e.type==='details' && e.props.onToggle).props.onToggle({currentTarget:{open:true}})
+ assert.equal(image().props.href,thumbnailUrl)
  assert.equal(panel().find(e=>e.type==='path').props.d.match(/M/g).length,12)
+ field().props.onChange({target:{value:'1'}})
+ assert.equal(panel().find(e=>e.type==='path').props.d,'')
+ assert.equal(image().props.href,thumbnailUrl)
+ image().props.onError()
+ assert.equal(image(),undefined)
+ panel().find(e=>e.type==='button' && e.props.children==='重试').props.onClick()
+ assert.equal(image().props.href,thumbnailUrl)
+ assert.equal(submissions.length,beforePreview)
+ field().props.onChange({target:{value:'13'}})
  launch().props.onClick()
  assert.equal(submissions.at(-1).params.partition_count,13)
  panel().find(e=>e.props['aria-label']==='识别范围').props.onChange({target:{value:'rect'}})

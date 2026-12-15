@@ -80,6 +80,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
   const partitioned = scope === 'whole_slide' && (kind === 'tissue_semantic' || kind === 'tumor_heatmap' || !!streamLayout)
   const layout = streamLayout || classifierGrid(slide, selected?.patch_size_level0)
   const [customCount, setCustomCount] = useState<string | null>(null)
+  const [preview, setPreview] = useState<'closed' | 'open' | 'failed'>('closed')
   useEffect(() => { setCustomCount(null) }, [kind, slide.id, selected?.model_version_id, result?.job_id])
   const savedCount = !differentResult && result?.kind === kind ? result.summary?.partition_count ?? savedPlan?.partition_count : undefined
   const live = pendingJob?.kind === kind && isAnalysisBusy(pendingJob)
@@ -175,13 +176,18 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
       <button type="button" className="text-pine-700 underline" disabled={busy}
         onClick={()=>setCustomCount(String(layout.recommended))}>{t('使用推荐值')} · {number(layout.recommended)} {t('片')}</button>
       <span className={invalid ? 'text-coral-600' : 'text-ink-500'}>1 – {number(layout.maximum)} {t('片')}</span>
-      {!invalid && count <= 4096 && <details className="text-pine-700">
+      {!invalid && count <= 4096 && <details className="text-pine-700"
+        onToggle={event => setPreview(event.currentTarget.open ? 'open' : 'closed')}>
         <summary className="cursor-pointer">{t('分片预览')}</summary>
-        <svg role="img" aria-label={t('分片预览')} className="mt-2 max-h-36 w-52 rounded border border-sand-300"
+        {preview !== 'closed' && (!thumbnailUrl || preview === 'failed' ? <div className="mt-2" role="status">
+          {t('切片缩略图加载失败')}
+          {thumbnailUrl && <button type="button" className="ml-2 underline" onClick={() => setPreview('open')}>{t('重试')}</button>}
+        </div> : <svg role="img" aria-label={t('分片预览')} className="mt-2 max-h-36 w-52 rounded border border-sand-300"
           viewBox={`0 0 ${slide.width} ${slide.height}`}>
-          {thumbnailUrl && <image href={thumbnailUrl} width={slide.width} height={slide.height} preserveAspectRatio="none" />}
+          <image href={thumbnailUrl} width={slide.width} height={slide.height} preserveAspectRatio="none"
+            onError={() => setPreview('failed')} />
           <path d={partitionLines(layout,count)} fill="none" stroke="currentColor" strokeWidth={1} vectorEffect="non-scaling-stroke"/>
-        </svg>
+        </svg>)}
       </details>}
       {!invalid && count < layout.recommended && <p className="w-full">{t('大分片会分批读取，模型识别尺度不变。')}</p>}
     </div>}
