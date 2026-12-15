@@ -9,6 +9,7 @@ function compile(file,imports={}){
 
 const steps=compile('apps/web/src/lib/releaseSteps.ts')
 const helpers={
+  '../../lib/evaluationProgress':compile('apps/web/src/lib/evaluationProgress.ts'),
   '../../lib/evaluationSelection':compile('apps/web/src/lib/evaluationSelection.ts'),
   '../../lib/clinicalPresentation':compile('apps/web/src/lib/clinicalPresentation.ts'),
   '../../lib/datasetInput':compile('apps/web/src/lib/datasetInput.ts'),
@@ -18,6 +19,9 @@ const helpers={
 const {StaticRouter}=require(path.join(modules,'react-router-dom/server'))
 const router=require(path.join(modules,'react-router-dom'))
 const i18n={t:v=>v,useI18n:()=>({locale:'zh'})}
+helpers['../../components/console/EvaluationReport']=compile('apps/web/src/components/console/EvaluationReport.tsx',{
+ ...helpers,'../../lib/i18n':i18n,'./data-format':{formatDateTime:()=>''}
+})
 const contract={training_modes:['head','full'],input_size:224,normalization:'imagenet'}
 const preset={name:'默认模型',kind:'tissue_semantic',model_id:'base',version_id:'base-v1',version:'V1'}
 const catalog=['base','custom'].map(id=>({name:id,id,kind:preset.kind,adapter:'resnet18',contract,
@@ -85,7 +89,10 @@ for(const adapter of ['hovernext','bci_generator','shg_generator']){
   assert.equal(pick(installed).length,0)
 }
 console.log('PASS: verified original package path, history, archived and unavailable weights')
-const report=id=>view('EvaluationCenter','/console/evaluations/'+id,{0:true,1:true,2:catalog,3:data,4:rows,11:true},{evaluationId:id})
+const report=id=>view('EvaluationCenter','/console/evaluations/'+id,{
+  4:rows.filter(r=>r.id===id).map(r=>({...r,latest_id:rows.findLast(x=>x.model_version_id===r.model_version_id).id})),
+  13:true
+},{evaluationId:id})
 assert.match(report('passed'),/releases\?version=custom-v1/)
 assert.match(report('passed'),/导出评估报告/)
 rows.push({...rows[0],id:'running',model_version_id:'other',state:'running',result:{}})
@@ -104,7 +111,9 @@ const evaluationEditions=[
 ]
 const namedCatalog=[{...catalog[1],versions:[{...catalog[1].versions[0],params:{dataset_revision_id:'rev'},status:'pending_evaluation'}]}]
 const evalPage=(suffix,records=[],params={})=>view('EvaluationCenter','/console/evaluations'+suffix,
-  {0:true,1:true,2:namedCatalog,3:data,4:records,11:true,12:evaluationEditions},params)
+  {0:true,1:true,2:namedCatalog,3:data,4:params.evaluationId ? records.map(r=>({
+    ...r,kind:preset.kind,model_identity:evaluationEditions.find(v=>v.version_id===r.model_version_id)
+  })) : records,13:true,14:evaluationEditions},params)
 const waiting=evalPage('')
 assert.match(waiting,/组织分析 · V6 · test-v1/)
 assert.match(waiting,/肿瘤分析 · V2 · test-v1/)
@@ -123,6 +132,7 @@ console.log('PASS: named training versions, pending queue, selection and assessm
 
 // Exercise the rendered controls. The harness intercepts submission, never starts a real training task.
 const fine={...catalog[1],id:'fine',kind:'fine_tissue',adapter:'pathmnist_resnet18',
+ family:{role:'preset',index:1},
  contract:{...contract,input_size:28,normalization:'minus_one_one',labels:['a','b']},
  versions:[{id:'initial',source:'pretrained',weights_state:'verified-local',version:'v1'}]}
 const saved={...revision,id:'saved',kind:fine.kind,preprocess:fine.contract,
@@ -144,6 +154,23 @@ const query=trainingDataQuery('fine',fine.kind,'head',base.id,false)
 const fineForm=(query)=>view('TrainingCenter','/console/training?kind=fine_tissue&model_id=fine',
   {0:[preset],2:[...catalog,fine],3:{query,items:rowsForModel},5:{cuda:{available:true}}})
 const form=fineForm(query)
+assert.doesNotMatch(form,/查看结直肠九分类训练数据|返回五款预置模型/)
+assert.match(form,/aria-label="组织分析类型"/)
+assert.match(form,/aria-pressed="true"[^>]*><strong>组织分析<\/strong>/)
+assert.match(form,/aria-pressed="true"[^>]*>结直肠九分类<\/button>/)
+assert.match(form,/提交微调任务/)
+assert.doesNotMatch(form,/从头训练|value="base-v1"/)
+const customFine={...fine,id:'custom-fine',family:{role:'custom',index:1}}
+const subForm=(kind)=>view('TrainingCenter','/console/training?kind='+kind,
+  {0:[installed,{...preset,kind:'tumor_heatmap'}],2:[...catalog,customFine,fine],3:{query,items:rowsForModel}})
+assert.match(subForm('fine_tissue'),/value="saved" selected=/)
+assert.match(subForm('tissue_semantic'),/aria-pressed="true"[^>]*>通用组织分类<\/button>/)
+assert.doesNotMatch(subForm('tissue_semantic'),/value="initial"|value="saved"|查看结直肠九分类训练数据/)
+assert.doesNotMatch(subForm('tumor_heatmap'),/结直肠九分类|组织分析类型|value="saved"/)
+const customLink=view('TrainingCenter','/console/training?kind=fine_tissue&model_id=custom-fine',
+  {0:[preset],2:[...catalog,customFine,fine]})
+assert.match(customLink,/value="custom-fine" selected=/)
+assert.doesNotMatch(customLink,/aria-label="组织分析类型"/)
 assert.match(form,/value="initial" selected=/)
 assert.match(form,/value="saved" selected=/)
 assert.match(form,/训练 107 · 验证 111 · 测试 127/)

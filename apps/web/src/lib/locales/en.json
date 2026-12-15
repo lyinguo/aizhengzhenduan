@@ -134,6 +134,7 @@
   "连接门户服务超时或中断，请重试。": "The portal connection timed out or was interrupted. Please retry.",
   "训练版本": "Trained version",
   "通用组织分类": "General tissue classification",
+  "组织分析类型": "Tissue analysis type",
   "结直肠组织九分类": "Nine-class colorectal tissue classification",
   "肺腺癌区域分割": "Lung adenocarcinoma segmentation",
   "肿瘤概率热图": "Tumor probability heatmap",

@@ -1,6 +1,6 @@
 import { trainingBases, trainingDataQuery, preferredRevision } from '../../lib/trainingData'
 import { evaluationUrl } from '../../lib/evaluationSelection'
-import { clinicalTask, trainingLabel, modelLabel, compareFamilies } from '../../lib/clinicalPresentation'
+import { clinicalTask, trainingLabel, modelCategory, modelLabel, compareFamilies } from '../../lib/clinicalPresentation'
 import FineTuneReport from '../../components/console/FineTuneReport'
 import { lifecycleState } from '../../lib/lifecycleState'
 import { useEffect, useState } from 'react'
@@ -25,22 +25,6 @@ const requiredData: Record<string, string> = {
   virtual_her2: '同一区域配准的 H&E 图和 HER2 免疫组化彩图。',
   nuclei_segmentation: '每张图的细胞核轮廓和分型标注，各组都要有细胞实例。',
   fine_tissue: '结直肠组织图块，每组覆盖九类组织。',
-}
-
-// A local specialist dataset can be opened directly without adding a sixth preset.
-function LocalTissueLink({ models }: { models: any[] }) {
-  const kind = 'fine_tissue'
-  const model = models.find((m) => m.kind === kind && m.adapter === 'pathmnist_resnet18'
-    && m.contract.training_modes.includes('head')
-    && m.versions.some((v: any) => v.source === 'pretrained' && ['verified-local','registered-local'].includes(v.weights_state) && v.status !== 'archived'))
-  const bases = trainingBases(models, model, kind).filter((v) => v.source === 'pretrained')
-  if (bases.length !== 1) return null
-  const params = new URLSearchParams({ kind, model_id: model.id })
-  return (
-    <Link className="block text-pine-700 underline" to={'/console/training?' + params}>
-      {t('查看结直肠九分类训练数据')}
-    </Link>
-  )
 }
 
 function trainingState(run: any) {
@@ -81,7 +65,7 @@ export default function TrainingCenter() {
     setModelId(requestedModel)
     setRevisionId(requestedRevision)
     setBaseId('')
-  }, [requestedKind, requestedModel, requestedRevision])
+  }, [requestedKind, requestedModel, requestedRevision, location.key])
   const [config, setConfig] = useState<any>({
     epochs: 3,
     batch_size: 2,
@@ -174,14 +158,27 @@ export default function TrainingCenter() {
     }
   }
   const preset = presets.find((p) => p.kind === kind)
-  const simple = !!preset && !advanced && (!modelId || modelId === preset.model_id)
+  // The nine-class model uses registered weights, not the general tissue package.
+  const colorectal = models.find(m => m.kind === 'fine_tissue' && m.family?.role === 'preset'
+    && m.contract.training_modes.some((mode: string) => mode !== 'scratch'))
+  const specialist = kind === 'fine_tissue' ? colorectal : undefined
+  const defaultId = specialist?.id ?? preset?.model_id
+  const simple = !!(preset || specialist) && !advanced && (!modelId || modelId === defaultId)
+  const card = modelCategory(kind)
+  const selectPreset = (nextKind: string) => {
+    if (nextKind === kind) return
+    // Drop the previous model and revision together, including on reload.
+    const params = new URLSearchParams({ kind: nextKind })
+    if (nextKind === 'fine_tissue' && colorectal) params.set('model_id', colorectal.id)
+    navigate({ search: '?' + params }, { replace: true })
+  }
   const evaluateRun = (run: any) => run.state === 'succeeded' && run.model_version_id ? (
     <Link className="inline-block shrink-0 rounded-lg bg-pine-600 px-3 py-2 text-sm text-white hover:bg-pine-700"
       to={evaluationUrl({ version: run.model_version_id, revision: run.config?.dataset_revision_id })}>
       {t('前往模型评估')} →
     </Link>
   ) : null
-  const activeId = simple ? preset.model_id : modelId
+  const activeId = simple ? defaultId : modelId
   const model = models.find((m) => m.id === activeId)
   const trainable = models.filter(
     (m) => (m.kind === kind || (kind === 'tumor_heatmap' && m.kind === 'tissue_semantic')) && m.contract.training_modes.length,
@@ -210,7 +207,7 @@ export default function TrainingCenter() {
   const bases = trainingBases(simple && model ? [model] : models, model, kind, preset)
   const original = bases.find((v) => v.original)
   const pretrained = bases.filter((v) => v.source === 'pretrained')
-  const defaultBase = original?.id || (!simple && pretrained.length === 1 ? pretrained[0].id : '')
+  const defaultBase = original?.id || ((!simple || specialist) && pretrained.length === 1 ? pretrained[0].id : '')
   const activeBase = baseId ? bases.find((v) => v.id === baseId)?.id || '' : defaultBase
   const usePackage = !!activeBase && activeMode !== 'scratch' && activeBase === original?.id
   const query = trainingDataQuery(activeId, kind, activeMode, activeBase, usePackage)
@@ -245,7 +242,7 @@ export default function TrainingCenter() {
     setModelId(value ? activeId || '' : '')
     setMode('head')
     setBaseId(value ? activeBase || '' : '')
-    if (!value && !preset) {
+    if (!value && !preset && !specialist) {
       setKind('tissue_semantic')
       setRevisionId('')
     }
@@ -274,20 +271,12 @@ export default function TrainingCenter() {
                 {presets.map((p) => (
                   <button
                     key={p.kind}
-                    aria-pressed={simple && kind === p.kind}
+                    aria-pressed={card === p.kind}
                     className={
                       'rounded-lg border px-3 py-4 text-left text-sm ' +
-                      (simple && kind === p.kind ? 'border-pine-600 bg-pine-50 text-pine-700' : 'border-sand-300')
+                      (card === p.kind ? 'border-pine-600 bg-pine-50 text-pine-700' : 'border-sand-300')
                     }
-                    onClick={() => {
-                      if (kind === p.kind) return
-                      setAdvanced(false)
-                      setKind(p.kind)
-                      setModelId('')
-                      setBaseId('')
-                      setRevisionId('')
-                      setMode('head')
-                    }}
+                    onClick={() => { if (card !== p.kind) selectPreset(p.kind) }}
                   >
                     <strong>{clinicalTask(p.kind, t)}</strong>
                     <span className="mt-1 block truncate text-xs" title={p.version}>
@@ -298,14 +287,28 @@ export default function TrainingCenter() {
               </div>
             </>
           )}
-          {simple && preset.error && (
+          {simple && preset?.error && (
             <p role="alert" className="text-coral-600">
               {preset.error}
             </p>
           )}
-          <button type="button" onClick={() => switchMode(simple)} className="text-pine-700 underline">
-            {t(simple ? '选择其他模型' : '返回五款预置模型')}
-          </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {simple && card === 'tissue_semantic' && colorectal && (
+              <div role="group" aria-label={t('组织分析类型')} className="flex rounded-lg bg-sand-100 p-1">
+                {['tissue_semantic', 'fine_tissue'].map(key => (
+                  <button key={key} type="button" aria-pressed={kind === key}
+                    className={'rounded-md px-3 py-2 text-sm ' + (kind === key
+                      ? 'bg-white font-medium text-pine-700 shadow-sm' : 'text-ink-600 hover:text-pine-700')}
+                    onClick={() => selectPreset(key)}>
+                    {t(key === 'fine_tissue' ? '结直肠九分类' : '通用组织分类')}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button type="button" onClick={() => switchMode(simple)} className="text-pine-700 underline">
+              {t(simple ? '选择其他模型' : '返回五款预置模型')}
+            </button>
+          </div>
           <div className="grid gap-3 md:grid-cols-2">
             {!simple && (
               <>
@@ -442,7 +445,6 @@ export default function TrainingCenter() {
               </div>
             </div>
           ) : null)}
-          {simple && <LocalTissueLink models={models} />}
           {!trainable.length && (
             <Link className="block text-pine-700" to={'/console/catalog?kind=' + encodeURIComponent(kind)}>
               {t('本类别暂不可训练，查看模型要求')}
