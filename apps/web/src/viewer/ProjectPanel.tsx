@@ -2,8 +2,8 @@
 import { useEffect, useState } from 'react'
 import { Play, Package, RefreshCw } from 'lucide-react'
 import { Button, Field, Select, Spinner } from '../components/ui'
-import { streamingGrid, classifierGrid, partitionLines, lungGrid, analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, savedAnalysisRegion, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
-import { savedResultLabel } from './overlayGeometry'
+import { streamingGrid, classifierGrid, partitionLines, lungGrid, analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
+import { savedResultCoverage, savedResultLabel } from './overlayGeometry'
 import type { JobBrief, JobCreate, JobKindItem, JobResult, RoiRect, ViewerSlide } from './types'
 import { clinicalTask, modelCategory, modelLabel } from '../lib/clinicalPresentation'
 import { t, useI18n } from '../lib/i18n'
@@ -24,7 +24,7 @@ interface ProjectPanelProps {
   result?: JobResult | null
   error?: string | null
   onUseSavedRegion?: (region: RoiRect) => void
-  onRefreshModels?: () => void
+  onViewResult?: () => void
   refreshingModels?: boolean
   onCancelJob?: () => void
   cancellingJob?: boolean
@@ -34,7 +34,7 @@ interface ProjectPanelProps {
 }
 
 export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, slide, creating, pendingJob, onCreateJob,
-  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onUseSavedRegion, onRefreshModels, refreshingModels = false, onCancelJob, cancellingJob = false, checkingJob = false, requestedVersion, onChooseVersion }: ProjectPanelProps) {
+  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onUseSavedRegion, onViewResult, refreshingModels = false, onCancelJob, cancellingJob = false, checkingJob = false, requestedVersion, onChooseVersion }: ProjectPanelProps) {
   useI18n()
   const kind = defaultKind
   const [scope, setScope] = useState<'whole_slide' | 'rect'>('whole_slide')
@@ -93,8 +93,14 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
   const busy = creating || checkingJob || refreshingModels || isAnalysisBusy(pendingJob)
   const rawStatus = checkingJob ? '正在查找运行中的任务' : analysisStatus(pendingJob, kind, result, creating)
   const status = error ? '识别请求异常' : result?.kind === kind && ['已有保存结果','识别完成'].includes(rawStatus) ? savedResultLabel(result,slide) : rawStatus
-  const saved = savedAnalysisRegion(result?.kind === kind ? result : null, slide)
+  const coverage = savedResultCoverage(result?.kind === kind ? result : null, slide)
+  const saved = coverage?.bounds
   const sameRegion = Boolean(region && saved && ['x', 'y', 'width', 'height'].every(key => region[key as keyof RoiRect] === saved[key as keyof RoiRect]))
+  const sameVersion = selected && result?.model_version_id === selected.model_version_id && !unavailable
+  const samePlan = (!partitioned || count === (savedCount ?? layout.recommended))
+    && (!grid || (grid.step === (savedPlan?.chunk_size ?? recommended) && adaptive === !!savedPlan?.feature_mode))
+  const rerun = sameRegion && sameVersion && samePlan && result?.summary?.scope?.type !== 'polygon'
+    && (scope === 'rect' || !coverage?.partial) && !pendingJob?.lease_expired
   const progress = pendingJob?.state !== 'canceled' && pendingJob?.total_units ? Math.min(100, Math.floor((pendingJob.done_units || 0) / pendingJob.total_units * 100)) : null
   const disk = pendingJob?.state === 'waiting_resources' ? pendingJob.storage_status : null
   const gib = (value: number) => value > 0 && value < 0.1 * 1024 ** 3 ? '<0.1 GiB' : `${(value / 1024 ** 3).toFixed(1)} GiB`
@@ -113,9 +119,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
     </div>
   }
   const number = (n: number) => n.toLocaleString('en-US')
-  const startLabel = scope === 'whole_slide'
-    ? result?.kind === kind ? '整片识别（优先复用）' : '开始整片识别'
-    : result?.kind === kind ? '识别（优先复用）' : '开始识别'
+  const startLabel = rerun ? '重新识别' : scope === 'whole_slide' ? '开始整片识别' : '开始识别'
   const submit = (reuse = true) => {
     if (busy || issue || unavailable || !region) return
     if (!reuse && !window.confirm(t('重新识别将新建任务，已有结果会保留。确认继续？'))) return
@@ -127,7 +131,14 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
   return <section id="model-analysis-controls" aria-label={t('模型识别控制栏')} className="space-y-3 border-b border-sand-300 bg-pine-50/60 p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-sm font-semibold text-pine-700">{t('模型识别')}</h2>
-      {!busy && current && <span className="text-xs text-ink-500">{t('本次设备')} · GPU</span>}
+      {coverage && <div className="flex flex-wrap items-center gap-2 text-xs text-ink-600">
+        <span>{t('覆盖全片')} {coverage.partial ? (coverage.fraction * 100).toFixed(4) : '100'}%</span>
+        {result?.summary?.model?.training_data?.demo_only && <span className="rounded bg-amber-50 px-2 py-1 text-amber-800">{t('演示权重')}</span>}
+        {onViewResult && <button type="button" onClick={onViewResult} className="font-medium text-pine-700 underline">{t('查看结果')}</button>}
+        {coverage.partial && !sameRegion && onUseSavedRegion && current?.supports_roi !== false && result?.summary?.scope?.type !== 'polygon' &&
+          <button type="button" className="font-medium text-pine-700 underline" disabled={busy}
+            onClick={() => { setScope('rect'); onUseSavedRegion(coverage.bounds) }}>{t('沿用上次范围')}</button>}
+      </div>}
       <span role="status" aria-label={t('识别状态')} className="rounded-full border border-pine-600/30 bg-white px-3 py-1 text-xs text-pine-700">{t(status)}</span>
     </div>
     <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto]">
@@ -148,8 +159,8 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
           })}
         </Select>
       </Field>
-      <Button size="sm" variant="primary" onClick={() => submit()} loading={creating} disabled={busy || unavailable || Boolean(issue) || (scope === 'rect' && current?.supports_roi === false)}
-        icon={result?.kind === kind ? <RefreshCw className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}>
+      <Button size="sm" variant="primary" onClick={() => submit(!rerun)} loading={creating} disabled={busy || unavailable || Boolean(issue) || (scope === 'rect' && current?.supports_roi === false)}
+        icon={rerun ? <RefreshCw className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}>
         {t(creating ? '正在提交' : checkingJob ? '正在查询任务' : pendingJob?.state === 'cancel_requested' ? '取消中' : waitingDisk ? '等待磁盘空间' : isAnalysisBusy(pendingJob) ? '任务处理中' : wholeSlideBlocked ? '整片暂不可运行' : !result && (pendingJob?.lease_expired || pendingJob?.state === 'canceled') ? '重新识别' : startLabel)}
       </Button>
     </div>
@@ -207,24 +218,10 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
     ) : selected?.environment === 'portal_demo' ? (
       <p className="text-xs text-pine-700">{t('本次试用门户版本，不更改正式分析默认模型。')}</p>
     ) : null}
-    {scope === 'whole_slide' && !issue && kinds.some(item => item.kind === 'nuclei_segmentation' && item.supports_whole_slide_streaming) && ['nuclei_segmentation', 'tissue_semantic', 'tumor_heatmap'].includes(kind) ? <p className="text-xs text-ink-500">{t('后台自动分块，空闲 GPU 可协同处理大切片。')}</p> : null}
-    <details className="text-xs text-ink-500"><summary className="cursor-pointer font-medium text-pine-700">{t('更多设置与模型信息')}</summary>
-    <div className="mt-3 flex flex-wrap items-end gap-2 text-xs">
-      {selected && <span>{t('所选权重')} · {modelLabel(kind, selected, t)}</span>}
-      {result && <Button size="sm" variant="secondary" disabled={busy || unavailable || Boolean(issue)}
-        onClick={() => submit(false)}>{t('强制重新识别')}</Button>}
-      <Button size="sm" variant="secondary" disabled={busy||!onRefreshModels} loading={refreshingModels} onClick={onRefreshModels}>{t('刷新可用版本')}</Button>
-      {saved && onUseSavedRegion ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => { setScope('rect'); onUseSavedRegion(saved) }}>{t('沿用上次范围')}</Button> : null}
-      <span>{t('本次范围')}：{region ? `${region.width} × ${region.height} px · ${number(region.width * region.height)} px` : t('尚未框选')}</span>
-      {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <span>{t('整片分块识别（后台）')}</span> : current?.max_region_pixels ? <span>{t('单次上限')}：{number(current.max_region_pixels)} px</span> : null}
-    </div>
-    {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <p className="text-xs text-ink-500">{t(kind==='lung_segmentation' ? grid && grid.scale > 1 ? '输入保持原图，模型提取特征后缩小特征图，输出按原图坐标拼接。' : '按原分辨率分块识别并拼接整片掩码，适用于肺腺癌组织。' : kind==='nuclei_segmentation' ? '全片统计细胞核，放大查看局部轮廓。可离开页面，在任务中心查看进度或取消。' : kind==='fine_tissue' ? '自动识别整张切片的所有图块并拼接分类图层，无需手动框选。完成后自动加载新结果，视野保持不变；关闭页面不会中断任务。' : '按原始分辨率分块识别，输出完整 TIFF。可离开页面，在任务中心查看进度或取消。')}</p> : null}
-    {current?.scope_note ? <p className="text-[11px] leading-relaxed text-ink-500">{t(current.scope_note)}</p> : null}
-    {saved ? <p className="text-xs text-pine-700">{t('当前显示的保存结果')}：X {saved.x} · Y {saved.y} · {saved.width} × {saved.height} px · {t('覆盖全片')} {(saved.width * saved.height / (slide.width * slide.height) * 100).toFixed(4)}%。{t('未分析区域保留原图，不代表阴性或漏检。')}{!sameRegion && roi ? ' ' + t('当前框选区域与保存结果不同，需点击开始或重新识别。') : ''}</p> : null}
-    </details>
+    {coverage?.partial && <p className="text-xs text-ink-500">{t('未分析区域不代表阴性。')}
+      {roi && !sameRegion && ' ' + t('当前框选区域与保存结果不同，需点击开始或重新识别。')}</p>}
     {issue && !isAnalysisBusy(pendingJob) ? <p role="status" className="text-xs text-coral-600">{t(issue)}</p> : null}
     {error ? <p role="alert" className="rounded-lg border border-coral-600/30 bg-white p-2 text-xs text-coral-600">{t(error)}</p> : null}
-    {!result && !pendingJob && !checkingJob ? <p className="text-xs text-pine-700">{t('本片尚无保存结果，点击开始识别后运行。')}</p> : null}
     {!busy && current && !gpu && <p role="status" className="text-xs text-ink-500">{t('GPU 暂未上线，提交后将排队等待。')}</p>}
     {pendingJob ? <div aria-label={t('当前任务进度')} className="rounded-lg border border-sand-300 bg-white p-2 text-xs">
       {pendingJob.state === 'cancel_requested' ? <p role="status" className="mb-2 text-amber-700">{t('已收到取消请求，后台正在结束任务。')}</p>

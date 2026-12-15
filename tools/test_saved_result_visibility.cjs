@@ -41,7 +41,7 @@ assert.match(markup,/组织分析/);assert.equal(markup.match(/role="tab"/g).len
 const ui=compile('components/ui.tsx',{'../lib/i18n':i18n})
 const Panel=compile('viewer/ProjectPanel.tsx',{'../lib/clinicalPresentation':compile('lib/clinicalPresentation.ts',{}),'../components/ui':ui,'../lib/i18n':i18n,'./analysisRequest':compile('viewer/analysisRequest.ts'),'./overlayGeometry':geometry}).default
 const panel=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(Panel,{kinds:[{kind:'fine_tissue',label:'Nine-class classification',max_region_pixels:16000000,supports_roi:true}],defaultKind:'fine_tissue',slide,roi:null,result,creating:false,pendingJob:null,exporting:false,canExport:true,onCreateJob:()=>assert.fail('No automatic inference'),onExportJob:()=>{},onUseSavedRegion:()=>{}})))
-assert.match(panel,/局部结果已保存/);assert.match(panel,/722 × 721/);assert.match(panel,/0\.0073/)
+assert.match(panel,/局部结果已保存/);assert.doesNotMatch(panel,/722 × 721/);assert.match(panel,/0\.0073/)
 assert.match(panel,/沿用上次范围/)
 assert.doesNotMatch(panel,/查看已保存结果（定位并叠加）|框选识别区域|重新框选区域/)
 const Toolbar=compile('viewer/Toolbar.tsx',{

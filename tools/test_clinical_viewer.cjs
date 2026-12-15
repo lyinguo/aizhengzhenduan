@@ -61,7 +61,7 @@ for(const model of types.DEFAULT_MODELS){
  const panel={kinds:[{...kind,kind:model.kind}],defaultKind:model.kind}
  const primary=extra=>walk(render({...panel,...extra})).filter(e=>e.type===ui.Button).map(e=>e.props.children)
  assert.deepEqual(primary({}),['开始整片识别'])
- assert.deepEqual(primary({result:{kind:model.kind}}),['整片识别（优先复用）'])
+ assert.deepEqual(primary({result:{kind:model.kind}}),['开始整片识别'])
 }
 for (const [kind,index,key] of [['lung_segmentation',4,'lung'],['fine_tissue',0,'fine']]) {
  const selected=[]
@@ -82,6 +82,32 @@ assert.equal(submissions[0].device,'cuda');assert.equal(submissions[0].params.wh
 kind.streaming_devices=['cpu','cuda']
 walk(render()).find(row=>row.type===ui.Button).props.onClick()
 assert.equal(submissions[1].device,'cuda')
+{
+ let viewed=0, confirmed=false
+ const calls=[]
+ const rerunPanel=compile('viewer/ProjectPanel.tsx',{'../lib/clinicalPresentation':compile('lib/clinicalPresentation.ts'),'react':hooks,'../components/ui':ui,'../lib/i18n':i18n,'./analysisRequest':logic,'./overlayGeometry':geometry},
+   {window:{confirm:()=>confirmed}}).default
+ const result={kind:kind.kind,model_version_id:'installed-1',summary:{scope:{type:'whole_slide'}}}
+ const actions=()=>{
+   cursor=0
+   return walk(rerunPanel({...props,result,onViewResult:()=>viewed++,onCreateJob:b=>calls.push(b)}))
+ }
+ const controls=actions()
+ controls.find(e=>e.props.children==='查看结果').props.onClick()
+ assert.equal(viewed,1)
+ const again=controls.find(e=>e.type===ui.Button&&e.props.children==='重新识别')
+ again.props.onClick()
+ assert.equal(calls.length,0,'view and canceled rerun must not create jobs')
+ confirmed=true
+ again.props.onClick()
+ assert.equal(calls.length,1)
+ assert.equal(calls[0].reuse_existing,false)
+ controls.find(e=>e.props['aria-label']==='整片分片数量').props.onChange({target:{value:'1'}})
+ actions().find(e=>e.props.children==='开始整片识别').props.onClick()
+ assert.equal(calls[1].reuse_existing,true,'new parameters still look for reusable jobs')
+ assert.equal(calls[1].params.partition_count,1)
+ controls.find(e=>e.props['aria-label']==='整片分片数量').props.onChange({target:{value:'2'}})
+}
 const queued=walk(render({pendingJob:{id:'waiting',kind:kind.kind,state:'queued',requested_device:'cuda'},onCancelJob:()=>{}}))
 assert.ok(queued.some(row=>row.props.children==='GPU 排队中'))
 assert.ok(queued.some(row=>row.props.label?.includes?.('等待可用 GPU')))

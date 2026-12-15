@@ -16,7 +16,7 @@ const Panel=compile('apps/web/src/viewer/ProjectPanel.tsx',{'../lib/clinicalPres
 function page(kind,slide,extra={}){
  return renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(Panel,{
  kinds:[kind],defaultKind:kind.kind,slide,roi:null,creating:false,pendingJob:null,result:null,
- exporting:false,canExport:false,onCreateJob:()=>assert.fail('Choosing a model must not submit a task'),onExportJob:()=>{},onRefreshModels:()=>{},...extra
+ exporting:false,canExport:false,onCreateJob:()=>assert.fail('Choosing a model must not submit a task'),onExportJob:()=>{},onViewResult:()=>{},...extra
  })))
 }
 const shg={kind:'virtual_shg',label:'SHG engineering fixture',supports_roi:true,max_region_pixels:32000000,model_environment:'portal_demo',model_versions:[]}
@@ -38,16 +38,16 @@ const versionSelect=trained.match(/<select[^>]*aria-label="模型版本"[^>]*>([
 assert.ok(versionSelect && versionSelect[0].split('>')[0].includes('disabled'))
 assert.equal(versionSelect[1].match(/<option/g).length,1,'current version must not be listed twice')
 assert.match(versionSelect[1],/value="fixture-v1"/)
-assert.match(trained,/刷新可用版本/)
+assert.doesNotMatch(trained,/刷新可用版本|更多设置与模型信息|所选权重|本次范围/)
 const installed=page({...fine,model_versions:[{...fine.model_versions[0],origin:'installed'}]},{id:'small',width:1024,height:1024},{showManagement:true})
 assert.doesNotMatch(installed,/如何切换自己训练的模型|无需先训练|当前仅有一个可用于切片识别|本类模型与训练能力|评估通过后上架/)
 assert.match(installed,/aria-label="模型版本"/)
-assert.match(installed,/刷新可用版本/)
+assert.doesNotMatch(installed,/刷新可用版本/)
 assert.doesNotMatch(installed,/暂无已上架训练版本/)
 const streamed=page({...fine,supports_whole_slide_streaming:true},{id:'large',width:95615,height:74462})
-assert.match(streamed,/整片分块识别/)
+assert.match(streamed,/整片分片数量/)
 assert.doesNotMatch(streamed,/整片暂不可运行/)
-assert.match(streamed,/自动识别整张切片的所有图块/)
+assert.doesNotMatch(streamed,/自动识别整张切片的所有图块/)
 assert.doesNotMatch(streamed,/输出完整 TIFF/)
 const exported=page(shg,{id:'small',width:768,height:768},{exportOnly:true,canExport:true,result:{kind:'virtual_shg',summary:{streaming:{coverage:1}}}})
 assert.match(exported,/导出完整整片结果（TIFF）/)
@@ -78,7 +78,7 @@ assert.doesNotMatch(waiting,/任务处理中/)
 const recovering=page(shg,{id:'small',width:768,height:768},{checkingJob:true})
 assert.match(recovering,/正在查找运行中的任务/)
 assert.match(recovering,/正在查询任务/)
-assert.match(small,/本片尚无保存结果/)
+assert.match(small,/尚未开始识别/)
 const pair={...fine,model_versions:[...fine.model_versions,{...fine.model_versions[0],model_version_id:'fixture-v2',version:'v2',origin:'published'}]}
 const requested=page(pair,{id:'small',width:512,height:512},{requestedVersion:'fixture-v2'})
 assert.match(requested,/<option[^>]*value="fixture-v2"[^>]*selected/)
@@ -92,13 +92,25 @@ console.log('PASS: real React controls render whole-image defaults, truthful siz
 const lungWSI=page({kind:'lung_segmentation',label:'肺腺癌区域分割',max_region_pixels:16000000,
  supports_whole_slide_streaming:true,streaming_devices:['cuda'],supports_roi:true},
  {id:'large-lung',width:101184,height:74432})
-assert.match(lungWSI,/按原分辨率分块识别并拼接整片掩码/)
+assert.match(lungWSI,/原精度/)
 assert.doesNotMatch(lungWSI,/整张切片超过当前模型单次处理上限|整片暂不可运行/)
 
 assert.match(lungWSI,/推荐边长 2032 px/)
 assert.match(lungWSI,/50 × 37 = 1,850 块/)
 assert.doesNotMatch(small,/分片边长/)
 const lungShape={width:101184,height:74432}
+const tumor={...fine,kind:'tumor_heatmap',scope_note:'TCGACancerMaps',available_devices:['cuda']}
+const full={kind:tumor.kind,model_version_id:'fixture-v1',summary:{scope:{type:'whole_slide'},model:{training_data:{demo_only:true}}}}
+const compact=page(tumor,{id:'whole',width:848,height:560},{result:full,onUseSavedRegion:()=>{}})
+assert.match(compact,/整片结果已保存/)
+assert.match(compact,/覆盖全片 100%/)
+assert.match(compact,/演示权重/)
+assert.match(compact,/查看结果/)
+assert.match(compact,/重新识别/)
+assert.doesNotMatch(compact,/TCGACancerMaps|沿用上次范围|更多设置|刷新可用版本|本次范围|474,880|100\.0000|优先复用/)
+const switched=page(tumor,{id:'whole',width:848,height:560},{result:{...full,model_version_id:'other'}})
+assert.match(switched,/开始整片识别/)
+assert.match(switched,/其他版本的历史结果/)
 assert.equal(logic.lungGrid(lungShape,1024,true).count,7227)
 assert.equal(logic.lungGrid(lungShape,1024,true).scale,2)
 assert.equal(logic.lungGrid(lungShape,2032,true).scale,4)

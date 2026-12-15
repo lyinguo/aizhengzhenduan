@@ -747,7 +747,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
         thumbnailUrl={['lung_segmentation', 'tissue_semantic', 'tumor_heatmap'].includes(activeModel?.kind || '') ? source?.thumbnailUrl() : undefined}
         kinds={kinds} defaultKind={activeModel?.kind || ''} roi={roi} slide={slide}
         creating={creatingJob} pendingJob={pendingJob} result={result} error={jobError || jobQueryError}
-        onRefreshModels={()=>void handleRefreshModels()} refreshingModels={refreshingModels}
+        onViewResult={handleLocateStainRegion} refreshingModels={refreshingModels}
         onCancelJob={pendingJob?.can_manage ? () => void handleCancelJob() : undefined} cancellingJob={cancellingJob}
         checkingJob={checkingJob}
         requestedVersion={searchParams.get('model_version_id') || (requestedJob && result?.model_version_id) || undefined}
@@ -785,7 +785,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
           disabled={!slide}
         />
 
-        {coverage ? <div role="status" aria-label={t('结果覆盖范围')} className="viewer-result-coverage flex flex-wrap items-center justify-between gap-2 border-b border-sand-300 bg-pine-50 px-3 py-2 text-xs text-pine-700">
+        {coverage && (!canAnalyze || historicalOnly || kindsLoading || (!kinds.length && !pendingJob)) ? <div role="status" aria-label={t('结果覆盖范围')} className="viewer-result-coverage flex flex-wrap items-center justify-between gap-2 border-b border-sand-300 bg-pine-50 px-3 py-2 text-xs text-pine-700">
           <div className="space-y-1">
             <p><strong>{t(coverage.partial ? '局部结果已保存' : '整片结果已保存')}</strong> · {coverage.bounds.width} × {coverage.bounds.height} px · {t('覆盖全片')} {(coverage.fraction * 100).toFixed(4)}%</p>
             {coverage.partial ? <p>{t('未分析区域不代表阴性。')}</p> : null}
