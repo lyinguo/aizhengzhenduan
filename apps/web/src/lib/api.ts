@@ -3,7 +3,7 @@
  * 后端错误格式：{"error": {"code", "message", "request_id", "details"}}
  */
 
-import { clearPageCaches, jsonSize, portalCache, resultCache } from './pageCache'
+import { clearPageCaches, jsonSize, portalCache, resultCache, trainingCache } from './pageCache'
 
 export const API_BASE: string = (import.meta.env.VITE_API_BASE as string) || '/api/v1'
 
@@ -139,6 +139,10 @@ export async function apiFetch<T = unknown>(path: string, options: RequestOption
 }
 
 export const api = {
+  trainingSnapshot: (path: string) => trainingCache.peek<any>(path),
+  trainingRead: <T = any,>(path: string, refresh = true) =>
+    trainingCache.load<T>(path, () => apiFetch<T>(path), jsonSize, refresh),
+  invalidateTraining: () => trainingCache.clear(),
   snapshot: <T,>(path: '/portal' | '/portal/model-cards') => portalCache.peek<T>(path),
   get: <T = unknown>(path: string, query?: Record<string, QueryValue>) => {
     const load = () => apiFetch<T>(path, { method: 'GET', query })

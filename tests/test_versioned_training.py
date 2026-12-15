@@ -31,6 +31,56 @@ def setup(tmp_path,monkeypatch,*,with_license=True):
         row=TrainingRun(name='real cpu test',dataset_id=data.id,model_id=model.id,config_json=config,state='running',total_epochs=2);db.add(row);db.commit();ids=(row.id,revision.id)
     return sessions,ids
 
+def test_training_overview_one_read_no_logs_and_selected_detail(tmp_path,monkeypatch):
+    from sqlalchemy import event
+    sessions,(rid,revision)=setup(tmp_path,monkeypatch)
+    with sessions() as db:
+        run=db.get(TrainingRun,rid)
+        run.logs='verbose'*3000
+        run.history_json=[{'epoch':1,'loss':.5}]
+        run.config_json={**run.config_json,'version_number':'V6','task_kind':'tumor_heatmap'}
+        db.add(TrainingRun(name='legacy',dataset_id=run.dataset_id,model_id=run.model_id,config_json={}))
+        db.commit()
+        statements=[]
+        event.listen(db.get_bind(),'before_cursor_execute',lambda _,__,sql,*args:statements.append(sql))
+        items=routes.listing(db,None,compact=True)['items']
+        assert len(statements)==1 and all(col not in statements[0] for col in ('history_json','metrics_json','logs'))
+        assert len(items)==1
+        row=items[0]
+        assert row['id']==rid and row['kind']=='tumor_heatmap' and row['number']=='V6'
+        assert row['training_name']==run.name and row['config']=={'dataset_revision_id':revision,'device':'cpu'}
+        assert not {'logs','metrics','history','artifact_dir'}.intersection(row)
+        assert routes.detail(rid,db,None)['logs']==run.logs
+        assert routes.listing(db,None)['items'][0]['history']==run.history_json
+
+
+def test_training_choices_defer_weight_verification_until_selected(tmp_path,monkeypatch):
+    import pytest
+    sessions,(rid,_)=setup(tmp_path,monkeypatch)
+    with sessions() as db:
+        run=db.get(TrainingRun,rid)
+        profile=db.get(ModelProfile,run.model_id)
+        profile.contract={**profile.contract,'training_modes':['head']}
+        file=tmp_path/'altered.pth'
+        file.write_bytes(b'not a valid checkpoint')
+        v=ModelVersion(model_id=run.model_id,version='V1',source='pretrained',weights_path=str(file),
+                       weights_sha256='a'*64,params_json={'input_size':32,'normalization':'imagenet'})
+        db.add(v)
+        db.commit()
+        model=routes.training_models(db)[0]
+        choice=model['versions'][0]
+        assert model['id']==run.model_id and choice['params']['input_size']==32
+        assert choice['weights_state']=='registered-local' and 'weights_path' not in choice
+        with pytest.raises(AppError) as exc:
+            routes.training_data(db,None,run.model_id,'tissue_semantic',v.id)
+        assert exc.value.code=='BASE_WEIGHTS_CHANGED'
+        file.unlink()
+        assert routes.training_models(db)[0]['versions'][0]['weights_state']=='missing'
+        v.status='archived'
+        db.commit()
+        assert not routes.training_models(db)[0]['versions']
+
+
 def test_actual_gradient_training_pause_resume_without_test_leakage(tmp_path,monkeypatch):
     sessions,(id,revision_id)=setup(tmp_path,monkeypatch)
     service.run_versioned_training(id)

@@ -11,7 +11,8 @@ export function trainingBases(models: any[], model: any, kind: string, preset?: 
       const original = !!localId && model.id === m.id && v.id === localId
       if (v.status === 'archived' || (v.params?.lifecycle_kind && v.params.lifecycle_kind !== kind)) return []
       if (['input_size', 'normalization'].some((k) => v.params?.[k] != null && v.params[k] !== model.contract[k])) return []
-      if (!original && (v.weights_state !== 'verified-local' || (dense && v.source !== 'trained'))) return []
+      // Registered candidates are checked by training-data before any dataset can be selected.
+      if (!original && (!['verified-local', 'registered-local'].includes(v.weights_state) || (dense && v.source !== 'trained'))) return []
       return [{ ...v, model_name: m.name, family: m.family, original }]
     }))
     .sort((a, b) => Number(b.original) - Number(a.original))

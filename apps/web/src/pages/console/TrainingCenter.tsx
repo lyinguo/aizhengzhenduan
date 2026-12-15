@@ -9,6 +9,8 @@ import { api } from '../../lib/api'
 import { Button, Card, ErrorNotice, SectionTitle } from '../../components/ui'
 import { t, useI18n } from '../../lib/i18n'
 const input = 'w-full rounded-lg border border-sand-300 bg-white p-2 text-sm'
+const overviewUrl = '/lifecycle/training?compact=true'
+const optionsUrl = '/lifecycle/training-options?include_models=true'
 const phaseNames: Record<string, string> = {
   pending_queue: '队列暂不可用，等待自动重试',
   cpu_busy: '等待 CPU 空闲',
@@ -30,24 +32,13 @@ function LocalTissueLink({ models }: { models: any[] }) {
   const kind = 'fine_tissue'
   const model = models.find((m) => m.kind === kind && m.adapter === 'pathmnist_resnet18'
     && m.contract.training_modes.includes('head')
-    && m.versions.some((v: any) => v.source === 'pretrained' && v.weights_state === 'verified-local' && v.status !== 'archived'))
+    && m.versions.some((v: any) => v.source === 'pretrained' && ['verified-local','registered-local'].includes(v.weights_state) && v.status !== 'archived'))
   const bases = trainingBases(models, model, kind).filter((v) => v.source === 'pretrained')
-  const query = bases.length === 1 ? trainingDataQuery(model.id, kind, 'head', bases[0].id, false) : ''
-  const [match, setMatch] = useState<{ query: string; id: string }>()
-  useEffect(() => {
-    if (!query) return
-    let live = true
-    void api.get<any>(query).then(({ items }) => {
-      const id = preferredRevision(items, '')
-      if (live && id) setMatch({ query, id })
-    }).catch(() => { if (live) setMatch(undefined) })
-    return () => { live = false }
-  }, [query])
-  if (!match || match.query !== query) return null
-  const params = new URLSearchParams({ kind, model_id: model.id, dataset_revision_id: match.id })
+  if (bases.length !== 1) return null
+  const params = new URLSearchParams({ kind, model_id: model.id })
   return (
     <Link className="block text-pine-700 underline" to={'/console/training?' + params}>
-      {t('使用本机结直肠九分类数据训练')}
+      {t('查看结直肠九分类训练数据')}
     </Link>
   )
 }
@@ -104,48 +95,59 @@ export default function TrainingCenter() {
     seed: 42,
   })
   const device = config.device || (devices.cuda?.available ? 'cuda' : 'cpu')
-  const load = async () => setRuns((await api.get<any>('/lifecycle/training')).items)
-  const [loaded, setLoaded] = useState(false)
-  const [newRun, setNewRun] = useState(false)
   const configuring =
     !runId &&
-    (newRun ||
-      !!search.get('kind') ||
+    (!!search.get('kind') ||
       !!requestedModel ||
       !!requestedRevision ||
       location.pathname.endsWith('/new'))
+  const source = configuring ? '' : runId ? '/lifecycle/training/' + encodeURIComponent(runId) : overviewUrl
+  const [shown, setShown] = useState(source)
+  const [loaded, setLoaded] = useState(false)
+  const [refresh, setRefresh] = useState(0)
+  const [optionsReady, setOptionsReady] = useState(false)
+  const snapshot = source === overviewUrl ? api.trainingSnapshot(source) : null
+  const rows = shown === source && runs.length ? runs : snapshot?.items || []
+  const detail = runId && shown === source ? runs.find((r) => r.id === runId) : undefined
   useEffect(() => {
-    void load()
-      .catch(setError)
-      .finally(() => setLoaded(true))
-  }, [runId])
-  const active = runs.some((r) => ['queued', 'running', 'pending_queue'].includes(r.state))
-  useEffect(() => {
-    if (!active) return
-    const timer = setTimeout(
-      () =>
-        void load().catch((e) => {
-          setError(e)
-          setRuns((prev) => [...prev])
-        }),
-      3000,
-    )
-    return () => clearTimeout(timer)
-  }, [runs, active])
+    setError(null)
+    if (!source) return
+    let live = true
+    let timer: number | undefined
+    setLoaded(false)
+    const read = async () => {
+      let retry = true
+      try {
+        const result = runId ? await api.get<any>(source) : await api.trainingRead(source)
+        if (!live) return
+        const items = runId ? [result] : result.items
+        setShown(source)
+        setRuns(items)
+        setLoaded(true)
+        setError(null)
+        retry = items.some((r: any) => ['queued', 'running', 'pending_queue'].includes(r.state))
+      } catch (e) {
+        if (live) setError(e)
+        retry = ![401,403,404].includes((e as any)?.status)
+      }
+      if (live && retry) timer = window.setTimeout(read, 3000)
+    }
+    void read()
+    return () => { live = false; window.clearTimeout(timer) }
+  }, [source, runId, refresh])
   useEffect(() => {
     if (!configuring) return
     let live = true
-    void Promise.all([
-      api.get<any>('/lifecycle/catalog'),
-      api.get<any>('/lifecycle/training-options'),
-    ])
-      .then(([a, c]) => {
-        if (!live) return
-        setModels(a.items)
-        setConfig((old: any) => ({ ...old, device: c.devices.cuda?.available ? 'cuda' : 'cpu' }))
-        setDevices(c.devices)
-        setPresets(c.presets)
-      })
+    const show = (c: any) => {
+      if (!live) return
+      setModels(c.models)
+      setDevices(c.devices)
+      setPresets(c.presets)
+      setOptionsReady(true)
+    }
+    const cached = api.trainingSnapshot(optionsUrl)
+    if (cached) show(cached)
+    void api.trainingRead(optionsUrl).then(show)
       .catch((e) => {
         if (live) setError(e)
       })
@@ -158,7 +160,8 @@ export default function TrainingCenter() {
     setError(null)
     try {
       await fn()
-      await load()
+      api.invalidateTraining()
+      setRefresh(n => n + 1)
     } catch (e) {
       setError(e)
     } finally {
@@ -174,8 +177,7 @@ export default function TrainingCenter() {
     </Link>
   ) : null
   const activeId = simple ? preset.model_id : modelId
-  const model = models.find((m) => m.id === activeId),
-    detail = runs.find((r) => r.id === runId)
+  const model = models.find((m) => m.id === activeId)
   const trainable = models.filter(
     (m) => (m.kind === kind || (kind === 'tumor_heatmap' && m.kind === 'tissue_semantic')) && m.contract.training_modes.length,
   ).sort(compareFamilies)
@@ -214,7 +216,7 @@ export default function TrainingCenter() {
     }
     let live = true
     setData(null)
-    void api.get<any>(query).then(
+    void api.trainingRead(query).then(
       ({ items, problems }) => { if (live) setData({ query, items, problems }) },
       (error) => { if (live) setData({ query, items: [], error }) },
     )
@@ -247,15 +249,15 @@ export default function TrainingCenter() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <SectionTitle title={t(runId ? '训练详情' : configuring ? '新建训练' : '模型训练')} />
         {runId || configuring ? (
-          <Link className="text-sm text-pine-700" onClick={() => setNewRun(false)} to="/console/training">
+          <Link className="text-sm text-pine-700" to="/console/training">
             ‹ {t('全部训练任务')}
           </Link>
         ) : (
-          <Button onClick={() => setNewRun(true)}>{t('新建训练')}</Button>
+          <Button onClick={() => navigate('/console/training/new')}>{t('新建训练')}</Button>
         )}
       </div>
       {error ? <ErrorNotice error={error} /> : null}
-      {configuring && !models.length && !error && <p>{t('正在读取模型和数据版本…')}</p>}
+      {configuring && !models.length && !error && <p>{t(optionsReady ? '当前没有可训练的模型' : '正在读取模型…')}</p>}
       {configuring && models.length > 0 && (
         <fieldset disabled={busy} className="lamina-card min-w-0 space-y-4 p-5 text-sm">
           <h2 className="font-semibold">{t('选择训练模型')}</h2>
@@ -574,7 +576,6 @@ export default function TrainingCenter() {
                   mode: activeMode,
                   preset_kind: usePackage ? kind : null,
                 })
-                setNewRun(false)
                 navigate('/console/training/' + row.id)
               })
             }
@@ -588,12 +589,12 @@ export default function TrainingCenter() {
           <Card>
             <h3>{t('训练任务')}</h3>
             <div className="max-h-[65vh] overflow-auto">
-              {!runs.length && (
+              {!rows.length && !error && (
                 <p className="py-5 text-sm text-ink-500">
-                  {t(loaded ? '还没有训练任务。先准备数据集，再新建训练。' : '加载中…')}
+                  {t(loaded && shown === source ? '还没有训练任务。先准备数据集，再新建训练。' : '加载中…')}
                 </p>
               )}
-              {runs.map((r) => (
+              {rows.map((r: any) => (
                 <div key={r.id} className="flex flex-wrap items-center gap-3 border-b border-sand-300 py-3 text-sm">
                   <Link className="min-w-0 flex-1 basis-64 break-words hover:text-pine-700" to={'/console/training/' + r.id}>
                     <strong translate="no">{modelLabel(r.kind || r.config?.task_kind || r.config?.lifecycle_kind, r, t)}</strong> · {r.config?.device === 'cuda' ? 'GPU' : 'CPU'} · {trainingState(r)} · 第 {r.epoch}/{r.total_epochs} 轮
@@ -609,7 +610,7 @@ export default function TrainingCenter() {
           </Link>
         </>
       )}
-      {runId && !detail && <p>{t(loaded ? '未找到此训练任务' : '加载中…')}</p>}
+      {runId && !detail && !error && <p>{t(loaded && shown === source ? '未找到此训练任务' : '加载中…')}</p>}
       {detail ? (
         <Card className="space-y-3">
           <h3>

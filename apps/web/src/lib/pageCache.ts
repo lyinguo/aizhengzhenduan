@@ -61,13 +61,14 @@ class MemoryCache {
 
 const MiB = 1024 * 1024
 export const portalCache = new MemoryCache(2, 60_000, 4 * MiB)
+export const trainingCache = new MemoryCache(8, 60_000, 2 * MiB)
 export const resultCache = new MemoryCache(36, 300_000, 12 * MiB)
 export const tileCache = new MemoryCache(384, 300_000, 64 * MiB)
 export const thumbnailCache = new MemoryCache(48, 300_000, 6 * MiB)
 export const jsonSize = (data: unknown) => JSON.stringify(data)?.length * 2 || 0
 
 export function clearPageCaches() {
-  for (const cache of [portalCache, resultCache, tileCache, thumbnailCache]) cache.clear()
+  for (const cache of [portalCache, resultCache, tileCache, thumbnailCache, trainingCache]) cache.clear()
 }
 
 if (typeof window !== 'undefined') {

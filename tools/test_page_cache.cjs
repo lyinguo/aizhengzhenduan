@@ -40,6 +40,13 @@ async function test() {
   assert.equal(downloads,1)
   assert.equal(api.snapshot('/portal'),first)
   assert.notEqual(await api.get('/portal'),first,'revalidate snapshots on return')
+  const list='/lifecycle/training?compact=true'
+  const [runs,duplicate]=await Promise.all([api.trainingRead(list),api.trainingRead(list)])
+  assert.equal(runs,duplicate)
+  assert.equal(api.trainingSnapshot(list),runs)
+  assert.notEqual(await api.trainingRead(list),runs,'refresh training progress')
+  api.invalidateTraining()
+  assert.equal(api.trainingSnapshot(list),undefined)
   for (const path of ['/notifications/jobs','/projects/p/jobs','/projects/p/kinds','/projects/p/slides/s/annotations']) {
     assert.notEqual((await api.get(path)).version,(await api.get(path)).version)
   }

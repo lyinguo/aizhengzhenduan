@@ -3,8 +3,8 @@ from fastapi import APIRouter
 from pydantic import BaseModel,Field,ConfigDict
 from sqlalchemy import select
 from app.routers.lifecycle_data import DB,Admin,audit
-from app.models.entities import TrainingRun,ModelVersion,Dataset
-from app.models.lifecycle import ModelProfile,DatasetRevision
+from app.models.entities import MLModel,TrainingRun,ModelVersion,Dataset
+from app.models.lifecycle import ModelEdition,ModelProfile,DatasetRevision
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.services.model_catalog import sync_catalog,CLASSIFIERS
@@ -13,8 +13,45 @@ from app.services import preset_tuning as tune, training_queue
 from app.services.execution_devices import training_device_status as device_status
 
 router=APIRouter(prefix='/lifecycle',tags=['versioned-training'])
+def training_models(db):
+    """Read selection metadata only. training_data and create verify the chosen files."""
+    from app.services.model_editions import model_families, version_identities
+    query = (select(MLModel.id, MLModel.name, MLModel.license, ModelProfile.kind,
+                    ModelProfile.adapter, ModelProfile.contract)
+             .join(ModelProfile, ModelProfile.model_id == MLModel.id))
+    rows = db.execute(query).all()
+    if not rows:
+        # A fresh installation can open training before visiting the catalog.
+        sync_catalog(db)
+        db.commit()
+        rows = db.execute(query).all()
+    families = model_families(db)
+    models = {}
+    for mid, name, license_name, kind, adapter, contract in rows:
+        if not contract.get('training_modes'):
+            continue
+        models[mid] = dict(id=mid, name=name, license=license_name, adapter=adapter, kind=kind,
+            family=families.get(mid), versions=[], contract={k:contract[k] for k in
+                ('training_modes','max_batch_size','input_size','normalization') if k in contract})
+    v = ModelVersion
+    versions = db.execute(select(v.id, v.model_id, v.version, v.source, v.status, v.weights_path,
+        v.weights_sha256, v.params_json['lifecycle_kind'].as_string(),
+        v.params_json['input_size'].as_integer(), v.params_json['normalization'].as_string())
+        .where(v.model_id.in_(models), v.status!='archived')
+        .order_by(v.created_at.desc(), v.id.desc())).all()
+    identities = version_identities(db, (row.id for row in versions))
+    for vid, mid, version, source, status, path, digest, task, size, norm in versions:
+        local = bool(path and digest and Path(path).is_file())
+        models[mid]['versions'].append(dict(id=vid, version=version, source=source, status=status,
+            weights_state='registered-local' if local else 'missing',
+            params=dict(lifecycle_kind=task, input_size=size, normalization=norm), **identities.get(vid, {})))
+    return list(models.values())
+
+
 @router.get('/training-options')
-def options(db:DB,user:Admin):return {'presets':tune.preset_options(db),'devices':{name:device_status(db,name) for name in ('cpu','cuda')},'unsupported_modes':['lora'],'pause_boundary':'completed epoch with optimizer/RNG checkpoint'}
+def options(db:DB,user:Admin,include_models:bool=False):
+    result = {'models':training_models(db)} if include_models else {}
+    return {**result,'presets':tune.preset_options(db),'devices':{name:device_status(db,name) for name in ('cpu','cuda')},'unsupported_modes':['lora'],'pause_boundary':'completed epoch with optimizer/RNG checkpoint'}
 class Train(BaseModel):
     model_config=ConfigDict(extra='forbid')
     name:str=Field(min_length=1,max_length=128)
@@ -125,7 +162,25 @@ def training_data(db:DB,user:Admin,model_id:str,kind:str,base_version_id:str|Non
 
 
 @router.get('/training')
-def listing(db:DB,user:Admin):
+def listing(db:DB,user:Admin,compact:bool=False):
+    if compact:
+        # One query for visible fields only. Do not deserialize histories, logs or metrics.
+        r = TrainingRun
+        config = r.config_json
+        revision = config['dataset_revision_id'].as_string()
+        rows = db.execute(select(r.id, r.name, r.model_version_id, r.state, r.phase, r.epoch,
+            r.total_epochs, r.progress, revision, config['device'].as_string(),
+            config['task_kind'].as_string(), config['lifecycle_kind'].as_string(),
+            config['version_number'].as_string(), ModelEdition.ordinal, ModelProfile.kind)
+            .outerjoin(ModelEdition, ModelEdition.run_id==r.id)
+            .outerjoin(ModelProfile, ModelProfile.model_id==r.model_id)
+            .where(revision.is_not(None), revision!='')
+            .order_by(r.created_at.desc(), r.id.desc()))
+        return {'items':[dict(id=rid, training_name=name, model_version_id=vid, state=state,
+            phase=phase, epoch=epoch, total_epochs=total, progress=progress,
+            kind=task or lifecycle_kind or kind, number=f'V{ordinal}' if ordinal else number,
+            config=dict(dataset_revision_id=rev, device=device))
+            for rid,name,vid,state,phase,epoch,total,progress,rev,device,task,lifecycle_kind,number,ordinal,kind in rows]}
     from app.services.model_editions import run_identities
     runs = [r for r in db.scalars(select(TrainingRun).order_by(TrainingRun.created_at.desc()))
             if (r.config_json or {}).get("dataset_revision_id")]

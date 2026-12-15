@@ -31,7 +31,7 @@ function view(file,location,state,params={}){
  let i=0
  const component=compile('apps/web/src/pages/console/'+file+'.tsx',{
   ...helpers,react:{...React,useEffect:()=>{},useState:v=>[state[i++]??v,()=>{}]},'react-router-dom':{...router,useParams:()=>params},
-  '../../lib/api':{},'../../lib/i18n':i18n,'../../lib/releaseSteps':steps,
+  '../../lib/api':{api:{trainingSnapshot:()=>undefined}},'../../lib/i18n':i18n,'../../lib/releaseSteps':steps,
   '../../components/portal/ModelShowcase': {},
   '../../components/ui':compile('apps/web/src/components/ui.tsx',{'../lib/i18n':i18n}),
   '../../lib/lifecycleState':compile('apps/web/src/lib/lifecycleState.ts'),
