@@ -1,7 +1,7 @@
 """Administrator dataset lifecycle, layered over the existing dataset tables."""
 from typing import Annotated
 from pathlib import Path
-import hashlib, random
+import hashlib
 from fastapi import APIRouter, Depends, File, UploadFile, Form, Query, Response
 from app.services.dataset_format import labels, matching, preset_labels, NAMES
 from pydantic import BaseModel,Field
@@ -11,6 +11,7 @@ from app.core.db import get_db
 from app.core.deps import get_current_user,record_audit
 from app.core.errors import AppError
 from app.services.dataset_names import checked_name
+from app.services.dataset_split import plan_split
 from app.services.model_editions import model_families
 from app.models.entities import Dataset,DatasetItem,User,TrainingRun,ModelVersion,Slide
 from app.models.lifecycle import DatasetProfile,DatasetRevision
@@ -92,8 +93,10 @@ class State(BaseModel):
 class Split(BaseModel):
     train:float=Field(default=.7,gt=0,lt=1)
     val:float=Field(default=.15,gt=0,lt=1)
-    test:float=Field(default=.15,gt=0,lt=1)
+    test:float=Field(default=.15,ge=0,lt=1)
     seed:int=42
+    keep_test:bool=False
+    preview_id:str|None=Field(default=None,pattern='^[0-9a-f]{64}$')
 class SlideImport(BaseModel):
     slide_id:str
     label:str
@@ -203,19 +206,29 @@ def upload_images(id:str,db:DB,user:Admin,
 @router.post('/datasets/{id}/validate')
 def validate(id:str,db:DB,user:Admin):
     report=validate_dataset(db,editable(db,id));db.commit();return {k:v for k,v in report.items() if k!='records'}
+def split_plan(db, row, body):
+    items=list(db.scalars(select(DatasetItem).where(DatasetItem.dataset_id==row.id)))
+    profile=db.get(DatasetProfile,row.id)
+    classification=KINDS[profile.kind]=='classification' if profile else row.task_type=='classification'
+    assignments,preview=plan_split(items,body,classification)
+    return items,assignments,preview
+
+@router.post('/datasets/{id}/split/preview')
+def preview_split(id:str,body:Split,db:DB,user:Admin):
+    return split_plan(db,editable(db,id),body)[2]
+
 @router.post('/datasets/{id}/split')
 def split(id:str,body:Split,db:DB,user:Admin):
-    if abs(body.train+body.val+body.test-1)>1e-6:raise AppError('INVALID_SPLIT','划分比例之和必须为1',422)
-    row=editable(db,id);items=list(db.scalars(select(DatasetItem).where(DatasetItem.dataset_id==id)));groups={}
+    row=editable(db,id)
+    items,assignments,preview=split_plan(db,row,body)
+    if body.preview_id is not None and body.preview_id!=preview['preview_id']:
+        raise AppError('STALE_SPLIT','样本或划分已变化，请重新预览后再应用',409)
     for item in items:
-        group=(item.meta_json or {}).get('group_id') or item.slide_id
-        if not group:raise AppError('MISSING_SOURCE_GROUP','划分前必须填写来源分组',422)
-        groups.setdefault(group,[]).append(item)
-    if len(groups)<3:raise AppError('INSUFFICIENT_GROUPS','至少需要3个独立来源分组',422)
-    keys=sorted(groups);random.Random(body.seed).shuffle(keys);a=max(1,min(len(keys)-2,round(len(keys)*body.train)));b=max(a+1,min(len(keys)-1,a+round(len(keys)*body.val)))
-    for index,key in enumerate(keys):
-        for item in groups[key]:item.split='train' if index<a else 'val' if index<b else 'test'
-    validate_dataset(db,row);audit(db,user,'dataset.lifecycle.split',id,body.model_dump());db.commit();return {'groups':len(groups),'seed':body.seed}
+        item.split=assignments[item.id]
+    validate_dataset(db,row)
+    audit(db,user,'dataset.lifecycle.split',id,{**body.model_dump(),'splits':preview['splits']})
+    db.commit()
+    return preview
 @router.post('/datasets/{id}/revisions',status_code=201)
 def freeze(id:str,body:RevCreate,db:DB,user:Admin):
     revision=make_revision(db,editable(db,id),body.version,body.preprocess,user.id);audit(db,user,'dataset.revision.freeze',id,{'revision_id':revision.id});db.commit();return revision_payload(revision)

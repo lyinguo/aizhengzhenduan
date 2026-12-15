@@ -7,6 +7,7 @@ import { api } from '../../lib/api'
 import { Button, Card, ErrorNotice, Field, pushToast } from '../../components/ui'
 import { t, useI18n } from '../../lib/i18n'
 import DatasetImageUpload from '../../components/console/DatasetImageUpload'
+import DatasetSplit from '../../components/console/DatasetSplit'
 import { datasetNameError, parseDatasetLabels, datasetTrainingLink, requiresDatasetLabels } from '../../lib/datasetInput'
 import { formatDateTime } from '../../components/console/data-format'
 import { slideLabel, clinicalTask, modelLabel, trainingLabel, compareFamilies } from '../../lib/clinicalPresentation'
@@ -82,6 +83,7 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
     patch_size: 256,
   })
   const [preprocessModel, setPreprocessModel] = useState('')
+  const [splitting, setSplitting] = useState(false)
   const load = useCallback(async () => {
     const row = await api.get<any>(url)
     setDetail(row)
@@ -220,6 +222,7 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
   const presets = categories.find((c) => c.kind === detail.kind)?.classes || []
   const change = (key: string) => {
     if (!busy) {
+      setSplitting(false)
       setTab(key)
       setError(null)
     }
@@ -426,24 +429,24 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
                   <SplitCounts values={check.splits} />
                   {!locked && (
                     <div className="flex flex-wrap gap-2">
-                      <Button disabled={busy} onClick={() => void run(() => api.post(url + '/validate', {}))}>
+                      <Button disabled={busy || splitting} onClick={() => void run(() => api.post(url + '/validate', {}))}>
                         {t('校验数据集')}
                       </Button>
                       <Button
                         variant="secondary"
                         disabled={busy}
-                        onClick={() => {
-                          if (window.confirm(t('将按来源重新划分为训练集 70%、验证集 15%、测试集 15%。继续吗？')))
-                            void run(() =>
-                              api.post(url + '/split', { train: 0.7, val: 0.15, test: 0.15, seed: 42 }),
-                            )
-                        }}
+                        aria-expanded={splitting}
+                        onClick={() => setSplitting(open => !open)}
                       >
                         {t('重新划分')}
                       </Button>
                     </div>
                   )}
                 </div>
+                {splitting && !locked && (
+                  <DatasetSplit key={datasetId} url={url} tests={check.splits?.test || 0}
+                    busy={busy} run={run} close={() => setSplitting(false)} />
+                )}
                 {issues.length > 0 && (
                   <div role="alert" className="max-h-48 space-y-1 overflow-auto break-all text-coral-600">
                     {issues.map((issue: any, i: number) => (

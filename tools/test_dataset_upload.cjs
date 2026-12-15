@@ -60,6 +60,7 @@ const hooks={...React,useState:value=>{
  return [n===0?row:n===4?panel:value,()=>{}]
 }}
 const page=compile('apps/web/src/pages/console/DatasetWorkspace.tsx',{
+ '../../components/console/DatasetSplit':compile('apps/web/src/components/console/DatasetSplit.tsx',{'../../lib/api':{},'../../lib/i18n':i18n,'../ui':ui}),
  react:hooks,'../../lib/api':{},'../../lib/i18n':i18n,'../../components/ui':ui,'../../lib/datasetUpload':uploader,
  '../../lib/datasetInput':helper,'../../components/console/DatasetBatch':batch,
  '../../components/console/DatasetImageUpload':{default:Upload},'../../lib/clinicalPresentation':display,'../../lib/lifecycleState':compile('apps/web/src/lib/lifecycleState.ts'),
