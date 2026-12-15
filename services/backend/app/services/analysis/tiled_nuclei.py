@@ -23,20 +23,16 @@ from .base import AnalysisResult, write_json
 logger = logging.getLogger(__name__)
 
 
-def windows(width, height, mx, my, profile, limit):
-    _, target, source_max, inference_max = hovernext.CONTRACTS[profile]
-    scale = max(mx, my)/target if mx and my else 1.
-    # Leave room for adjacent tissue on all four sides before watershed.
-    edge = min(math.isqrt(min(limit, source_max)), int(math.isqrt(inference_max)/scale), 4096)
-    halo = min(max(1, round(224/scale)), edge//8)
-    step = min(round(1344/scale), edge-2*halo)
-    if step < 64:
-        raise ValueError("细胞模型像素尺度或分块配置超出支持范围")
-    for y in range(0, height, step):
-        for x in range(0, width, step):
-            right, bottom = min(x+step,width), min(y+step,height)
-            yield ((x,y,right,bottom), (max(0,x-halo),max(0,y-halo),
-                                        min(width,right+halo),min(height,bottom+halo)))
+def windows(width, height, mx, my, profile, limit, count=None):
+    from .partition_grid import nucleus_geometry, regions, unit
+    step, halo = nucleus_geometry(mx, my, profile, limit)
+    bounds = regions(width, height, unit("nuclei_segmentation", step), count) if count else [(0, 0, width, height)]
+    for left, top, end_x, end_y in bounds:
+        for y in range(top, end_y, step):
+            for x in range(left, end_x, step):
+                right, bottom = min(x+step, end_x), min(y+step, end_y)
+                yield ((x,y,right,bottom), (max(0,x-halo),max(0,y-halo),
+                                            min(width,right+halo),min(height,bottom+halo)))
 
 
 BLOCK_TIMEOUT = 300
@@ -182,7 +178,8 @@ def run(ctx):
     settings = get_settings()
     profile = settings.hovernext_profile
     mx,my = ctx.mpp_x,ctx.mpp_y
-    work = list(windows(ctx.width0,ctx.height0,mx,my,profile,settings.hovernext_max_pixels))
+    count = ctx.params.get('partition_count')
+    work = list(windows(ctx.width0,ctx.height0,mx,my,profile,settings.hovernext_max_pixels,count))
     params = {"mpp_x":mx,"mpp_y":my,"preset":Path(ctx.local_weights).parent.parent.name
               if ctx.local_weights else "nuclei_segmentation"}
     start = time.monotonic()
@@ -203,7 +200,10 @@ def run(ctx):
                 row["id"] = i*20000+j+1
             return dict(core=core,instances=cells,types=data["types"],model=data["model"],
                         warnings=data.get("warnings",[]))
-        cooperative.process(ctx,len(work),compute,[params,profile,ctx.width0,ctx.height0,work[0]])
+        identity = [params,profile,ctx.width0,ctx.height0,work[0]]
+        if count:
+            identity.append(count)
+        cooperative.process(ctx,len(work),compute,identity)
     if ctx.assisting:
         return
     return merge(ctx,work,start)
@@ -234,7 +234,7 @@ def merge(ctx, work, start):
         model.pop(key,None)
     name = hovernext.PROFILES[model["weights_sha256"]][0]
     area = ctx.width0*ctx.height0*ctx.mpp_x*ctx.mpp_y/1e6 if ctx.mpp_x and ctx.mpp_y else None
-    summary.update(kind="nuclei_segmentation",algorithm_version=f"hovernext-{name}@cuda256-center224-v1",
+    summary.update(partition_count=ctx.params.get("partition_count") or len(work), kind="nuclei_segmentation",algorithm_version=f"hovernext-{name}@cuda256-center224-v1",
         result_name="整片细胞核分割与分型",model=model,scope={"type":"whole_slide"},
         region=dict(x=0,y=0,width=ctx.width0,height=ctx.height0),region_area_mm2=area,
         density_per_mm2=round(summary["total_nuclei"]/area,3) if area else None,

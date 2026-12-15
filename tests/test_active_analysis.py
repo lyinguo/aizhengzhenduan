@@ -205,7 +205,7 @@ def test_partition_count_is_checked_against_actual_model_and_scope(monkeypatch):
                 return client.post(url,json={"kind":kind, "params":{"partition_count":count}, **extra})
             for count in (0, 17, 1.5, True, "9", None):
                 assert submit(count).status_code == 422
-            assert submit(3,kind="lung_segmentation").status_code == 422
+            assert submit(3,kind="patch_index").status_code == 422
             assert submit(3,scope={"type":"rect","geometry":{"min_x":0,"min_y":0,"max_x":128,"max_y":128}}).status_code==422
             for kind in ("tissue_semantic","tumor_heatmap"):
                 created=submit(7,kind)
@@ -214,3 +214,49 @@ def test_partition_count_is_checked_against_actual_model_and_scope(monkeypatch):
                 assert row.input_json["params"]["partition_count"] == 7
                 assert row.model_version_id == "cls"
                 assert "partition_count" not in submit(1,kind).json()["input"]["params"]
+
+
+def test_whole_stream_count_validation_and_reuse(tmp_path,monkeypatch):
+    from app.services import wsi_streaming
+    from types import SimpleNamespace
+    for key,value in dict(wsi_streaming_enabled=True, research_models_enabled=True,
+            hovernext_profile='lizard-mitosis',hovernext_base_url='http://localhost',
+            hovernext_max_pixels=32000000,data_root=tmp_path).items():
+        monkeypatch.setattr(jobs.settings,key,value)
+    jobs.settings.results_path.mkdir(parents=True)
+    for provider in (jobs.shg,jobs.virtual_stain,jobs.lung,jobs.fine_tissue):
+        monkeypatch.setattr(provider,'available',lambda:True)
+    monkeypatch.setattr(wsi_streaming.shutil,'disk_usage',lambda _:SimpleNamespace(free=200*1024**3))
+    engine=create_engine('sqlite://',connect_args={'check_same_thread':False},poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        actor=User(username='admin',password_hash='unused',is_superuser=True)
+        project=Project(name='QA')
+        db.add_all([actor,project]);db.flush()
+        slide=Slide(project_id=project.id,name='odd',width0=6001,height0=4503,mpp_x=.25,mpp_y=.25,state='ready')
+        db.add(slide);db.commit()
+        app=FastAPI()
+        install_error_handlers(app)
+        app.include_router(jobs.router)
+        app.dependency_overrides[get_db]=lambda:db
+        app.dependency_overrides[get_current_user]=lambda:actor
+        with TestClient(app) as client:
+            url=f'/projects/{project.id}/slides/{slide.id}/jobs'
+            for kind,recommended in [('virtual_shg',9),('virtual_her2',30),('nuclei_segmentation',6),
+                                     ('fine_tissue',4),('lung_segmentation',9)]:
+                def submit(count,**extra):
+                    return client.post(url,headers={'Idempotency-Key':f'{kind}-{count}'},json={'kind':kind,'params':{'whole_slide_streaming':True,
+                        'partition_count':count},'reuse_existing':True,**extra})
+                for bad in (0, True, 1.5, 999999):
+                    assert submit(bad).status_code==422
+                assert submit(3,scope={'type':'rect','geometry':{'min_x':0,'min_y':0,'max_x':128,'max_y':128}}).status_code==422
+                result=submit(13)
+                assert result.status_code==202, result.text
+                saved=result.json()
+                assert saved['input']['params']['partition_count']==13
+                assert saved['input']['streaming_plan'] and saved['requested_device']=='cuda'
+                assert submit(13).json()['id']==saved['id']
+                db.get(Job,saved['id']).state='succeeded'
+                db.commit()
+                default=submit(recommended).json()
+                assert default['id']!=saved['id'] and 'partition_count' not in default['input']['params']

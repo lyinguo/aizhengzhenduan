@@ -196,6 +196,30 @@ for (const kindName of ['tissue_semantic','tumor_heatmap']){
  assert.ok(!('partition_count' in submissions.at(-1).params))
 }
 
+for (const [kindName, recommended] of [['virtual_shg',9],['virtual_her2',30],
+  ['nuclei_segmentation',6],['fine_tissue',4],['lung_segmentation',9]]) {
+ slots=[]
+ const item={...kind,kind:kindName,target_mpp:.5,max_region_pixels:32000000,max_inference_pixels:8000000}
+ const panel=(extra={})=>walk(render({kinds:[item],defaultKind:kindName,
+   slide:{id:'six',width:6001,height:4503,mpp_x:.25,mpp_y:.25},...extra}),true)
+ const field=(extra)=>panel(extra).find(e=>e.props['aria-label']==='整片分片数量')
+ const launch=()=>panel().find(e=>e.type===ui.Button)
+ assert.equal(field().props.value,recommended)
+ assert.equal(field({result:{kind:kindName,summary:{partition_count:12}}}).props.value,12)
+ assert.equal(field({pendingJob:{kind:kindName,state:'running',input:{params:{partition_count:4}}}}).props.disabled,true)
+ field().props.onChange({target:{value:'0'}})
+ assert.ok(launch().props.disabled)
+ field().props.onChange({target:{value:'13'}})
+ assert.equal(panel().find(e=>e.type==='path').props.d.match(/M/g).length,12)
+ launch().props.onClick()
+ assert.equal(submissions.at(-1).params.partition_count,13)
+ panel().find(e=>e.props['aria-label']==='识别范围').props.onChange({target:{value:'rect'}})
+ const roi=panel({roi:{x:5,y:6,width:50,height:60}})
+ assert.ok(!roi.some(e=>e.props['aria-label']==='整片分片数量'))
+ roi.find(e=>e.type===ui.Button).props.onClick()
+ assert.ok(!('partition_count' in submissions.at(-1).params))
+}
+
 // Verify that the selected grid only travels with whole-slide lung jobs.
 {
  slots=[]

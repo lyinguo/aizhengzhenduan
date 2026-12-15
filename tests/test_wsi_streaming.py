@@ -242,6 +242,16 @@ def test_real_checkpoint_streamed_coverage_matches_original_inference(tmp_path,m
     ctx.artifact_dir=tmp_path/'attempt-3';ctx.artifact_dir.mkdir()
     third=stream.run(ctx,kind)
     assert third.summary['streaming']['reused_chunks']==third.summary['streaming']['completed_chunks']-1
+    ctx.artifact_dir=tmp_path/'custom';ctx.artifact_dir.mkdir()
+    ctx.params['partition_count']=3
+    custom=stream.run(ctx,kind).summary
+    assert custom['partition_count']==3 and custom['streaming']['reused_chunks']==0
+    assert custom['intensity_sampled_pixels']==rgb.shape[0]*rgb.shape[1]
+    raw=tifffile.imread(ctx.artifact_dir/custom['streaming']['raw_file'])
+    assert raw.shape==reference.shape and np.isfinite(raw).all() and raw.max()>raw.min()
+    # SHG keeps global windows. HER2's context can differ across partition boundaries.
+    if kind=='virtual_shg':
+        np.testing.assert_allclose(raw,reference,atol=2e-6)
     rebuilt = tifffile.imread(ctx.artifact_dir/third.summary['streaming']['raw_file'])
     assert np.allclose(rebuilt,reference,atol=2e-6)
     ctx.is_cancelled=lambda:True

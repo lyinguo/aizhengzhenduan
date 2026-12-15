@@ -4,9 +4,10 @@ import json
 
 from app.services.analysis.base import write_json
 from app.services.analysis.lung import predict
+from app.services.analysis.partition_grid import tile_parts
 from app.services.analysis.stain_checkpoint import checkpoint
 from app.services.analysis.streaming_stain import (
-    build_pyramid, check_cancel, decode_chunk, encode_chunk, ensure_space, source_window,
+    build_pyramid, predict_parts, check_cancel, decode_chunk, encode_chunk, ensure_space, source_window,
 )
 from app.services.slide_io import get_reader
 from app.services.wsi_streaming import plan
@@ -23,10 +24,14 @@ def run_blocks(ctx, model, digest):
     # Larger stem activations need smaller batches. Keep the native path unchanged.
     batch = {1: 16, 2: 12, 4: 4}[scale] if ctx.device == "cuda" else 1
     step, total = spec["chunk_size"], spec["chunks"]
+    count = ctx.params.get('partition_count')
+    parts = tile_parts(KIND, width, height, step, count)
     stat = ctx.slide_path.stat()
     identity = dict(slide=ctx.slide_id, source=str(ctx.slide_path), size=stat.st_size,
                     modified=stat.st_mtime_ns, weights=digest, width=width, height=height,
                     step=step, algorithm="lung-native128-stride96-v1")
+    if count:
+        identity['partition_count'] = count
     if spec.get("feature_mode"):
         identity.update(algorithm=spec["feature_mode"], feature_downsample=scale)
     key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
@@ -49,11 +54,15 @@ def run_blocks(ctx, model, digest):
                     rgb, dx, dy = source_window(reader, KIND, x, y, w, h, width, height, scale=scale)
                     if rgb.shape[0] < dy + h or rgb.shape[1] < dx + w:
                         raise RuntimeError("肺分割原图分块读取不完整")
-                    labels = predict(model, rgb, ctx.device, cancelled=ctx.cancelled,
-                                     batch_size=batch,
-                                     feature_downsample=scale)
+                    def infer(image, extent, index):
+                        return predict(model, image, ctx.device, cancelled=ctx.cancelled,
+                                       batch_size=batch, feature_downsample=scale)
+                    if parts:
+                        labels = predict_parts(ctx, KIND, parts[x, y], rgb, x, y, w, h, dx, dy, infer, scale)
+                    else:
+                        labels = infer(rgb, None, 0)[dy:dy+h, dx:dx+w]
                     check_cancel(ctx)
-                    store.append(encode_chunk(labels[dy:dy+h, dx:dx+w], step))
+                    store.append(encode_chunk(labels, step))
                     del rgb
                 else:
                     reused += 1
@@ -69,7 +78,7 @@ def run_blocks(ctx, model, digest):
         (ctx.artifact_dir / raw_name).hardlink_to(raw)
         (cache / "overlay").rename(ctx.artifact_dir / "overlay")
         (cache / "preview.png").replace(ctx.artifact_dir / "preview.png")
-    return overlay, hist, dict(**spec, completed_chunks=done, reused_chunks=reused,
+    return overlay, hist, dict(**spec, partition_count=count or total, completed_chunks=done, reused_chunks=reused,
                                coverage=1.0, raw_file=raw_name, raw_sha256=raw_sha,
                                storage="inline-bigtiff-v3", preview_file="preview.png",
                                preview_only=True, label_counts=hist[1:5].tolist())

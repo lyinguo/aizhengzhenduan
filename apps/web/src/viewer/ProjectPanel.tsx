@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { Play, Package, RefreshCw } from 'lucide-react'
 import { Button, Field, Select, Spinner } from '../components/ui'
-import { classifierGrid, partitionLines, lungGrid, analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, savedAnalysisRegion, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
+import { streamingGrid, classifierGrid, partitionLines, lungGrid, analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, savedAnalysisRegion, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
 import { savedResultLabel } from './overlayGeometry'
 import type { JobBrief, JobCreate, JobKindItem, JobResult, RoiRect, ViewerSlide } from './types'
 import { clinicalTask, modelCategory, modelLabel } from '../lib/clinicalPresentation'
@@ -76,14 +76,15 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
   const adaptive = runningPlan ? !!runningPlan.feature_mode : dynamic ?? !!savedPlan?.feature_mode
   const edge = runningPlan?.chunk_size ?? tileEdge ?? reference?.chunk_size ?? recommended
   const grid = tileControl ? lungGrid(slide, Number(edge), adaptive) : null
-  const partitioned = scope === 'whole_slide' && (kind === 'tissue_semantic' || kind === 'tumor_heatmap')
-  const layout = classifierGrid(slide, selected?.patch_size_level0)
+  const streamLayout = streaming && current ? streamingGrid(slide, current, grid?.step) : null
+  const partitioned = scope === 'whole_slide' && (kind === 'tissue_semantic' || kind === 'tumor_heatmap' || !!streamLayout)
+  const layout = streamLayout || classifierGrid(slide, selected?.patch_size_level0)
   const [customCount, setCustomCount] = useState<string | null>(null)
   useEffect(() => { setCustomCount(null) }, [kind, slide.id, selected?.model_version_id, result?.job_id])
-  const savedCount = !differentResult && result?.kind === kind ? result.summary?.partition_count : undefined
+  const savedCount = !differentResult && result?.kind === kind ? result.summary?.partition_count ?? savedPlan?.partition_count : undefined
   const live = pendingJob?.kind === kind && isAnalysisBusy(pendingJob)
   const countText = live ? pendingJob.input?.params?.partition_count ?? layout.recommended
-    : customCount ?? savedCount ?? layout.recommended
+    : customCount ?? (tileControl && tileEdge !== null ? undefined : savedCount) ?? layout.recommended
   const count = Number(countText)
   const invalid = partitioned && (!Number.isInteger(count) || count < 1 || count > layout.maximum)
   const issue = invalid ? '请输入范围内的整数分片数量' : tileControl && !grid ? '分片边长须在 512 到 3072 像素之间，且为 16 的倍数'
@@ -175,24 +176,19 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
     </div>}
     {tileControl && <details className="rounded-lg border border-sand-300 bg-white px-3 py-2 text-xs text-ink-600">
       <summary className="cursor-pointer font-medium text-pine-700">
-        {t('整片分片')}{grid && grid.step !== recommended && <> {grid.step} px</>} · {t('推荐边长')} {recommended} px
-        {grid && <> · {grid.cols} × {grid.rows} = {number(grid.count)} {t('块')} · {grid.scale > 1 ? t('特征下采样') + ' ' + grid.scale + '×' : t('原精度')}</>}
+        {t('高级设置')}{grid && grid.step !== recommended && <> {grid.step} px</>} · {t('推荐边长')} {recommended} px
+        {grid && count === layout.recommended && <> · {grid.cols} × {grid.rows} = {number(grid.count)} {t('块')}</>}
+        {grid && <> · {grid.scale > 1 ? t('特征下采样') + ' ' + grid.scale + '×' : t('原精度')}</>}
       </summary>
       <div className="mt-3 flex flex-wrap items-center gap-4">
-        {grid && <div className="relative w-36 shrink-0 overflow-hidden rounded border border-sand-300 bg-sand-100"
-          style={{aspectRatio: slide.width / slide.height, width: Math.min(160, 140 * slide.width / slide.height)}} role="img" aria-label={t('分片预览')}>
-          {thumbnailUrl && <img loading="lazy" src={thumbnailUrl} alt="" className="absolute inset-0 h-full w-full" />}
-          <div className="absolute inset-0" style={{backgroundSize: (grid.step * 100 / slide.width) + '% ' + (grid.step * 100 / slide.height) + '%',
-            backgroundImage:'linear-gradient(to right, #2946ce88 1px, transparent 1px),linear-gradient(to bottom, #2946ce88 1px, transparent 1px)'}} />
-        </div>}
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-2">{t('分片边长')}
               <input aria-label={t('分片边长')} type="number" min={512} max={3072} step={16} value={edge}
                 className="w-24 rounded-md border border-sand-300 px-2 py-1.5" disabled={busy}
-                onChange={event => setTileEdge(event.target.value)} /> px
+                onChange={event => { setTileEdge(event.target.value); setCustomCount(null) }} /> px
             </label>
-            <button type="button" className="text-pine-700 underline" disabled={busy} onClick={()=>setTileEdge(String(recommended))}>{t('使用推荐值')}</button>
+            <button type="button" className="text-pine-700 underline" disabled={busy} onClick={()=>{ setTileEdge(String(recommended)); setCustomCount(null) }}>{t('使用推荐值')}</button>
           </div>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={adaptive} disabled={busy} onChange={event=>setDynamic(event.target.checked)} />

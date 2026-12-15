@@ -109,8 +109,50 @@ export function classifierGrid(slide: Pick<ViewerSlide, 'width'|'height'>, patch
   return { cols, rows, ds, block, recommended, maximum: Math.min(cols * rows, Math.max(65536, recommended)) }
 }
 
-export function partitionLines(grid: ReturnType<typeof classifierGrid>, count: number) {
-  const { cols, rows, ds, block, recommended } = grid
+// Match the worker's rounding of half-pixels (Python rounds ties to even).
+function roundPixel(value: number) {
+  const floor = Math.floor(value)
+  return value - floor === 0.5 && floor % 2 === 0 ? floor : Math.round(value)
+}
+
+export function streamingGrid(slide: Pick<ViewerSlide, 'width'|'height'|'mpp_x'|'mpp_y'>,
+  model: JobKindItem, lungStep?: number) {
+  const { width, height, mpp_x, mpp_y } = slide
+  let step: number, ds: number
+  switch (model.kind) {
+    case 'virtual_shg': step = 2032; ds = 254; break
+    case 'virtual_her2': step = 1024; ds = 256; break
+    case 'lung_segmentation': step = lungStep || 2032; ds = 128; break
+    case 'fine_tissue':
+      ds = mpp_x && mpp_y ? Math.max(1, roundPixel(112 / mpp_x)) : 224
+      step = ds * Math.max(1, Math.min(8, Math.floor(4096 / ds)))
+      break
+    case 'nuclei_segmentation': {
+      const scale = mpp_x && mpp_y && model.target_mpp ? Math.max(mpp_x, mpp_y) / model.target_mpp : 1
+      const edge = Math.min(4096, Math.floor(Math.sqrt(model.max_region_pixels || 4000000)),
+        Math.floor(Math.floor(Math.sqrt(model.max_inference_pixels || 4000000)) / scale))
+      const halo = Math.min(Math.max(1, roundPixel(224 / scale)), Math.floor(edge / 8))
+      step = Math.max(64, Math.min(roundPixel(1344 / scale), edge - 2 * halo))
+      ds = Math.max(64, Math.floor(step / 6))
+      break
+    }
+    default: return null
+  }
+  const cols = Math.ceil(width / ds), rows = Math.ceil(height / ds)
+  const recommended = Math.ceil(width / step) * Math.ceil(height / step)
+  return { cols, rows, ds, step, width, height, recommended, maximum: Math.min(cols * rows, Math.max(65536, recommended)) }
+}
+
+export function partitionLines(grid: ReturnType<typeof classifierGrid> | NonNullable<ReturnType<typeof streamingGrid>>, count: number) {
+  const { cols, rows, ds, recommended } = grid
+  if ('step' in grid && count === recommended) {
+    if (count > 4096) return ''
+    const lines: string[] = []
+    for (let x=grid.step; x < grid.width; x+=grid.step) lines.push('M'+x+' 0V'+grid.height)
+    for (let y=grid.step; y < grid.height; y+=grid.step) lines.push('M0 '+y+'H'+grid.width)
+    return lines.join('')
+  }
+  const block = 'block' in grid ? grid.block : 1
   if (!Number.isInteger(count) || count < 1 || count > grid.maximum || count > 4096) return ''
   const standard = count === recommended
   const bands = standard ? Math.ceil(rows / block)

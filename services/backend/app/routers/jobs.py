@@ -204,9 +204,12 @@ def create_job(
     scope = _resolve_scope(db, slide, payload.scope)
     from app.services.wsi_streaming import lung_options
     if "partition_count" in payload.params:
-        if (payload.kind not in NEEDS_CLASSIFIER or scope["type"] != "whole_slide"
+        stream_kinds = {"virtual_shg", "virtual_her2", "nuclei_segmentation", "fine_tissue", "lung_segmentation"}
+        if ((payload.kind not in NEEDS_CLASSIFIER and
+             (payload.kind not in stream_kinds or not settings.wsi_streaming_enabled))
+                or scope["type"] != "whole_slide"
                 or "patch_size" in payload.params or "max_cells" in payload.params):
-            raise AppError("INVALID_PARAMETER", "仅整片组织分析和肿瘤热图可设置分片数量，不能同时更改分类尺度", 422)
+            raise AppError("INVALID_PARAMETER", "仅支持整片识别时设置分片数量，不能同时更改分类尺度", 422)
         if type(payload.params["partition_count"]) is not int or payload.params["partition_count"] < 1:
             raise AppError("INVALID_PARAMETER", "分片数量须为正整数", 422)
     lung_params = lung_options(payload.kind, settings.wsi_streaming_enabled and scope["type"] == "whole_slide", payload.params)
@@ -226,7 +229,7 @@ def create_job(
                    "lung_segmentation": settings.lung_max_pixels, "virtual_shg": settings.shg_max_pixels,
                    "fine_tissue": settings.fine_tissue_max_pixels}[payload.kind]
         requested = _roi_pixel_area(scope) or slide.width0 * slide.height0
-        if settings.wsi_streaming_enabled and scope.get('type')=='whole_slide' and payload.kind in {'virtual_shg','virtual_her2','fine_tissue','lung_segmentation'} and (lung_params or payload.kind=='fine_tissue' or requested > maximum or payload.params.get('whole_slide_streaming') is True):
+        if settings.wsi_streaming_enabled and scope.get('type')=='whole_slide' and payload.kind in {'virtual_shg','virtual_her2','fine_tissue','lung_segmentation'} and ('partition_count' in payload.params or lung_params or payload.kind=='fine_tissue' or requested > maximum or payload.params.get('whole_slide_streaming') is True):
             from app.services.wsi_streaming import plan
             from app.services.wsi_storage import lock_storage
             try:patch=fine_tissue.patch_size(slide.mpp_x,slide.mpp_y)[0] if payload.kind=='fine_tissue' else None
@@ -243,6 +246,28 @@ def create_job(
         from app.services.wsi_storage import lock_storage
         lock_storage(db)
         streaming_plan = plan(payload.kind, slide.width0, slide.height0)
+    if "partition_count" in payload.params and payload.kind not in NEEDS_CLASSIFIER:
+        if not streaming_plan:
+            raise AppError("INVALID_PARAMETER", "当前模型未启用整片分块识别", 422)
+        from app.services.analysis import partition_grid
+        if payload.kind == 'fine_tissue':
+            cell = streaming_plan['patch_size']
+            step = cell * streaming_plan['block_cells']
+        else:
+            if payload.kind == 'nuclei_segmentation':
+                try:
+                    step, _ = partition_grid.nucleus_geometry(slide.mpp_x, slide.mpp_y,
+                        settings.hovernext_profile, settings.hovernext_max_pixels)
+                except ValueError as exc:
+                    raise AppError("INVALID_CALIBRATION", str(exc), 422) from exc
+            else:
+                step = streaming_plan['chunk_size']
+            cell = partition_grid.unit(payload.kind, step)
+        recommended, maximum = partition_grid.limits(slide.width0, slide.height0, step, cell)
+        if payload.params["partition_count"] > maximum:
+            raise AppError("INVALID_PARAMETER", f"当前图片最多可分为 {maximum} 片", 422)
+        if payload.params["partition_count"] == recommended:
+            payload.params.pop("partition_count")
     device = choose_device(payload.kind, bool(streaming_plan))
     input_json = {
         "scope": scope,
@@ -280,7 +305,7 @@ def create_job(
             raise AppError("MODEL_NOT_DEPLOYED", "尚无已部署的分类模型，请先在模型管理中部署", 503)
         payload.model_version_id=deployment.model_version_id
 
-    if "partition_count" in payload.params:
+    if "partition_count" in payload.params and payload.kind in NEEDS_CLASSIFIER:
         from app.services.analysis.semantic_grid import choose_downsample, dimensions, limits
         version = db.get(ModelVersion, payload.model_version_id)
         if not version:

@@ -61,6 +61,22 @@ def test_native_whole_grid_covers_every_pixel_and_reuses_verified_chunks(tmp_pat
     assert not (ctx.artifact_dir/'manifest.json').exists()
 
 
+def test_custom_partitions_preserve_cells_and_separate_checkpoints(tmp_path,monkeypatch):
+    ctx,_,coverage,_=engineering_context(tmp_path,monkeypatch)
+    for attempt,count,reuse in [(1,13,0),(2,13,13),(3,5,0)]:
+        if attempt>1:
+            ctx.artifact_dir=tmp_path/f'attempt-{attempt}'
+            ctx.artifact_dir.mkdir()
+        coverage.fill(0)
+        ctx.params['partition_count']=count
+        summary=fine.run(ctx).summary
+        assert summary['partition_count']==count
+        assert summary['tiling']['reused_blocks']==reuse
+        assert np.all(coverage==(0 if reuse else 1))
+        labels=np.asarray(Image.open(ctx.artifact_dir/'fine-tissue-labels.png'))
+        assert np.array_equal(labels,(np.arange(10)[None,:]+3*np.arange(3)[:,None])%9+1)
+
+
 def test_roi_still_optional_and_keeps_its_own_size_limit(tmp_path,monkeypatch):
     ctx,*_=engineering_context(tmp_path,monkeypatch);ctx.params['_whole_slide_streaming']=False
     with pytest.raises(RuntimeError,match='区域过大'):fine.run(ctx)
@@ -144,3 +160,11 @@ def test_real_checkpoint_native_blocks_match_individual_patch_inference(tmp_path
     labels=np.asarray(Image.open(artifact/'fine-tissue-labels.png')).ravel();confidence=np.load(artifact/'fine-tissue-confidence.npy')
     assert np.array_equal(labels,reference.argmax(1)+1) and np.allclose(confidence.ravel(),reference.max(1),atol=1e-5)
     assert result.summary['model']['weights_sha256']==fine.WEIGHTS_SHA256
+    ctx.params['partition_count']=13
+    ctx.artifact_dir=tmp_path/'custom';ctx.artifact_dir.mkdir()
+    custom=fine.run(ctx)
+    assert custom.summary['partition_count']==13 and custom.summary['tiling']['reused_blocks']==0
+    actual=np.asarray(Image.open(ctx.artifact_dir/'fine-tissue-labels.png')).ravel()
+    scores=np.load(ctx.artifact_dir/'fine-tissue-confidence.npy')
+    np.testing.assert_array_equal(actual,labels)
+    np.testing.assert_allclose(scores,confidence,atol=1e-5)

@@ -87,51 +87,53 @@ def run(ctx: AnalysisContext):
     labels = np.zeros((grid_height, grid_width), np.uint8)
     confidence = np.zeros_like(labels, dtype=np.float32)
     block=max(1,min(8,4096//size))
+    from .semantic_grid import limits, read_windows
+    count = ctx.params.get('partition_count')
     cache=None
     if tiled:
         stat=ctx.slide_path.stat()
         identity={'algorithm':'fine-native-blocks-v1','slide_id':ctx.slide_id,'source':str(ctx.slide_path),'size':stat.st_size,'mtime':stat.st_mtime_ns,
                   'weights_sha256':(info or {}).get('weights_sha256') or WEIGHTS_SHA256,'bounds':[x0,y0,x1,y1],'patch_size':size,'block_cells':block,'source_level':0,'source_identity':source_info}
+        if count:
+            identity['partition_count'] = count
         key=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()
         cache=ctx.artifact_dir.parent/'fine-cache'/key;cache.mkdir(parents=True,exist_ok=True)
         write_json(cache/'plan.json',identity)
     start=time.monotonic();filled=0;covered_pixels=0;completed_blocks=0;reused=0
-    for gy in range(0,grid_height,block):
-        for gx in range(0,grid_width,block):
+    for gx,gy,bw,bh in read_windows(grid_width,grid_height,block,count):
+        if ctx.cancelled():raise RuntimeError('CANCELLED')
+        left,top=x0+gx*size,y0+gy*size
+        width,height=min(bw*size,x1-left),min(bh*size,y1-top)
+        if tiled and shutil.disk_usage(ctx.artifact_dir).free<settings.wsi_streaming_disk_reserve_bytes+width*height*6:
+            raise RuntimeError('WSI_DISK_CAPACITY: 可用磁盘低于保留空间，未发布不完整分类结果')
+        file=cache/f'{gx}_{gy}.npz' if cache else None
+        checksum=file.with_suffix('.sha256') if file else None
+        valid=bool(file and file.is_file() and checksum.is_file() and sha256_file(file)==checksum.read_text())
+        if valid:
+            try:
+                with np.load(file,allow_pickle=False) as saved:
+                    part=saved['labels'];scores=saved['confidence']
+                valid=part.shape==(bh,bw) and scores.shape==(bh,bw) and part.dtype==np.uint8 and scores.dtype==np.float32 and (part>=1).all() and (part<=9).all() and np.isfinite(scores).all() and (scores>=0).all() and (scores<=1).all()
+            except (ValueError,KeyError,OSError,EOFError):valid=False
+        if valid:reused+=1
+        else:
+            rgb=reader.read_region(left,top,width,height,0)[...,:3]
+            if rgb.shape!=(height,width,3):raise RuntimeError('原始切片分块读取尺寸不一致')
+            # Global physical patch grid stays unchanged; only native I/O is batched.
+            images=[Image.fromarray(rgb[cy*size:min((cy+1)*size,height),cx*size:min((cx+1)*size,width)]) for cy in range(bh) for cx in range(bw)]
             if ctx.cancelled():raise RuntimeError('CANCELLED')
-            bw,bh=min(block,grid_width-gx),min(block,grid_height-gy)
-            left,top=x0+gx*size,y0+gy*size
-            width,height=min(bw*size,x1-left),min(bh*size,y1-top)
-            if tiled and shutil.disk_usage(ctx.artifact_dir).free<settings.wsi_streaming_disk_reserve_bytes+width*height*6:
-                raise RuntimeError('WSI_DISK_CAPACITY: 可用磁盘低于保留空间，未发布不完整分类结果')
-            file=cache/f'{gx}_{gy}.npz' if cache else None
-            checksum=file.with_suffix('.sha256') if file else None
-            valid=bool(file and file.is_file() and checksum.is_file() and sha256_file(file)==checksum.read_text())
-            if valid:
-                try:
-                    with np.load(file,allow_pickle=False) as saved:
-                        part=saved['labels'];scores=saved['confidence']
-                    valid=part.shape==(bh,bw) and scores.shape==(bh,bw) and part.dtype==np.uint8 and scores.dtype==np.float32 and (part>=1).all() and (part<=9).all() and np.isfinite(scores).all() and (scores>=0).all() and (scores<=1).all()
-                except (ValueError,KeyError,OSError,EOFError):valid=False
-            if valid:reused+=1
-            else:
-                rgb=reader.read_region(left,top,width,height,0)[...,:3]
-                if rgb.shape!=(height,width,3):raise RuntimeError('原始切片分块读取尺寸不一致')
-                # Global physical patch grid stays unchanged; only native I/O is batched.
-                images=[Image.fromarray(rgb[cy*size:min((cy+1)*size,height),cx*size:min((cx+1)*size,width)]) for cy in range(bh) for cx in range(bw)]
-                if ctx.cancelled():raise RuntimeError('CANCELLED')
-                probabilities=np.asarray(override.predict_proba([np.asarray(im) for im in images]) if override else predict(model,images,ctx.device))
-                if probabilities.shape!=(bw*bh,9) or not np.isfinite(probabilities).all() or (probabilities<0).any() or (probabilities>1).any() or not np.allclose(probabilities.sum(1),1,atol=1e-3):
-                    raise RuntimeError('九类模型返回无效概率，未发布结果')
-                part=(probabilities.argmax(1)+1).astype(np.uint8).reshape(bh,bw)
-                scores=probabilities.max(1).astype(np.float32).reshape(bh,bw)
-                if file:
-                    temporary=file.with_suffix('.tmp')
-                    with temporary.open('wb') as stream:np.savez_compressed(stream,labels=part,confidence=scores)
-                    temporary.replace(file);checksum.write_text(sha256_file(file))
-            labels[gy:gy+bh,gx:gx+bw]=part;confidence[gy:gy+bh,gx:gx+bw]=scores
-            filled+=bw*bh;covered_pixels+=width*height;completed_blocks+=1
-            ctx.report('compute',filled,grid_width*grid_height)
+            probabilities=np.asarray(override.predict_proba([np.asarray(im) for im in images]) if override else predict(model,images,ctx.device))
+            if probabilities.shape!=(bw*bh,9) or not np.isfinite(probabilities).all() or (probabilities<0).any() or (probabilities>1).any() or not np.allclose(probabilities.sum(1),1,atol=1e-3):
+                raise RuntimeError('九类模型返回无效概率，未发布结果')
+            part=(probabilities.argmax(1)+1).astype(np.uint8).reshape(bh,bw)
+            scores=probabilities.max(1).astype(np.float32).reshape(bh,bw)
+            if file:
+                temporary=file.with_suffix('.tmp')
+                with temporary.open('wb') as stream:np.savez_compressed(stream,labels=part,confidence=scores)
+                temporary.replace(file);checksum.write_text(sha256_file(file))
+        labels[gy:gy+bh,gx:gx+bw]=part;confidence[gy:gy+bh,gx:gx+bw]=scores
+        filled+=bw*bh;covered_pixels+=width*height;completed_blocks+=1
+        ctx.report('compute',filled,grid_width*grid_height)
     if filled!=labels.size or (labels==0).any() or covered_pixels!=(x1-x0)*(y1-y0):raise RuntimeError('整片分类存在未覆盖区域，未发布结果')
     writer = OverlayWriter(ctx.artifact_dir, grid_width, grid_height, dzi_max_level(grid_width, grid_height))
     native = Image.fromarray(labels)
@@ -159,6 +161,8 @@ def run(ctx: AnalysisContext):
         summary['algorithm_version']=info['version']
     summary['analyzed_source_pixels']=covered_pixels
     summary['source']=source_info
+    if tiled:
+        summary['partition_count'] = count or limits(grid_width, grid_height, block)[0]
     summary['tiling']={'mode':'native-grid-blocks-v1','source_level':0,'patch_size':size,'block_cells':block,'completed_blocks':completed_blocks,
                        'reused_blocks':reused,'completed_patches':filled,'total_patches':labels.size,'coverage_fraction':1.,'skipped_background_patches':0,'whole_slide':not bool(ctx.roi)}
     write_json(ctx.artifact_dir / "summary.json", summary)

@@ -93,6 +93,9 @@ def test_specialist_reuse_is_bound_to_task_and_weights(publication, kind):
     job.kind = kind
     db.flush()
     assert reusable_job(db, "p", "s", kind, "v", inputs) is job
+    inputs["params"]["partition_count"] = 13
+    assert not reusable_job(db, "p", "s", kind, "v", inputs)
+    del inputs["params"]["partition_count"]
     assert not reusable_job(db, "p", "s", "tumor_heatmap", "v", inputs)
     assert not reusable_job(db, "p", "s", kind, "other", inputs)
     inputs["model_release"]["weights_sha256"] = "c" * 64

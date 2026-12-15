@@ -200,13 +200,16 @@ def test_dynamic_tiling_edges_and_checkpoint_isolation(tmp_path, monkeypatch):
     monkeypatch.setattr(lung, "available", lambda: True)
     model = Context().eval()
     monkeypatch.setattr(lung, "load_network", lambda *args: (model, dict(steps=0, source="test", source_license="test")))
-    for i, scale in enumerate([1, 2, 2]):
+    for i, scale in enumerate([1, 2, 2, 2, 2, 1]):
         ctx = AnalysisContext("task", "slide", path, w, h, 10, None, None, tmp_path/str(i),
                               params={"_whole_slide_streaming": True, "lung_tile_size": 512, "lung_adaptive": scale > 1})
+        if i >= 3:
+            ctx.params['partition_count'] = 13
         ctx.artifact_dir.mkdir()
         data = lung.run(ctx).summary
         spec = data["streaming"]
-        assert spec["completed_chunks"] == 4 and spec["reused_chunks"] == (4 if i == 2 else 0)
+        assert spec["partition_count"] == (13 if i >= 3 else 4)
+        assert spec["completed_chunks"] == 4 and spec["reused_chunks"] == (4 if i in (2, 4) else 0)
         assert data["model"]["inference_patch_size"] == 128 * scale
         assert sum(spec["label_counts"]) == w*h
         mask = tifffile.imread(ctx.artifact_dir / spec["raw_file"])

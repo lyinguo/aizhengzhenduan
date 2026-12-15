@@ -21,6 +21,7 @@ from app.services.intensity import intensity_statistics
 from app.services.slide_io import get_reader,dzi_max_level
 from app.services.wsi_streaming import plan, stain_budget
 from app.services.analysis.stain_checkpoint import checkpoint
+from app.services.analysis.partition_grid import tile_parts
 
 
 def check_cancel(ctx):
@@ -39,6 +40,37 @@ def source_window(reader, kind, x, y, w, h, width, height, *, scale=1):
     return reader.read_region(left, top, right-left, bottom-top, 0)[..., :3], x-left, y-top
 
 
+def predict_parts(ctx, kind, pieces, rgb, x, y, w, h, dx, dy, infer, scale=1):
+    """Crop bounded network inputs from one prefetched storage tile plus its halo."""
+    merged = None
+    covered = 0
+    for i, (left, top, right, bottom) in enumerate(pieces):
+        check_cancel(ctx)
+        l, t, r, b = left-x+dx, top-y+dy, right-x+dx, bottom-y+dy
+        if kind == 'virtual_her2':
+            # Give the generator context across new boundaries on its 32-pixel grid.
+            x0, y0 = max(0, l-64), max(0, t-64)
+            x1, y1 = r+64, b+64
+        else:
+            # The prefetched origin is already on the slide-wide prediction stride.
+            window, stride = 128*scale, 96*scale
+            x0 = max(0, ((l-window)//stride + 1)*stride)
+            y0 = max(0, ((t-window)//stride + 1)*stride)
+            x1 = ((r-1)//stride)*stride + window
+            y1 = ((b-1)//stride)*stride + window
+        prediction = infer(rgb[y0:y1, x0:x1], (b-y0, r-x0), i)
+        core = prediction[t-y0:b-y0, l-x0:r-x0]
+        if core.shape[:2] != (b-t, r-l):
+            raise RuntimeError('分片预测尺寸与原图不一致')
+        if merged is None:
+            merged = np.empty((h, w, *core.shape[2:]), dtype=core.dtype)
+        merged[top-y:bottom-y, left-x:right-x] = core
+        covered += (r-l)*(b-t)
+    if covered != w*h:
+        raise RuntimeError('分片未完整覆盖输出区域')
+    return merged
+
+
 class TileInference:
     """Use a single reader thread. Keep at most one extra local RGB window."""
     def __init__(self, ctx, plan, reader, model, provider):
@@ -46,6 +78,8 @@ class TileInference:
         self.model, self.provider = model, provider
         self.step = plan['chunk_size']
         self.cols = math.ceil(plan['width'] / self.step)
+        count = plan.get('partition_count')
+        self.parts = tile_parts(plan['kind'], plan['width'], plan['height'], self.step, count) if count else {}
         self.pending = None
         self.prefetched = None
         self.pool = None
@@ -85,6 +119,19 @@ class TileInference:
         else:
             rgb, dx, dy, w, h = self.read(index)
         check_cancel(self.ctx)
+        if self.parts:
+            row, col = divmod(index, self.cols)
+            x, y = col*self.step, row*self.step
+            pieces = self.parts[x, y]
+            def infer(image, extent, i):
+                if self.plan['kind'] == 'virtual_her2':
+                    return self.provider.predict(self.model, image, self.ctx.device)
+                def report(phase, n, total):
+                    if progress:
+                        progress(phase, i*total+n, len(pieces)*total)
+                return self.provider.predict(self.model, image, self.ctx.device, report,
+                                             self.ctx.cancelled, extent=extent)
+            return predict_parts(self.ctx, self.plan['kind'], pieces, rgb, x, y, w, h, dx, dy, infer)
         if self.plan['kind'] == 'virtual_shg':
             output = self.provider.predict(self.model, rgb, self.ctx.device, progress,
                                            self.ctx.cancelled, extent=(dy+h, dx+w))
@@ -227,6 +274,9 @@ def run(ctx,kind):
     resource=settings.shg_weights_path if kind=='virtual_shg' else settings.her2_weights_path
     model=provider.load_generator(getattr(ctx, "local_weights", None) or resource,ctx.device);reader=get_reader(str(ctx.slide_path))
     width,height=ctx.width0,ctx.height0;p=plan(kind,width,height);step=p['chunk_size']
+    count = ctx.params.get('partition_count')
+    if count:
+        p['partition_count'] = count
     identity={'plan':p,'weights_sha256':provider.WEIGHTS_SHA256,'slide':ctx.slide_id,'source':str(ctx.slide_path),'source_size':ctx.slide_path.stat().st_size,'source_mtime_ns':ctx.slide_path.stat().st_mtime_ns,'algorithm':'native-deflate-v2'}
     # Budget is an admission detail, not part of the prediction identity.
     legacy_plan = {**p, 'estimated_disk_bytes': stain_budget(kind, width, height, step, legacy=True)}
@@ -312,7 +362,7 @@ def run(ctx,kind):
         raw_path.hardlink_to(raw)
         (cache/'overlay').rename(ctx.artifact_dir/'overlay')
         (cache/'preview.png').replace(ctx.artifact_dir/'preview.png')
-    summary={'kind':kind,'result_name':'H&E→SHG 虚拟染色（研究预测）' if kind=='virtual_shg' else 'H&E→HER2 虚拟染色（研究预测）',
+    summary={'partition_count':count or p['chunks'],'kind':kind,'result_name':'H&E→SHG 虚拟染色（研究预测）' if kind=='virtual_shg' else 'H&E→HER2 虚拟染色（研究预测）',
              'algorithm_version':'uw-loci-shg@native128-linear96-v1' if kind=='virtual_shg' else 'bci-attention-unet32@1.0.0',
              'scope':{'type':'whole_slide'},'region':{'x':0,'y':0,'width':width,'height':height},'output_pixels':width*height,
              'streaming':{**p,'completed_chunks':done,'reused_chunks':reused,'coverage':1.0,'raw_file':raw_name,'raw_sha256':raw_sha,'storage':'inline-bigtiff-v3','preview_file':'preview.png','preview_only':True},
