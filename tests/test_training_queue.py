@@ -127,6 +127,7 @@ def test_resource_gate_cpu_and_missing_gpu(monkeypatch):
 
 def test_gpu_redis_training_and_head_finetune(tmp_path, monkeypatch):
     """Opt-in only: two tiny real GPU runs and an isolated Redis queue."""
+    import time
     import torch
     from pathlib import Path
     from app.models.entities import Worker
@@ -156,10 +157,36 @@ def test_gpu_redis_training_and_head_finetune(tmp_path, monkeypatch):
             result = api.create(body, db, SimpleNamespace(id='admin'))
             assert result['config']['device'] == 'cuda'
             assert queue.client().zscore(queue.queue('cuda'), result['id']) is not None
-        assert training_worker.run_one(loop)
+        # A busy GPU should defer the same request, then run it once when
+        # available. Keep the actual admission limits for both training runs.
+        if mode == 'head':
+            with monkeypatch.context() as busy:
+                busy.setenv('TRAINING_MIN_VRAM_MB', str(torch.cuda.mem_get_info()[1] // 2**20 + 1))
+                deadline = time.monotonic() + 30
+                while True:
+                    assert not training_worker.run_one(loop)
+                    with sessions() as db:
+                        waiting = db.get(TrainingRun, result['id'])
+                        assert waiting.state == 'queued' and not waiting.model_version_id
+                        assert queue.client().zscore(queue.queue('cuda'), waiting.id) is not None
+                        if waiting.phase == 'gpu_busy':
+                            break
+                        assert waiting.phase in ('cpu_busy', 'memory_busy'), waiting.phase
+                        assert time.monotonic() < deadline, waiting.phase
+                    time.sleep(1)
+        deadline = time.monotonic() + 30
+        while not training_worker.run_one(loop):
+            with sessions() as db:
+                waiting = db.get(TrainingRun, result['id'])
+                assert waiting.state == 'queued' and not waiting.model_version_id
+                assert waiting.phase in ('cpu_busy', 'memory_busy', 'gpu_busy'), waiting.phase
+                assert time.monotonic() < deadline, f"GPU training still waiting: {waiting.phase}"
+            time.sleep(1)
         with sessions() as db:
             row = db.get(TrainingRun, result['id'])
             assert row.state == 'succeeded', (row.phase, row.error_message)
+            assert queue.client().zscore(queue.queue('cuda'), row.id) is None
+            assert db.query(ModelVersion).count() == (1 if mode == 'scratch' else 2)
             version = db.get(ModelVersion, row.model_version_id)
             assert version.params_json['base_version_id'] == previous
             assert version.metrics_json['test_not_used'] and version.metrics_json['validation']
