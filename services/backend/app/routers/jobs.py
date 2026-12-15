@@ -202,6 +202,11 @@ def create_job(
         if not payload.model_version_id:payload.model_version_id=version_id
 
     scope = _resolve_scope(db, slide, payload.scope)
+    from app.services.wsi_streaming import lung_options
+    lung_params = lung_options(payload.kind, settings.wsi_streaming_enabled and scope["type"] == "whole_slide", payload.params)
+    for key in ("lung_tile_size", "lung_adaptive"):
+        payload.params.pop(key, None)
+    payload.params.update(lung_params)
     streaming_plan=None
     admission_state='queued'
     storage_snapshot=None
@@ -215,13 +220,13 @@ def create_job(
                    "lung_segmentation": settings.lung_max_pixels, "virtual_shg": settings.shg_max_pixels,
                    "fine_tissue": settings.fine_tissue_max_pixels}[payload.kind]
         requested = _roi_pixel_area(scope) or slide.width0 * slide.height0
-        if settings.wsi_streaming_enabled and scope.get('type')=='whole_slide' and payload.kind in {'virtual_shg','virtual_her2','fine_tissue','lung_segmentation'} and (payload.kind=='fine_tissue' or requested > maximum or payload.params.get('whole_slide_streaming') is True):
+        if settings.wsi_streaming_enabled and scope.get('type')=='whole_slide' and payload.kind in {'virtual_shg','virtual_her2','fine_tissue','lung_segmentation'} and (lung_params or payload.kind=='fine_tissue' or requested > maximum or payload.params.get('whole_slide_streaming') is True):
             from app.services.wsi_streaming import plan
             from app.services.wsi_storage import lock_storage
             try:patch=fine_tissue.patch_size(slide.mpp_x,slide.mpp_y)[0] if payload.kind=='fine_tissue' else None
             except RuntimeError as exc:raise AppError('INVALID_CALIBRATION',str(exc),422) from exc
             lock_storage(db)
-            streaming_plan=plan(payload.kind,slide.width0,slide.height0,patch_size=patch)
+            streaming_plan=plan(payload.kind,slide.width0,slide.height0,patch_size=patch,lung_params=lung_params)
         elif requested > maximum:
             raise AppError("SCOPE_TOO_LARGE", f"模型分析区域 {requested:,} 像素，超过单次上限 {maximum:,} 像素；请缩小 ROI。没有启动新任务，也没有截取部分区域代替分析。", 422,
                            {"requested_pixels": requested, "max_region_pixels": maximum})
@@ -344,7 +349,7 @@ def create_job(
         # has since fallen. Only new jobs need another admission decision.
         from app.services.wsi_streaming import preflight
         checked=preflight(db,settings,payload.kind,slide.width0,slide.height0,device,
-                          patch_size=streaming_plan.get('patch_size'),allow_wait=True)
+                          patch_size=streaming_plan.get('patch_size'),allow_wait=True,lung_params=lung_params)
         admission_state=checked.pop('_admission_state')
         storage_snapshot=checked.pop('_capacity')
     job = Job(
@@ -470,7 +475,9 @@ def retry_job(
     if (job.input_json or {}).get('streaming_plan'):
         from app.services.wsi_streaming import preflight
         size=job.input_json['streaming_plan']
-        checked=preflight(db,settings,job.kind,size['width'],size['height'],device,patch_size=size.get('patch_size'),allow_wait=True)
+        checked=preflight(db,settings,job.kind,size['width'],size['height'],device,
+                          patch_size=size.get('patch_size'),allow_wait=True,
+                          lung_params=job.input_json.get("params") if job.kind == "lung_segmentation" else None)
         admission_state=checked.pop('_admission_state')
         checked.pop('_capacity')
     retry = Job(

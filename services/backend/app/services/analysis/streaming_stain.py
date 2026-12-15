@@ -27,14 +27,15 @@ def check_cancel(ctx):
     if ctx.cancelled():raise RuntimeError('CANCELLED')
 
 
-def source_window(reader, kind, x, y, w, h, width, height):
+def source_window(reader, kind, x, y, w, h, width, height, *, scale=1):
     if kind not in {'virtual_shg', 'lung_segmentation'}:
         return reader.read_region(x, y, w, h, 0)[..., :3], 0, 0
-    # Global window origins are multiples of 96. Read the same halo on both GPUs.
-    left = max(0, ((x - 128) // 96 + 1) * 96)
-    top = max(0, ((y - 128) // 96 + 1) * 96)
-    right = min(width, ((x + w - 1) // 96) * 96 + 128)
-    bottom = min(height, ((y + h - 1) // 96) * 96 + 128)
+    # Align every halo to the global grid, including partial right/bottom tiles.
+    window, stride = 128 * scale, 96 * scale
+    left = max(0, ((x - window) // stride + 1) * stride)
+    top = max(0, ((y - window) // stride + 1) * stride)
+    right = min(width, ((x + w - 1) // stride) * stride + window)
+    bottom = min(height, ((y + h - 1) // stride) * stride + window)
     return reader.read_region(left, top, right-left, bottom-top, 0)[..., :3], x-left, y-top
 
 

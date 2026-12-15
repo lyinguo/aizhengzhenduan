@@ -17,12 +17,18 @@ KIND = "lung_segmentation"
 
 def run_blocks(ctx, model, digest):
     width, height = ctx.width0, ctx.height0
-    spec = plan(KIND, width, height)
+    options = {k: ctx.params[k] for k in ("lung_tile_size", "lung_adaptive") if k in ctx.params}
+    spec = plan(KIND, width, height, lung_params=options) if options else plan(KIND, width, height)
+    scale = spec.get("feature_downsample", 1)
+    # Larger stem activations need smaller batches. Keep the native path unchanged.
+    batch = {1: 16, 2: 12, 4: 4}[scale] if ctx.device == "cuda" else 1
     step, total = spec["chunk_size"], spec["chunks"]
     stat = ctx.slide_path.stat()
     identity = dict(slide=ctx.slide_id, source=str(ctx.slide_path), size=stat.st_size,
                     modified=stat.st_mtime_ns, weights=digest, width=width, height=height,
                     step=step, algorithm="lung-native128-stride96-v1")
+    if spec.get("feature_mode"):
+        identity.update(algorithm=spec["feature_mode"], feature_downsample=scale)
     key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
     cache = ctx.artifact_dir.parent / "stream-cache" / key
     cache.mkdir(parents=True, exist_ok=True)
@@ -40,11 +46,12 @@ def run_blocks(ctx, model, digest):
                 if labels is None:
                     # Use global stride origins on both sides of every boundary.
                     # Only the actual slide edges may have replicated padding.
-                    rgb, dx, dy = source_window(reader, KIND, x, y, w, h, width, height)
+                    rgb, dx, dy = source_window(reader, KIND, x, y, w, h, width, height, scale=scale)
                     if rgb.shape[0] < dy + h or rgb.shape[1] < dx + w:
                         raise RuntimeError("肺分割原图分块读取不完整")
                     labels = predict(model, rgb, ctx.device, cancelled=ctx.cancelled,
-                                     batch_size=16 if ctx.device == "cuda" else 1)
+                                     batch_size=batch,
+                                     feature_downsample=scale)
                     check_cancel(ctx)
                     store.append(encode_chunk(labels[dy:dy+h, dx:dx+w], step))
                     del rgb

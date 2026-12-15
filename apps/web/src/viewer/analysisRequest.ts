@@ -83,3 +83,17 @@ export function savedAnalysisRegion(result: JobResult | null, slide: ViewerSlide
   if (g && [g.min_x, g.min_y, g.max_x, g.max_y].every(Number.isFinite)) return { x: g.min_x, y: g.min_y, width: g.max_x - g.min_x, height: g.max_y - g.min_y }
   return scope?.type === 'whole_slide' ? { x: 0, y: 0, width: slide.width, height: slide.height } : null
 }
+
+
+// Only send the requested edge and mode. The server derives the exact plan again.
+export function lungGrid(slide: Pick<ViewerSlide, 'width' | 'height'>, edge?: number, adaptive = false) {
+  const { width, height } = slide
+  // One aligned block for small images. For WSI use the native 8×254 viewer tile group.
+  const recommended = Math.min(2032, Math.max(512, Math.ceil(Math.max(width, height) / 16) * 16))
+  const step = edge ?? recommended
+  if (!Number.isInteger(step) || step < 512 || step > 3072 || step % 16) return null
+  const cols = Math.ceil(width / step), rows = Math.ceil(height / step)
+  const span = Math.min(width, height, step)
+  const scale = !adaptive ? 1 : span >= 1536 ? 4 : span >= 512 ? 2 : 1
+  return { step, recommended, cols, rows, count: cols * rows, scale, window: 128 * scale }
+}

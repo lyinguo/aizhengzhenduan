@@ -41,9 +41,16 @@ class LungUNet(nn.Module):
         self.register_buffer("input_mean", torch.tensor([.485, .456, .406]).reshape(1, 3, 1, 1))
         self.register_buffer("input_std", torch.tensor([.229, .224, .225]).reshape(1, 3, 1, 1))
 
-    def forward(self, image):
+    def forward(self, image, *, feature_downsample=1):
         size = image.shape[-2:]
+        if feature_downsample != 1 and (self.training or feature_downsample not in (2, 4)
+                or tuple(size) != (128 * feature_downsample,) * 2):
+            raise ValueError("动态特征下采样仅适用于匹配窗口的推理")
         f0 = self.stem((image - self.input_mean) / self.input_std)
+        if feature_downsample != 1:
+            # Pool learned stem responses, not RGB pixels or predicted class IDs.
+            # Deeper blocks receive the same spatial shape as during training.
+            f0 = F.avg_pool2d(f0, kernel_size=feature_downsample, stride=feature_downsample)
         f1 = self.encoder1(self.pool(f0))
         f2 = self.encoder2(f1)
         f3 = self.encoder3(f2)

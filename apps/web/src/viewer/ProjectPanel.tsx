@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Play, Package, RefreshCw } from 'lucide-react'
 import { Button, Field, Select, Spinner } from '../components/ui'
-import { analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, savedAnalysisRegion, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
+import { lungGrid, analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, savedAnalysisRegion, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
 import { savedResultLabel } from './overlayGeometry'
 import type { JobBrief, JobCreate, JobKindItem, JobResult, RoiRect, ViewerSlide } from './types'
 import { clinicalTask, modelCategory, modelLabel } from '../lib/clinicalPresentation'
@@ -12,6 +12,7 @@ import { t, useI18n } from '../lib/i18n'
 interface ProjectPanelProps {
   kinds: JobKindItem[]
   defaultKind: string
+  thumbnailUrl?: string
   roi: RoiRect | null
   slide: ViewerSlide
   creating: boolean
@@ -34,7 +35,7 @@ interface ProjectPanelProps {
   onChooseVersion?: (kind: string, id: string) => void
 }
 
-export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating, pendingJob, onCreateJob,
+export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, slide, creating, pendingJob, onCreateJob,
   onExportJob, exporting, canExport, showManagement = false, exportOnly = false, result = null, error, onUseSavedRegion, onRefreshModels, refreshingModels = false, onCancelJob, cancellingJob = false, checkingJob = false, requestedVersion, onChooseVersion }: ProjectPanelProps) {
   useI18n()
   const kind = defaultKind
@@ -67,7 +68,18 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
   const streaming = scope==='whole_slide' && current?.supports_whole_slide_streaming
   const gpu = Boolean((streaming ? current?.streaming_devices : current?.available_devices)?.includes('cuda'))
   const region = analysisRegion(scope, roi, slide)
-  const issue = analysisIssue(current, region, slide, scope)
+  const tileControl = kind === 'lung_segmentation' && streaming
+  const [tileEdge, setTileEdge] = useState<string | null>(null)
+  const [dynamic, setDynamic] = useState<boolean | null>(null)
+  const savedPlan = result?.kind === kind ? result.summary?.streaming : undefined
+  const runningPlan = pendingJob?.kind === kind && isAnalysisBusy(pendingJob) ? pendingJob.input?.streaming_plan : null
+  const reference = runningPlan || savedPlan
+  const recommended = lungGrid(slide)!.recommended
+  const adaptive = runningPlan ? !!runningPlan.feature_mode : dynamic ?? !!savedPlan?.feature_mode
+  const edge = runningPlan?.chunk_size ?? tileEdge ?? reference?.chunk_size ?? recommended
+  const grid = tileControl ? lungGrid(slide, Number(edge), adaptive) : null
+  const issue = tileControl && !grid ? '分片边长须在 512 到 3072 像素之间，且为 16 的倍数'
+    : analysisIssue(current, region, slide, scope)
   const wholeSlideBlocked = scope === 'whole_slide' && Boolean(current && issue)
   const busy = creating || checkingJob || refreshingModels || isAnalysisBusy(pendingJob)
   const rawStatus = checkingJob ? '正在查找运行中的任务' : analysisStatus(pendingJob, kind, result, creating)
@@ -85,8 +97,9 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
     return <div className="space-y-2">
       <Button size="sm" variant="secondary" className="w-full" onClick={onExportJob} loading={exporting}
         disabled={!canExport} icon={<Package className="h-3.5 w-3.5" />}>{label}</Button>
-      <p className="text-[11px] leading-relaxed text-ink-500">{t(raw
-        ? '完整 TIFF 包含所有原分辨率预测像素，由浏览器直接下载；预览图仅供快速查看。'
+      <p className="text-[11px] leading-relaxed text-ink-500">{t(result?.summary?.streaming?.feature_downsample > 1
+        ? '完整 TIFF 按原图尺寸保存，来自下采样特征，细小结构可能丢失。'
+        : raw ? '完整 TIFF 包含所有原分辨率预测像素，由浏览器直接下载；预览图仅供快速查看。'
         : kind === 'nuclei_segmentation' ? '包含细胞核标注和统计数据，不含原始切片。' : '包含分析摘要和统计数据，不含原始切片。')}</p>
     </div>
   }
@@ -98,7 +111,8 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
     if (busy || issue || unavailable || !region) return
     if (!reuse && !window.confirm(t('重新识别将新建任务，已有结果会保留。确认继续？'))) return
     onCreateJob({...analysisBody(kind, scope, region), reuse_existing:reuse, model_version_id:version || (multiple ? defaultVersion?.model_version_id : undefined),
-      params:{model_environment:environment,whole_slide_streaming:scope==='whole_slide'&&Boolean(current?.supports_whole_slide_streaming)}})
+      params:{model_environment:environment,whole_slide_streaming:scope==='whole_slide'&&Boolean(current?.supports_whole_slide_streaming),
+        ...(grid ? {lung_tile_size:grid.step,lung_adaptive:adaptive} : {})}})
   }
   return <section id="model-analysis-controls" aria-label={t('模型识别控制栏')} className="space-y-3 border-b border-sand-300 bg-pine-50/60 p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -129,6 +143,37 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
         {t(creating ? '正在提交' : checkingJob ? '正在查询任务' : pendingJob?.state === 'cancel_requested' ? '取消中' : waitingDisk ? '等待磁盘空间' : isAnalysisBusy(pendingJob) ? '任务处理中' : wholeSlideBlocked ? '整片暂不可运行' : !result && (pendingJob?.lease_expired || pendingJob?.state === 'canceled') ? '重新识别' : startLabel)}
       </Button>
     </div>
+    {tileControl && <details className="rounded-lg border border-sand-300 bg-white px-3 py-2 text-xs text-ink-600">
+      <summary className="cursor-pointer font-medium text-pine-700">
+        {t('整片分片')}{grid && grid.step !== recommended && <> {grid.step} px</>} · {t('推荐边长')} {recommended} px
+        {grid && <> · {grid.cols} × {grid.rows} = {number(grid.count)} {t('块')} · {grid.scale > 1 ? t('特征下采样') + ' ' + grid.scale + '×' : t('原精度')}</>}
+      </summary>
+      <div className="mt-3 flex flex-wrap items-center gap-4">
+        {grid && <div className="relative w-36 shrink-0 overflow-hidden rounded border border-sand-300 bg-sand-100"
+          style={{aspectRatio: slide.width / slide.height, width: Math.min(160, 140 * slide.width / slide.height)}} role="img" aria-label={t('分片预览')}>
+          {thumbnailUrl && <img loading="lazy" src={thumbnailUrl} alt="" className="absolute inset-0 h-full w-full" />}
+          <div className="absolute inset-0" style={{backgroundSize: (grid.step * 100 / slide.width) + '% ' + (grid.step * 100 / slide.height) + '%',
+            backgroundImage:'linear-gradient(to right, #2946ce88 1px, transparent 1px),linear-gradient(to bottom, #2946ce88 1px, transparent 1px)'}} />
+        </div>}
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2">{t('分片边长')}
+              <input aria-label={t('分片边长')} type="number" min={512} max={3072} step={16} value={edge}
+                className="w-24 rounded-md border border-sand-300 px-2 py-1.5" disabled={busy}
+                onChange={event => setTileEdge(event.target.value)} /> px
+            </label>
+            <button type="button" className="text-pine-700 underline" disabled={busy} onClick={()=>setTileEdge(String(recommended))}>{t('使用推荐值')}</button>
+          </div>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={adaptive} disabled={busy} onChange={event=>setDynamic(event.target.checked)} />
+            {t('动态特征下采样（实验性预览）')}
+          </label>
+          {grid && <p aria-live="polite">{t('模型窗口')} {grid.window} × {grid.window} px · {t('步长')} {96 * grid.scale} px</p>}
+        </div>
+      </div>
+    </details>}
+    {grid && grid.scale > 1 && savedPlan?.feature_downsample !== grid.scale && <p className="text-xs text-coral-600">{t('下采样可能遗漏细小结构，建议用原精度复核。')}</p>}
+    {savedPlan?.feature_downsample > 1 && <p className="text-xs text-coral-600">{t('当前保存结果使用特征下采样')} {savedPlan.feature_downsample}× · {t('下采样可能遗漏细小结构，建议用原精度复核。')}</p>}
     {unavailable ? (
       <p role="alert" className="text-xs text-coral-600">{t('所选版本不可用，请重新选择')}</p>
     ) : differentResult ? (
@@ -149,7 +194,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       <span>{t('本次范围')}：{region ? `${region.width} × ${region.height} px · ${number(region.width * region.height)} px` : t('尚未框选')}</span>
       {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <span>{t('整片分块识别（后台）')}</span> : current?.max_region_pixels ? <span>{t('单次上限')}：{number(current.max_region_pixels)} px</span> : null}
     </div>
-    {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <p className="text-xs text-ink-500">{t(kind==='lung_segmentation' ? '按原分辨率分块识别并拼接整片掩码，适用于肺腺癌组织。' : kind==='nuclei_segmentation' ? '全片统计细胞核，放大查看局部轮廓。可离开页面，在任务中心查看进度或取消。' : kind==='fine_tissue' ? '自动识别整张切片的所有图块并拼接分类图层，无需手动框选。完成后自动加载新结果，视野保持不变；关闭页面不会中断任务。' : '按原始分辨率分块识别，输出完整 TIFF。可离开页面，在任务中心查看进度或取消。')}</p> : null}
+    {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <p className="text-xs text-ink-500">{t(kind==='lung_segmentation' ? grid && grid.scale > 1 ? '输入保持原图，模型提取特征后缩小特征图，输出按原图坐标拼接。' : '按原分辨率分块识别并拼接整片掩码，适用于肺腺癌组织。' : kind==='nuclei_segmentation' ? '全片统计细胞核，放大查看局部轮廓。可离开页面，在任务中心查看进度或取消。' : kind==='fine_tissue' ? '自动识别整张切片的所有图块并拼接分类图层，无需手动框选。完成后自动加载新结果，视野保持不变；关闭页面不会中断任务。' : '按原始分辨率分块识别，输出完整 TIFF。可离开页面，在任务中心查看进度或取消。')}</p> : null}
     {showManagement && <details className="text-xs text-ink-500"><summary className="cursor-pointer font-medium text-pine-700">{t('如何切换自己训练的模型？')}</summary>
       <p className="mt-2">{t(['virtual_shg','virtual_her2','nuclei_segmentation'].includes(kind)
         ? '该功能的微调版本目前只支持门户预览，切片分析使用预置权重。'

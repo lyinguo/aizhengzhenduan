@@ -39,7 +39,25 @@ def stain_budget(kind, width, height, chunk, *, legacy=False):
     return (2 if legacy else 1) * encoded + pyramid + 512 * 1024**2
 
 
-def plan(kind,width,height,patch_size=None):
+def lung_options(kind, whole_slide, params):
+    """The browser sends only tiling preferences. Geometry and scale are server-owned."""
+    keys = {"lung_tile_size", "lung_adaptive"}
+    if not keys.intersection(params):
+        return {}
+    if kind != "lung_segmentation" or not whole_slide:
+        raise AppError("INVALID_PARAMETER", "分片参数仅适用于肺腺癌整片分割", 422)
+    step = params.get("lung_tile_size", 2032)
+    adaptive = params.get("lung_adaptive", False)
+    if type(step) is not int or not 512 <= step <= 3072 or step % 16:
+        raise AppError("INVALID_PARAMETER", "分片边长须在 512 到 3072 像素之间，且为 16 的倍数", 422)
+    if type(adaptive) is not bool:
+        raise AppError("INVALID_PARAMETER", "动态特征下采样开关必须为布尔值", 422)
+    # Preserve old native request signatures and existing completed results.
+    return {**({"lung_tile_size": step} if step != 2032 else {}),
+            **({"lung_adaptive": True} if adaptive else {})}
+
+
+def plan(kind,width,height,patch_size=None,*,lung_params=None):
     if kind == 'nuclei_segmentation':
         # Gzipped vector blocks and a sparse viewport index, no dense WSI output.
         return dict(schema_version=1,kind=kind,width=width,height=height,source_level=0,
@@ -55,18 +73,28 @@ def plan(kind,width,height,patch_size=None):
                 'estimated_disk_bytes':math.ceil(width*height*3.2)+512*1024**2+cols*rows*20,
                 'mode':'native-streaming-v1','skips_background':False,'output_type':'classification_grid'}
     chunk=2032 if kind in {'virtual_shg','lung_segmentation'} else 1024
+    extra = {}
+    if lung_params:
+        options = lung_options(kind, True, lung_params)
+        chunk = options.get("lung_tile_size", chunk)
+        if options.get("lung_adaptive"):
+            # One global stride per slide, including partial edge chunks.
+            span = min(width, height, chunk)
+            scale = 4 if span >= 1536 else 2 if span >= 512 else 1
+            extra = dict(feature_downsample=scale, feature_mode="adaptive-stem-v1",
+                         inference_window=128 * scale, inference_stride=96 * scale)
     return {'schema_version':1,'kind':kind,'width':width,'height':height,'source_level':0,'downsample':1,
             'output_pixels':width*height,'chunk_size':chunk,'chunks':math.ceil(width/chunk)*math.ceil(height/chunk),
-            'estimated_disk_bytes':stain_budget(kind,width,height,chunk),
+            'estimated_disk_bytes':stain_budget(kind,width,height,chunk), **extra,
             'mode':'native-streaming-v1','skips_background':False}
 
 
-def preflight(db,settings,kind,width,height,device='cpu',exclude_job=None,patch_size=None,allow_wait=False):
+def preflight(db,settings,kind,width,height,device='cpu',exclude_job=None,patch_size=None,allow_wait=False,lung_params=None):
     if not settings.wsi_streaming_enabled or kind not in KINDS or (not (allow_wait and device == "cuda") and not worker_available(db,kind,device)):
         raise AppError('WSI_WORKER_UNAVAILABLE','整片分块工作进程尚未就绪，请稍后重试；没有截取局部代替整片。',503)
     if width*height>settings.wsi_streaming_max_pixels:
         raise AppError('WSI_TOO_LARGE','切片超过已配置的整片处理容量',422)
-    output=plan(kind,width,height,patch_size)
+    output=plan(kind,width,height,patch_size,lung_params=lung_params)
     if kind=='fine_tissue' and output['total_patches']>settings.fine_tissue_max_grid_cells:
         raise AppError('WSI_GRID_CAPACITY','整片分类图块数量超过当前处理容量',422,{'requested_cells':output['total_patches'],'max_grid_cells':settings.fine_tissue_max_grid_cells})
     from app.services.wsi_storage import capacity,WAITING

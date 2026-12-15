@@ -94,3 +94,15 @@ const lungWSI=page({kind:'lung_segmentation',label:'肺腺癌区域分割',max_r
  {id:'large-lung',width:101184,height:74432})
 assert.match(lungWSI,/按原分辨率分块识别并拼接整片掩码/)
 assert.doesNotMatch(lungWSI,/整张切片超过当前模型单次处理上限|整片暂不可运行/)
+
+assert.match(lungWSI,/推荐边长 2032 px/)
+assert.match(lungWSI,/50 × 37 = 1,850 块/)
+assert.doesNotMatch(small,/分片边长/)
+const lungShape={width:101184,height:74432}
+assert.equal(logic.lungGrid(lungShape,1024,true).count,7227)
+assert.equal(logic.lungGrid(lungShape,1024,true).scale,2)
+assert.equal(logic.lungGrid(lungShape,2032,true).scale,4)
+assert.equal(logic.lungGrid(lungShape,2032,false).scale,1)
+assert.equal(logic.lungGrid({width:530,height:250},undefined,true).recommended,544)
+assert.equal(logic.lungGrid({width:530,height:250},undefined,true).scale,1)
+for(const bad of [0,511,521,3073,512.5,NaN]) assert.equal(logic.lungGrid(lungShape,bad,true),null)

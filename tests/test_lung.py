@@ -143,3 +143,71 @@ def test_streamed_labels_match_global_overlap_and_resume_after_cancel(tmp_path, 
     assert crop["sampled_pixels"] == 45 * 73
     for item in crop["distribution"]:
         assert item["pixels"] == int((labels[225:298, 240:285] == int(item["key"])).sum())
+
+
+@pytest.mark.parametrize("scale", [2, 4])
+def test_feature_pool_follows_full_resolution_stem(scale):
+    torch = pytest.importorskip("torch")
+    from app.services.lung_network import LungUNet
+    model = LungUNet().eval()
+    shapes = []
+    def capture(layer, args, result):
+        shapes.append(result.shape[-1])
+    model.stem.register_forward_hook(capture)
+    model.encoder1.register_forward_hook(capture)
+    with torch.inference_mode():
+        image = torch.rand(1, 3, 128 * scale, 128 * scale)
+        scores = model(image, feature_downsample=scale)
+        assert scores.shape == (1, 4, 128 * scale, 128 * scale)
+        assert torch.isfinite(scores).all() and shapes == [64 * scale, 32]
+        with pytest.raises(ValueError):
+            model(image[:, :, :-1], feature_downsample=scale)
+        with pytest.raises(ValueError):
+            model.train()(image, feature_downsample=scale)
+
+
+def test_dynamic_plan_signature_and_global_grid():
+    from app.services.wsi_streaming import plan, lung_options
+    from app.services.analysis_reuse import _signature
+    kind = "lung_segmentation"
+    base = plan(kind, 101184, 74432)
+    assert lung_options(kind, True, dict(lung_tile_size=2032, lung_adaptive=False)) == {}
+    for size, expected in [(300, 1), (1000, 2), (2032, 4)]:
+        params = dict(lung_adaptive=True)
+        spec = plan(kind, 101184, size, lung_params=params)
+        assert spec["feature_downsample"] == expected
+        assert spec["inference_stride"] == 96 * expected
+    dynamic = plan(kind, 101184, 74432, lung_params=params)
+    assert _signature({"streaming_plan": base}) != _signature({"streaming_plan": dynamic})
+    assert base["chunks"] == dynamic["chunks"] == 1850
+    assert dynamic["downsample"] == 1 and dynamic["feature_downsample"] == 4
+
+
+def test_dynamic_tiling_edges_and_checkpoint_isolation(tmp_path, monkeypatch):
+    import tifffile
+    from app.services.analysis.base import AnalysisContext
+    torch = pytest.importorskip("torch")
+    class Context(torch.nn.Module):
+        def forward(self, x, feature_downsample=1):
+            pooled = torch.nn.functional.avg_pool2d(x, feature_downsample)
+            rgb = torch.nn.functional.interpolate(pooled, size=x.shape[-2:])
+            return torch.cat([rgb, rgb[:, :1].mean((2, 3), keepdim=True).expand_as(rgb[:, :1])], 1)
+    w, h = 773, 637
+    rgb = np.random.default_rng(81).integers(0, 256, (h, w, 3), dtype=np.uint8)
+    path = tmp_path / "source.tif"
+    tifffile.imwrite(path, rgb, photometric="rgb", tile=(128, 128), metadata=None)
+    monkeypatch.setattr(get_settings(), "wsi_streaming_disk_reserve_bytes", 0)
+    monkeypatch.setattr(lung, "available", lambda: True)
+    model = Context().eval()
+    monkeypatch.setattr(lung, "load_network", lambda *args: (model, dict(steps=0, source="test", source_license="test")))
+    for i, scale in enumerate([1, 2, 2]):
+        ctx = AnalysisContext("task", "slide", path, w, h, 10, None, None, tmp_path/str(i),
+                              params={"_whole_slide_streaming": True, "lung_tile_size": 512, "lung_adaptive": scale > 1})
+        ctx.artifact_dir.mkdir()
+        data = lung.run(ctx).summary
+        spec = data["streaming"]
+        assert spec["completed_chunks"] == 4 and spec["reused_chunks"] == (4 if i == 2 else 0)
+        assert data["model"]["inference_patch_size"] == 128 * scale
+        assert sum(spec["label_counts"]) == w*h
+        mask = tifffile.imread(ctx.artifact_dir / spec["raw_file"])
+        np.testing.assert_array_equal(mask, lung.predict(model, rgb, feature_downsample=scale))

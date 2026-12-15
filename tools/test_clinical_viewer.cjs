@@ -171,6 +171,35 @@ if(process.env.LIVE_MODEL_BINDINGS){
 }
 console.log('PASS: five fixed primary tabs, version-only selection, explicit whole-slide/version submission, busy progress and cancellation')
 
+// Verify that the selected grid only travels with whole-slide lung jobs.
+{
+ slots=[]
+ const tileKind={...kind,kind:'lung_segmentation'}
+ const controls=(extra={})=>walk(render({kinds:[tileKind],defaultKind:tileKind.kind,...extra}),true)
+ const edge=()=>controls().find(e=>e.props['aria-label']==='分片边长')
+ const dynamic=()=>controls().find(e=>e.props.type==='checkbox')
+ const start=()=>controls().find(e=>e.type===ui.Button)
+ assert.equal(edge().props.value,2032)
+ assert.equal(dynamic().props.checked,false)
+ const count=submissions.length
+ edge().props.onChange({target:{value:'513'}})
+ assert.equal(start().props.disabled,true)
+ start().props.onClick()
+ assert.equal(submissions.length,count)
+ edge().props.onChange({target:{value:'1024'}})
+ dynamic().props.onChange({target:{checked:true}})
+ start().props.onClick()
+ assert.equal(submissions.at(-1).params.lung_tile_size,1024)
+ assert.equal(submissions.at(-1).params.lung_adaptive,true)
+ controls().find(e=>e.props['aria-label']==='识别范围').props.onChange({target:{value:'rect'}})
+ const roi=controls({roi:{x:5,y:6,width:50,height:60}})
+ assert.ok(!roi.some(e=>e.props['aria-label']==='分片边长'))
+ roi.find(e=>e.type===ui.Button).props.onClick()
+ assert.equal(submissions.at(-1).scope.type,'rect')
+ assert.ok(!('lung_tile_size' in submissions.at(-1).params))
+ assert.ok(!('lung_adaptive' in submissions.at(-1).params))
+}
+
 // Follow asynchronous requests through the actual viewer hook and panel.
 // No inference is performed. Requests and timers are controlled by this fixture.
 async function checkIndependentTasks(){

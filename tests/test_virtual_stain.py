@@ -150,6 +150,28 @@ def test_job_api_checks_availability_scope_and_persists_real_queue(tmp_path, mon
             assert job.requested_device == "cuda" and not job.input_json["roi"]
             assert plan["output_pixels"] == 7531327488 and plan["chunks"] == 1850
             assert plan["estimated_disk_bytes"] < 32 * 1024**3
+            job.state = "canceled"
+            db.commit()
+        for invalid in (0, True, 511, 513, 4096, "1024", 1536.0, None):
+            assert client.post(url, json={"kind": kind, "params": {"lung_tile_size": invalid}}).status_code == 422
+        params = {"lung_tile_size": 1024, "lung_adaptive": True}
+        assert client.post(url, json={**body, "params": params}).status_code == 422
+        assert client.post(url, json={"kind": "virtual_shg", "params": params}).status_code == 422
+        assert client.post(url, json={"kind": kind, "params": {"lung_adaptive": "true"}}).status_code == 422
+        created = client.post(url, json={"kind": kind, "params": params})
+        assert created.status_code == 202, created.text
+        with sessions() as db:
+            job = db.get(Job, created.json()["id"])
+            spec = job.input_json["streaming_plan"]
+            assert spec["chunks"] == 99 * 73 and spec["chunk_size"] == 1024
+            assert spec["feature_downsample"] == 2 and spec["inference_window"] == 256
+            assert spec["estimated_disk_bytes"] != plan["estimated_disk_bytes"]
+            job.state = "failed"
+            db.commit()
+        retry = client.post(f"/api/v1/projects/project/jobs/{job.id}/retry")
+        assert retry.status_code == 202, retry.text
+        with sessions() as db:
+            assert db.get(Job, retry.json()["id"]).input_json["streaming_plan"] == spec
         body["scope"]["geometry"].update(max_x=6000, max_y=6000)
         assert client.post(url, json=body).status_code == 422
     engine.dispose()

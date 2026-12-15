@@ -37,10 +37,11 @@ def load_network(path, digest, device):
     return model.to(device).eval(), metadata
 
 
-def predict(model, image, device="cpu", progress=None, cancelled=None, *, batch_size=1):
+def predict(model, image, device="cpu", progress=None, cancelled=None, *, batch_size=1, feature_downsample=1):
     import torch
     height, width = image.shape[:2]
-    size, stride = 128, 96  # Match native training/evaluation context, including decoder normalization.
+    size, stride = 128 * feature_downsample, 96 * feature_downsample
+    kwargs = {"feature_downsample": feature_downsample} if feature_downsample != 1 else {}
     result = np.zeros((4, height, width), np.float32)
     weight = np.zeros((height, width), np.float32)
     xs, ys = list(range(0, width, stride)), list(range(0, height, stride))
@@ -58,7 +59,7 @@ def predict(model, image, device="cpu", progress=None, cancelled=None, *, batch_
                              if (h, w) != (size, size) else patch)
                 boxes.append((y, x, h, w))
             tensor = torch.from_numpy(np.stack(tiles)).permute(0, 3, 1, 2).to(device).float() / 255
-            probabilities = model(tensor.contiguous()).softmax(1).cpu().numpy()
+            probabilities = model(tensor.contiguous(), **kwargs).softmax(1).cpu().numpy()
             if probabilities.shape != (len(boxes), 4, size, size) or not np.isfinite(probabilities).all():
                 raise RuntimeError("肺分割模型返回无效概率")
             for (y, x, h, w), prediction in zip(boxes, probabilities):
@@ -122,7 +123,7 @@ def run(ctx: AnalysisContext):
         overlay = write_labels(ctx.artifact_dir, labels, (x0, y0))
         Image.fromarray(labels).save(ctx.artifact_dir / "lung-mask.png")
         counts = np.bincount(labels.ravel(), minlength=5)
-    summary = {"kind": "lung_segmentation", "result_name": "肺腺癌区域分割（研究基线）", "algorithm_version": ARCHITECTURE + "@native128-overlap96-v1",
+    summary = {"kind": "lung_segmentation", "result_name": "肺腺癌区域分割（研究基线）", "algorithm_version": ARCHITECTURE + ("" if streaming and stream.get("feature_mode") else "@native128-overlap96-v1"),
         "scope": ctx.roi or {"type": "whole_slide"}, "region": {"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0},
         "positive_label": "tumor", "distribution": [{"label": label, "cells": int(counts[i + 1]),
             "pixels": int(counts[i + 1]), "percent": float(counts[i + 1] * 100 / pixels), "color": COLORS[i]} for i, label in enumerate(LABELS)],
@@ -136,6 +137,15 @@ def run(ctx: AnalysisContext):
     if info:
         summary['model']={**summary['model'],**info,'name':info['version']}
         summary['algorithm_version']=info['version']
+    if streaming and stream.get("feature_mode"):
+        scale = stream["feature_downsample"]
+        summary["model"].update(feature_downsample=scale, inference_patch_size=128 * scale,
+                                inference_stride=96 * scale, feature_mode=stream["feature_mode"])
+        summary["algorithm_version"] += f"+stem-pool-{scale}x-v1"
+        if scale > 1:
+            note = f"动态特征下采样 {scale}×，掩码按原图尺寸输出，细小结构可能丢失。"
+            summary["warnings"].append(note)
+            summary["note"] = note + NOTE
     write_json(ctx.artifact_dir / "summary.json", summary)
     write_json(ctx.artifact_dir / "manifest.json", {"schema_version": 1, "overlay": overlay, "summary": "summary.json",
         **files, "coordinate_space": "level0_px", "label_encoding": {"0": "excluded", **{str(i + 1): label for i, label in enumerate(LABELS)}}})

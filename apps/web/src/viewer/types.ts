@@ -222,7 +222,9 @@ export interface JobBrief {
   id: string
   slide_id?: string
   created_at?: string
-  input?: { roi?: Record<string, any>; scope?: Record<string, any> }
+  input?: { roi?: Record<string, any>; scope?: Record<string, any>
+    streaming_plan?: { chunk_size?: number; feature_mode?: string; feature_downsample?: number }
+  }
   kind: string
   kind_label?: string
   state: string
