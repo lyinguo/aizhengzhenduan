@@ -21,7 +21,8 @@ for (const [i,s] of slides.entries()) {
   const props={mode:'project',slide,slideOptions:slides.map(x=>({id:x.file_id,title:x.title}))}
   const html=renderToStaticMarkup(React.createElement(StaticRouter,{},React.createElement(InfoBar,props)))
   assert(!/TCGA-|\.svs/i.test(html))
-  assert(html.includes(shortTitles[i]) && html.includes(s.file_id))
+  assert(html.includes(shortTitles[i]))
+  assert.doesNotMatch(html,/切换切片|选择切片|<select/)
 }
 assert(shortTitles.includes('膀胱切片 · A0F0'))
 const types=compile('components/portal/types.ts',{'../../lib/api':{apiUrl:p=>'/api/v1'+p,withToken:p=>p}})
@@ -35,7 +36,8 @@ const html=renderCards(items)
 assert.equal((html.match(/<article/g)||[]).length,5)
 for (const label of ['组织分析','虚拟SHG成像','细胞核分析','HER2虚拟染色','肿瘤分析']) assert.ok(html.includes(label))
 for(const [i,kind] of kinds.entries()){
-  assert.ok(html.includes('/viewer/slide-'+i+'?model='+kind+'&amp;analysis_job=job-'+i))
+  assert.ok(html.includes('/viewer/slide-'+i+'?model='+kind+'"'))
+  assert.doesNotMatch(html,/analysis_job|张示例|预置演示切片/)
   assert.ok(!html.includes('actual-'+i))
   assert.ok(html.includes('V'+(i+1)+' · 预置模型'))
 }

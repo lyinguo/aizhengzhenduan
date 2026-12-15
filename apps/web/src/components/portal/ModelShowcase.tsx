@@ -5,7 +5,6 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, Boxes, CircleDot, Droplets, Layers, Radio, ScanLine } from 'lucide-react'
 import { api } from '../../lib/api'
 import { ErrorNotice, Modal, Spinner } from '../ui'
-import { slideThumbnailUrl } from './types'
 import { t, useI18n } from '../../lib/i18n'
 
 const presentation = {
@@ -43,7 +42,7 @@ interface ModelCard {
 }
 
 function resultLink(kind: string, example: Example) {
-  const query = new URLSearchParams({ model: kind, analysis_job: example.job_id })
+  const query = new URLSearchParams({ model: kind })
   return '/viewer/' + encodeURIComponent(example.slide_id) + '?' + query
 }
 
@@ -110,10 +109,7 @@ export function ModelGrid({ items, manage = false }: { items: ModelCard[]; manag
               <button type="button" aria-label={t(title) + ' · ' + t('本地加载')} className="text-xs font-semibold text-pine-700" onClick={() => setLocal(card)}>{t('本地加载')}</button>
               <Link to={'/console/training?kind='+encodeURIComponent(card.kind)} className="text-xs font-semibold text-pine-700">{t('微调训练')}</Link>
               <Link to={management} className="relative z-10 text-xs text-ink-500 hover:text-pine-700">{t('管理模型')}</Link></div>
-              : first ? <button type="button" className="relative z-10 rounded-lg px-2 py-1 text-xs text-ink-500 hover:bg-sand-100"
-                aria-label={t(title) + ' · ' + t('预置演示切片')} onClick={() => setSelected(card)}>
-                {card.examples.length} {t('张示例')}
-              </button> : null}
+              : null}
           </div>
         </article>
       })}
@@ -121,15 +117,10 @@ export function ModelGrid({ items, manage = false }: { items: ModelCard[]; manag
     {manage && local && <LocalPreset kind={local.kind} title={t(presentation[local.kind].title)} close={() => setLocal(null)} />}
     {selected && <Modal open title={t(presentation[selected.kind].title) + ' · ' + t('预置演示切片')} onClose={() => setSelected(null)}>
       {selected.release_id && <><h3 className="mb-2 font-semibold">{modelLabel(selected.kind, selected, t)}</h3><SavedPreview key={selected.release_id} id={selected.release_id} /></>}
-      <ul className="space-y-2">{selected.examples.map(example =>
-        <li key={example.job_id}><Link to={resultLink(selected.kind, example)}
-          className="flex items-center gap-3 rounded-xl border border-sand-300 p-3 hover:border-pine-600">
-          <img alt="" className="h-14 w-20 rounded-lg bg-sand-100 object-contain" src={slideThumbnailUrl(example.slide_id)} />
-          <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{example.title}</p>
-            <p className="mt-1 text-xs text-ink-400">{t(example.current ? '当前版本' : '历史结果')}</p></div>
-          <ArrowRight size={16} aria-hidden />
-        </Link></li>
-      )}</ul>
+      {selected.examples[0] && <Link className="text-sm text-pine-700 underline"
+        to={resultLink(selected.kind, selected.examples[0])}>
+        {t(selected.examples[0].current ? '查看模型效果' : '查看历史效果')}
+      </Link>}
     </Modal>}
   </>
 }

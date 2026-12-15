@@ -18,14 +18,6 @@ export interface ShowcaseModel {
   model_available?: boolean
 }
 
-export interface SlideOption {
-  id: string
-  title: string
-  subtitle?: string | null
-  organ_code?: string | null
-  kinds?: string[]
-}
-
 /** 金字塔信息：与后端 tiles.slide_levels() 一致。 */
 export interface SlideLevels {
   width: number
@@ -296,7 +288,6 @@ export interface ViewerSource {
   invalidate?(): void
 
   getModels(): Promise<ShowcaseModel[]>
-  getSlideOptions(): Promise<SlideOption[]>
   getSlide(): Promise<ViewerSlide>
   getResults(): Promise<JobResult[]>
   getVector(jobId: string, box?: string): Promise<VectorPayload | null>

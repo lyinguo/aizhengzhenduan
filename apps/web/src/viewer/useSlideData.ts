@@ -6,7 +6,6 @@ import {
   type AnnotationItem,
   type JobResult,
   type ShowcaseModel,
-  type SlideOption,
   type VectorPayload,
   type ViewerSlide,
   type ViewerSource,
@@ -14,7 +13,6 @@ import {
 
 export interface ViewerData {
   models: ShowcaseModel[]
-  slideOptions: SlideOption[]
   slide: ViewerSlide | null
   results: JobResult[]
   history: JobResult[]
@@ -27,7 +25,6 @@ export interface ViewerData {
 /** 加载数据源的基础数据；source 变化或 reload() 时重新拉取。 */
 export function useViewerData(source: ViewerSource | null): ViewerData {
   const [models, setModels] = useState<ShowcaseModel[]>(ANALYSIS_MODELS)
-  const [slideOptions, setSlideOptions] = useState<SlideOption[]>([])
   const [slide, setSlide] = useState<ViewerSlide | null>(null)
   const [results, setResults] = useState<JobResult[]>([])
   const [history, setHistory] = useState<JobResult[]>([])
@@ -47,7 +44,6 @@ export function useViewerData(source: ViewerSource | null): ViewerData {
       setHistory([])
       setAnnotations([])
       setModels(ANALYSIS_MODELS)
-      setSlideOptions([])
     }
     if (!source) {
       setLoading(false)
@@ -59,7 +55,6 @@ export function useViewerData(source: ViewerSource | null): ViewerData {
     if (token > 0) source.invalidate?.()
     Promise.all([
       source.getModels().catch(() => ANALYSIS_MODELS),
-      source.getSlideOptions().catch(() => [] as SlideOption[]),
       // Authorize the slide on each visit, then start drawing while results load.
       source.getSlide().then(next => {
         if (!cancelled) setSlide(next)
@@ -69,10 +64,9 @@ export function useViewerData(source: ViewerSource | null): ViewerData {
       source.getAnnotations ? source.getAnnotations().catch(() => [] as AnnotationItem[]) : Promise.resolve([]),
       source.getResultHistory ? source.getResultHistory() : Promise.resolve([] as JobResult[]),
     ])
-      .then(([nextModels, nextOptions, nextSlide, nextResults, nextAnnotations, nextHistory]) => {
+      .then(([nextModels, nextSlide, nextResults, nextAnnotations, nextHistory]) => {
         if (cancelled) return
         setModels(nextModels)
-        setSlideOptions(nextOptions)
         setSlide(nextSlide)
         setResults(nextResults)
         setHistory(nextHistory)
@@ -94,10 +88,10 @@ export function useViewerData(source: ViewerSource | null): ViewerData {
   }, [source, token])
 
   if (source !== previous.current) {
-    return { models: ANALYSIS_MODELS, slideOptions: [], slide: null, results: [], history: [],
+    return { models: ANALYSIS_MODELS, slide: null, results: [], history: [],
       annotations: [], loading: !!source, error: null, reload }
   }
-  return { models, slideOptions, slide, results, history, annotations, loading, error, reload }
+  return { models, slide, results, history, annotations, loading, error, reload }
 }
 
 export interface VectorData {

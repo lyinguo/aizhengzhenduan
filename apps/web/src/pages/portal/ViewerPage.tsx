@@ -32,7 +32,6 @@ import { useViewerFullscreen } from '../../viewer/useViewerFullscreen'
 import ViewerHelp from '../../viewer/ViewerHelp'
 import { viewerShortcut } from '../../viewer/shortcuts'
 import { useViewerGuide } from '../../viewer/useViewerGuide'
-import SlidePicker from '../../viewer/SlidePicker'
 import type {
   Interpretation,
   JobCreate,
@@ -62,8 +61,35 @@ export default function ViewerPage({ workbench = false }: { workbench?: boolean 
   if (!workbench && hasProject && location.pathname === '/viewer') {
     return <Navigate replace to={'/console/viewer' + location.search} />
   }
-  const slideKey = workbench ? [query.get('project'), query.get('slide'), query.get('model_environment')].join('/') : slideId
-  return <SlideViewer key={slideKey} isProject={workbench} />
+  if (!workbench) return <FixedDemo requestedSlide={slideId} />
+  const slideKey = [query.get('project'), query.get('slide'), query.get('model_environment')].join('/')
+  return <SlideViewer key={slideKey} isProject />
+}
+
+function FixedDemo({ requestedSlide }: { requestedSlide?: string }) {
+  useI18n()
+  const [query] = useSearchParams()
+  const [slideId, setSlideId] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let cancelled = false
+    api.get<{ demo_slides: Array<{slide_id: string; result_kinds: string[]}> }>('/portal')
+      .then(data => {
+        if (!cancelled) setSlideId(data.demo_slides.find(s => s.result_kinds.length)?.slide_id || '')
+      })
+      .catch(err => { if (!cancelled) setError(err) })
+    return () => { cancelled = true }
+  }, [attempt])
+  if (error) return <ErrorNotice error={error} onRetry={() => { setError(null); setAttempt(n => n + 1) }} />
+  if (slideId === null) return <Spinner label={t('正在加载切片与结果…')} />
+  if (!slideId) return <EmptyState title={t('暂无演示结果')} />
+  if (requestedSlide !== slideId || query.has('analysis_job')) {
+    // An old link can select a model, never a slide or a workbench run.
+    const model = query.get('model')
+    return <Navigate replace to={'/viewer/' + encodeURIComponent(slideId) + (model ? '?model=' + encodeURIComponent(model) : '')} />
+  }
+  return <SlideViewer key={slideId} isProject={false} />
 }
 
 function SlideViewer({ isProject }: { isProject: boolean }) {
@@ -78,35 +104,15 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
   const slideParam = searchParams.get('slide')
   const modelEnvironment = searchParams.get('model_environment') === 'portal_demo' ? 'portal_demo' : 'production'
 
-  const [fallbackSlideId, setFallbackSlideId] = useState<string | null>(null)
-  const demoSlideId = params.slideId || fallbackSlideId || ''
-
-  // 演示模式下未指定切片时，取已有结果的预置切片
-  useEffect(() => {
-    if (isProject || params.slideId || fallbackSlideId) return
-    let cancelled = false
-    api
-      .get<{ demo_slides?: Array<{ slide_id: string; result_kinds?: string[] }> }>('/portal')
-      .then((data) => {
-        if (!cancelled) setFallbackSlideId(data.demo_slides?.find(item => item.result_kinds?.length)?.slide_id || '')
-      })
-      .catch(() => {
-        if (!cancelled) setFallbackSlideId('')
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [isProject, params.slideId, fallbackSlideId])
+  const demoSlideId = params.slideId
 
   const source = useMemo(() => {
     if (isProject) return createProjectSource(projectId as string, slideParam as string, searchParams.get('analysis_job'), modelEnvironment)
     if (!demoSlideId) return null
-    // The selected run is read initially, then changed in place without resetting
-    // the source/camera every time the URL or model tab changes.
-    return createDemoSource(demoSlideId, searchParams.get('analysis_job'))
+    return createDemoSource(demoSlideId)
   }, [isProject, projectId, slideParam, demoSlideId, modelEnvironment])
 
-  const { models, slideOptions, slide, results, history, annotations, loading, error, reload } = useViewerData(source)
+  const { models, slide, results, history, annotations, loading, error, reload } = useViewerData(source)
   const user = useIdentity()
   const canAnalyze = isProject && (slide?.project_role === 'researcher' || slide?.project_role === 'admin')
 
@@ -537,16 +543,6 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     return () => window.removeEventListener('keydown', handler)
   }, [togglePlayback, stopPlayback, roi, selections.length, setRoi, undoRoi])
 
-  const handleSlideChange = useCallback(
-    (nextSlideId: string) => {
-      const query = new URLSearchParams()
-      const nextSlide = slideOptions.find(option => option.id === nextSlideId)
-      if (activeModel && nextSlide?.kinds?.includes(activeModel.kind)) query.set('model', activeModel.key)
-      navigate(`/viewer/${nextSlideId}${query.toString() ? `?${query.toString()}` : ''}`)
-    },
-    [navigate, activeModel, slideOptions],
-  )
-
   const handleToggleClass = useCallback((key: string) => {
     stopPlayback()
     setIntensityRange(null)
@@ -579,7 +575,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
 
   const canvas = () => {
     // Keep the existing viewer mounted during a same-slide result refresh.
-    if ((loading && (!slide || source?.slideId !== slide.id)) || (!isProject && !params.slideId && fallbackSlideId === null)) {
+    if (loading && (!slide || source?.slideId !== slide.id)) {
       return (
         <div className="flex h-full items-center justify-center bg-canvas">
           <div className="rounded-xl bg-sand-50 px-6">
@@ -697,8 +693,6 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
       <InfoBar
         mode={isProject ? 'project' : 'demo'}
         slide={slide}
-        slideOptions={slideOptions}
-        onSlideChange={handleSlideChange}
         model={activeModel}
         result={result}
         onInterpret={handleInterpret}
@@ -706,7 +700,6 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
         onSaveView={handleSaveView}
         saving={saving}
         onTogglePanel={() => setDrawerOpen(true)}
-        extraActions={!isProject ? <SlidePicker onSelect={(id) => { stopPlayback(); handleSlideChange(id) }} /> : null}
       />
 
       <ModelTabs

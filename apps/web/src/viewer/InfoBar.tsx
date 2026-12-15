@@ -1,9 +1,9 @@
 /** 顶部信息条展示切片名称、当前模型和切片操作。 */
 import { Link } from 'react-router-dom'
 import { ArrowLeft, Download, PanelRightOpen, FileText } from 'lucide-react'
-import { Badge, Button, Select } from '../components/ui'
+import { Badge, Button } from '../components/ui'
 import { analysisName, modelLabel, slideLabel } from '../lib/clinicalPresentation'
-import type { JobResult, ShowcaseModel, SlideOption, ViewerMode, ViewerSlide } from './types'
+import type { JobResult, ShowcaseModel, ViewerMode, ViewerSlide } from './types'
 // localized-interface-v1
 import { t, useI18n } from "../lib/i18n"
 
@@ -11,8 +11,6 @@ import { t, useI18n } from "../lib/i18n"
 interface InfoBarProps {
   mode: ViewerMode
   slide: ViewerSlide | null
-  slideOptions: SlideOption[]
-  onSlideChange: (slideId: string) => void
   model: ShowcaseModel | null
   result: JobResult | null
   onInterpret: () => void
@@ -20,14 +18,11 @@ interface InfoBarProps {
   onSaveView: () => void
   saving: boolean
   onTogglePanel: () => void
-  extraActions?: React.ReactNode
 }
 
 export default function InfoBar({
   mode,
   slide,
-  slideOptions,
-  onSlideChange,
   model,
   result,
   onInterpret,
@@ -35,7 +30,6 @@ export default function InfoBar({
   onSaveView,
   saving,
   onTogglePanel,
-  extraActions,
 }: InfoBarProps) {
   useI18n()
   const isDemoSlide = (slide?.tags || []).includes('合成示例')
@@ -67,25 +61,9 @@ export default function InfoBar({
         </div>
       </div>
 
-      {t(slideOptions.length > 1 ? (
-        <Select
-          aria-label={t("切换切片")}
-          className="h-8 w-40 shrink-0 border-sand-300 bg-white py-1 text-xs text-ink"
-          value={slide?.id || ''}
-          onChange={(event) => onSlideChange(event.target.value)}
-        >
-          {t(slideOptions.map((option) => (
-            <option key={option.id} value={option.id} className="bg-white text-ink">
-              {t(slideLabel(option.title))}
-            </option>
-          )))}
-        </Select>
-      ) : null)}
-
       <details className="relative shrink-0 text-xs text-ink-500">
         <summary className="cursor-pointer rounded-lg border border-sand-300 px-3 py-2">{t('切片操作')}</summary>
         <div className="absolute right-0 top-full z-30 mt-1 grid w-64 gap-2 rounded-xl border border-sand-300 bg-white p-3 shadow-panel">
-          {extraActions}
           {mode === 'project' && <Button
             size="sm"
             variant="secondary"

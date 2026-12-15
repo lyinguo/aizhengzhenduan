@@ -16,7 +16,6 @@ import {
   type JobResult,
   type ShowcaseModel,
   type SlideLevels,
-  type SlideOption,
   type VectorPayload,
   type ViewerSlide,
   type ViewerSource,
@@ -127,16 +126,6 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null)
     async getModels() {
       return loadShowcaseModels()
     },
-    async getSlideOptions() {
-      const data = await api.get<{ items: Array<{ id: string; title: string; name: string; organ_code: string; kinds: string[] }> }>('/portal/demo/slides')
-      return data.items.filter(item => item.kinds.some(kind => SHOWCASE_KINDS.includes(kind))).map<SlideOption>((item) => ({
-        id: item.id,
-        title: item.title || item.name || item.id,
-        subtitle: item.name,
-        organ_code: item.organ_code,
-        kinds: item.kinds,
-      }))
-    },
     async getSlide() {
       const data = await loadDetail()
       return normalizeSlide(data.slide)
@@ -205,9 +194,6 @@ export function createProjectSource(projectId: string, slideId: string, selected
     },
     async getModels() {
       return loadShowcaseModels()
-    },
-    async getSlideOptions() {
-      return []
     },
     async getSlide() {
       if (!slide) {
