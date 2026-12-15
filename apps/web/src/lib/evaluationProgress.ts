@@ -22,7 +22,7 @@ export function progressInfo(state: string, p?: Progress) {
 }
 
 export const measures: Record<string, [string, string, string]> = {
-  psnr: ['峰值信噪比 (PSNR)', 'psnr', '与目标图像相比，像素偏差越小，信噪比越高。'],
+  psnr: ['峰值信噪比 (PSNR)', 'psnr', '按像素误差的平方计算，较大的偏差对结果影响更大。'],
   mae: ['平均绝对误差 (MAE)', 'max_mae', '预测图与目标图的平均像素差，越接近零越好。'],
   dice: ['前景 Dice', 'mean_dice', '预测的细胞核区域与标注区域的重叠程度。'],
   iou: ['前景 IoU', 'mean_iou', '预测与标注的交集占两者并集的比例。'],
@@ -38,6 +38,30 @@ export const measures: Record<string, [string, string, string]> = {
 }
 
 export const lowerBetter = (key: string) => key === 'mae' || key === 'loss'
+export function metricChange(key: string, value: number, baseline?: number) {
+  if (!Number.isFinite(value) || baseline == null || !Number.isFinite(baseline)) return null
+  const delta = value - baseline
+  const improvement = lowerBetter(key) ? -delta : delta
+  return { delta, label: improvement > 0 ? '改善' : improvement < 0 ? '变差' : '持平' }
+}
+
+// Retain each stored check. Direction of change alone never determines acceptance.
+export function metricChecks(key: string, report: {
+  gates?: Record<string, boolean>, score_key?: string, baseline?: Record<string, number> | null
+}) {
+  const absolute = report.gates?.[key]
+  const relative = key === report.score_key && Number.isFinite(report.baseline?.[key])
+    ? report.gates?.baseline_regression : undefined
+  const checks = [absolute, relative].filter(v => typeof v === 'boolean')
+  return { absolute, relative, passed: checks.length ? checks.every(Boolean) : undefined }
+}
+
+// SHG uses L1 loss on the same scale as MAE. Keep distinct loss values (e.g. HER2).
+export function repeatsMae(values?: Record<string, number> | null) {
+  return !!values && Number.isFinite(values.mae) && Number.isFinite(values.loss) &&
+    Math.abs(values.mae - values.loss) <= 1e-7
+}
+
 export const ratio = (key: string) => !lowerBetter(key) && key !== 'psnr'
 export function formatScore(key: string, n: number) {
   if (!Number.isFinite(n)) return '—'

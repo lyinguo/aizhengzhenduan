@@ -1,7 +1,7 @@
 import { CheckCircle2, CircleAlert, Clock3, Database, Cpu } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { formatDateTime } from './data-format'
-import { comparisonScale, formatScore, lowerBetter, measures, progressInfo, ratio } from '../../lib/evaluationProgress'
+import { comparisonScale, formatScore, lowerBetter, measures, metricChange, metricChecks, progressInfo, ratio, repeatsMae } from '../../lib/evaluationProgress'
 
 function Verdict({ ok }: { ok: boolean }) {
   const Icon = ok ? CheckCircle2 : CircleAlert
@@ -59,7 +59,10 @@ function Score({ name, report }: { name: string; report: any }) {
   const value = report.metrics[name]
   const baseline = report.baseline?.[name]
   const threshold = report.policy?.[rule]
-  const compare = Number.isFinite(baseline)
+  const change = metricChange(name, value, baseline)
+  const { absolute, relative, passed } = metricChecks(name, report)
+  const allowance = report.policy?.max_regression
+  const amount = (n: number) => ratio(name) ? (n*100).toFixed(2) + ' ' + t('个百分点') : formatScore(name,n)
   const scale = comparisonScale(name, [value, baseline, threshold])
   const lower = lowerBetter(name)
   const bar = (label: string, n: number, color: string) => <div className="grid grid-cols-[auto_1fr_auto] items-center gap-3 text-xs">
@@ -74,14 +77,26 @@ function Score({ name, report }: { name: string; report: any }) {
   return <section className="space-y-3 rounded-xl border border-sand-300 bg-white p-4">
     <div className="flex items-center justify-between gap-2">
       <h4 className="font-semibold">{t(title)}</h4>
-      {typeof report.gates?.[name] === 'boolean' && <Verdict ok={report.gates[name]} />}
+      {passed !== undefined && <Verdict ok={passed} />}
     </div>
     <p className="text-xs leading-relaxed text-ink-500">{t(help)}</p>
     {bar('当前版本',value,'bg-pine-600')}
-    {compare && bar('对照版本',baseline,'bg-slate-400')}
-    <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-ink-500">
-      <span>{t(lower ? '越低越好' : '越高越好')}</span>
-      {Number.isFinite(threshold) && <span>{t('达标线')} {lower ? '≤' : '≥'} {formatScore(name,threshold)}</span>}
+    {change && bar('对照版本',baseline,'bg-slate-400')}
+    <div className="space-y-1 border-t border-sand-200 pt-2 text-xs leading-relaxed text-ink-600">
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <span>{t(lower ? '越低越好' : '越高越好')}</span>
+        {change && <strong>{t('与对照版本相比')} · {t(change.label)}
+          {change.delta !== 0 && ' (' + (change.delta > 0 ? '+' : '−') + amount(Math.abs(change.delta)) + ')'}
+        </strong>}
+      </div>
+      {Number.isFinite(threshold) && <p className={absolute === false ? 'text-amber-800' : ''}>
+        {t('达标线')} {lower ? '≤' : '≥'} {formatScore(name,threshold)}
+        {absolute === false && ' · ' + t(lower ? '超过上限' : '低于下限')}
+      </p>}
+      {typeof relative === 'boolean' && <p className={relative ? '' : 'text-amber-800'}>
+        {Number.isFinite(allowance) && t(lower ? '允许上升' : '允许下降') + ' ≤ ' + amount(allowance) + ' · '}
+        {t(relative ? '变化在允许范围内' : '退步超出允许范围')}
+      </p>}
     </div>
   </section>
 }
@@ -91,16 +106,12 @@ export default function EvaluationReport({ row }: { row: any }) {
   const policy = result.policy || row.policy || {}
   const count = result.test_samples ?? result.progress?.test_samples
   const keys = Object.keys(measures).filter(k => Number.isFinite(result.metrics?.[k]))
-  const scores = keys.filter(k => typeof result.gates?.[k] === 'boolean')
-  const extra = keys.filter(k => !scores.includes(k))
+  const scores = keys.filter(k => metricChecks(k,result).passed !== undefined)
+  const extra = keys.filter(k => !scores.includes(k) &&
+    !(k === 'loss' && repeatsMae(result.metrics) && (!result.baseline || repeatsMae(result.baseline))))
   const gates = result.gates || {}
-  const compare = result.baseline && Number.isFinite(result.delta)
-  const checks = Object.keys(gates).filter(k => k !== 'baseline_regression' || compare)
-  const delta = result.delta
-  const key = result.score_key
   const support = result.metrics?.per_class?.map((item: any) => item.support_pixels ?? item.support) || []
   const issue = row.state === 'failed'
-  const breakdown = (n: number) => ratio(key) ? (n*100).toFixed(2) + ' ' + t('个百分点') : formatScore(key,n)
   return <div className="space-y-4 text-sm">
     <div className="flex flex-wrap gap-x-6 gap-y-2 rounded-xl bg-sand-100 p-4 text-ink-500">
       <span className="inline-flex min-w-0 items-center gap-2"><Database size={16} className="shrink-0" />
@@ -117,23 +128,13 @@ export default function EvaluationReport({ row }: { row: any }) {
     </div>}
     {['queued','running'].includes(row.state) && <ProgressPanel row={row} />}
     {result.metrics && <>
-      <h3 className="font-semibold">{t('通过条件')} · {checks.filter(k => gates[k]).length} / {checks.length} {t('通过')}</h3>
+      <h3 className="font-semibold">{t('独立测试集')} · {t('分项结果')}</h3>
       <p className="text-ink-500">{t(result.baseline
-        ? result.baseline_definition?.startsWith('same initial') ? '对照版本为本次训练开始前的权重。两组结果使用同一份测试集。' : '两个版本使用同一份测试集。'
+        ? result.baseline_definition?.startsWith('same initial') ? '训练时用验证集选轮次。本次用同一份独立测试集对比微调前后的权重。' : '两个版本使用同一份测试集。'
         : '这次只测试了当前版本，没有对照结果。')}</p>
       <div className="grid gap-3 lg:grid-cols-2">
         {scores.map(k => <Score key={k} name={k} report={{...result,policy}} />)}
       </div>
-      {compare && <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sand-300 p-4">
-        <div>
-          <h4 className="font-semibold">{t('与对照版本相比')} · {t(measures[key]?.[0] || key)}</h4>
-          <p className="mt-1 text-ink-500">
-            {delta === 0 ? t('持平') : t(delta > 0 ? '提高' : '下降') + ' ' + breakdown(Math.abs(delta))}
-            {Number.isFinite(policy.max_regression) && ' · ' + t('允许下降') + ' ≤ ' + breakdown(policy.max_regression)}
-          </p>
-        </div>
-        {typeof gates.baseline_regression === 'boolean' && <Verdict ok={gates.baseline_regression} />}
-      </section>}
       {typeof gates.class_support === 'boolean' && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sand-300 p-4">
         <span>{t('每类最低样本或像素数')} ≥ {policy.min_class_support}
           {support.length > 0 && support.every(Number.isFinite) && ' · ' + t('实际最少') + ' ' + Math.min(...support)}</span>

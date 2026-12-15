@@ -1,4 +1,5 @@
 import { modelLabel } from '../../lib/clinicalPresentation'
+import { metricChange, repeatsMae } from '../../lib/evaluationProgress'
 import {t} from '../../lib/i18n'
 
 const labels:Record<string,string>={accuracy:'准确率',macro_f1:'宏平均 F1',macro_precision:'宏平均精确率',macro_recall:'宏平均召回率',
@@ -13,13 +14,14 @@ export function Comparison({metrics}:{metrics:any}){
     {metrics.best_epoch && <h4 className="font-semibold">{t('验证集对照')} · {t('最佳轮次')} {metrics.best_epoch}</h4>}
     {(metrics.head_changed||metrics.base_head_reinitialized)&&<p>{t('新增类别使用新初始化的输出层参数，对照值来自适配后的初始模型。')}</p>}
     <table className="w-full text-left text-sm"><thead><tr><th>{t('指标')}</th><th>{t('微调前')}</th><th>{t('微调后')}</th><th>{t('变化')}</th></tr></thead>
-      <tbody>{Object.keys(labels).filter(k=>Number.isFinite(final[k])&&Number.isFinite(metrics.baseline[k])).map(key=>{
-        const delta=final[key]-metrics.baseline[key]
+      <tbody>{Object.keys(labels).filter(k=>Number.isFinite(final[k])&&Number.isFinite(metrics.baseline[k])
+        && !(k==='loss' && repeatsMae(final) && repeatsMae(metrics.baseline))).map(key=>{
+        const { delta, label }=metricChange(key,final[key],metrics.baseline[key])!
         return <tr key={key} className="border-t border-sand-200"><td className="py-2">{t(labels[key])}</td>
-          <td>{fmt(metrics.baseline[key])}</td><td>{fmt(final[key])}</td><td>{delta>0?'+':''}{fmt(delta)}</td></tr>
+          <td>{fmt(metrics.baseline[key])}</td><td>{fmt(final[key])}</td><td>{t(label)} {delta!==0 && (delta>0?'+':'')+fmt(delta)}</td></tr>
       })}</tbody>
     </table>
-    <p className="text-xs text-ink-500">{t('损失和平均绝对误差越低越好，其余指标越高越好。')}</p>
+    {metrics.validation && <p className="text-xs text-ink-500">{t('验证集用于选择训练轮次，上架评估另用独立测试集。')}</p>}
   </div>
 }
 
