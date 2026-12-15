@@ -106,10 +106,31 @@ for (const location of ['/console/releases','/console/training/new','/console/po
   assert.equal((links.match(/bg-pine-600 text-white/g)||[]).length,1)
   assert.doesNotMatch(links,/<details|其他管理|旧版训练台|旧版数据集|href="\/console\/(models|datasets)"/)
 }
-const Dashboard=compile('pages/console/DashboardPage.tsx',{
+const {default:Dashboard,TaskWeights}=compile('pages/console/DashboardPage.tsx',{
   '../../components/SessionGate':session,
+  '../../lib/clinicalPresentation':labels,
   '../../lib/api':{},'../../components/ui':ui,'../../lib/i18n':i18n,'../../components/console/utils':{}
-}).default
+})
+const bindings=kinds.map((kind,i)=>({kind,current:{weights_sha256:'abcda'[i].repeat(64)}}))
+const weights=rows=>renderToStaticMarkup(React.createElement(TaskWeights,{items:rows}))
+const grouped=weights([{kind:'fine_tissue',current:{weights_sha256:'e'.repeat(64)}},...bindings.slice().reverse()])
+assert.match(grouped,/5 类任务 · 4 份默认权重/)
+assert.match(grouped,/与肿瘤分析共用权重/)
+assert.match(grouped,/与组织分析共用权重/)
+assert.equal((grouped.match(/<li /g)||[]).length,5)
+for(const kind of kinds){
+  assert(grouped.includes(labels.presetTitles[kind]))
+  assert(grouped.includes(labels.analysisSummary(kind)))
+}
+const independent=weights([...bindings.slice(0,4),{kind:kinds[4],current:{weights_sha256:'f'.repeat(64)}}])
+assert.match(independent,/5 类任务 · 5 份默认权重/)
+assert.doesNotMatch(independent,/共用权重/)
+const partial=weights([{kind:kinds[0],current:null},...bindings.slice(1,4)])
+assert.match(partial,/未绑定/);assert.match(partial,/权重待核实/)
+assert.doesNotMatch(partial,/份默认权重/)
+const dashboardSource=fs.readFileSync(path.join(root,'apps/web/src/pages/console/DashboardPage.tsx'),'utf8')
+assert.doesNotMatch(dashboardSource,/data_root|数据目录|caps\.models|caps\.kinds/)
+assert.match(dashboardSource,/portal-models'.*environment: 'production'/)
 const dashboard=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/console'},React.createElement(Dashboard)))
 assert.deepEqual(Array.from(dashboard.matchAll(/href="\/console\/([^"]+)"/g),m=>m[1]),['slides','jobs','data-center','training/new','evaluations','releases'])
 assert.doesNotMatch(dashboard,/\/admin\/overview|正在加载平台统计/)

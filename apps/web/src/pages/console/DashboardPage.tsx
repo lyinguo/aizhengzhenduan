@@ -1,8 +1,9 @@
 import { useIdentity } from '../../components/SessionGate'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Cpu, ChartColumn, Send, Database, FileStack, ListChecks, RefreshCw } from 'lucide-react'
 import { api } from '../../lib/api'
+import { analysisSummary, presetTitles } from '../../lib/clinicalPresentation'
 import { Badge, Button, Card, EmptyState, ErrorNotice, Spinner, StatCard } from '../../components/ui'
 import type { AdminOverview, Capabilities } from '../../components/console/types'
 import { formatBytes, formatCount, isForbidden } from '../../components/console/utils'
@@ -131,12 +132,76 @@ function DistributionCard({
   )
 }
 
+type Binding = {
+  kind: string
+  current: { weights_sha256?: string | null } | null
+}
+
+export function TaskWeights({ items }: { items: Binding[] }) {
+  useI18n()
+  const tasks = Object.entries(presetTitles).map(([kind, title]) => {
+    const binding = items.find(item => item.kind === kind)
+    const hash = binding?.current?.weights_sha256?.toLowerCase()
+    return { kind, title, hash: hash && /^[a-f0-9]{64}$/.test(hash) ? hash : null,
+      unbound: binding?.current === null }
+  })
+  const weights = new Set(tasks.map(task => task.hash).filter(Boolean))
+  const complete = tasks.every(task => task.hash || task.unbound)
+  return <>
+    <p className="text-xs text-ink-500">
+      {tasks.length} {t('类任务')}{complete && <> · {weights.size} {t('份默认权重')}</>}
+    </p>
+    <ul className="divide-y divide-sand-200 rounded-xl border border-sand-300/70 bg-white/70 px-3">
+      {tasks.map(task => {
+        const shared = task.hash && tasks.find(other => other.kind !== task.kind && other.hash === task.hash)
+        return <li key={task.kind} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 py-2.5">
+          <span className="text-sm font-medium text-ink">{t(task.title)}</span>
+          <Badge tone={task.hash ? 'neutral' : 'warn'}>
+            {shared ? t('与{task}共用权重').replace('{task}', t(shared.title))
+              : t(task.hash ? '已配置' : task.unbound ? '未绑定' : '权重待核实')}
+          </Badge>
+          <p className="w-full text-xs leading-5 text-ink-500">{t(analysisSummary(task.kind))}</p>
+        </li>
+      })}
+    </ul>
+  </>
+}
+
+function WorkbenchWeights({ revision }: { revision: number }) {
+  useI18n()
+  const [items, setItems] = useState<Binding[] | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let active = true
+    setError(null)
+    setItems(null)
+    // Fetch independently so checking weights never delays the overview or device information.
+    api.get<{ items: Binding[] }>('/lifecycle/portal-models', { environment: 'production' })
+      .then(data => { if (active) setItems(data.items) })
+      .catch(err => { if (active) setError(err) })
+    return () => { active = false }
+  }, [revision, attempt])
+  return <section aria-label={t('工作台默认权重')} className="space-y-2 lg:col-start-2 lg:row-start-1 lg:row-span-2">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="text-sm font-semibold text-ink">{t('工作台默认权重')}</h3>
+      <Link to="/console/catalog" className="inline-flex items-center gap-1 text-xs text-pine-700 hover:underline">
+        {t('预置模型库')}<ArrowRight size={14} aria-hidden />
+      </Link>
+    </div>
+    {error ? <ErrorNotice error={error} onRetry={() => setAttempt(n => n + 1)} />
+      : items ? <TaskWeights items={items} /> : <Spinner label={t('正在读取模型版本…')} />}
+  </section>
+}
+
 function CapabilitiesCard({
+  revision,
   caps,
   error,
   loading,
   onRetry,
 }: {
+  revision: number
   caps: Capabilities | null
   error: unknown
   loading: boolean
@@ -191,32 +256,7 @@ function CapabilitiesCard({
               </ul>
             </section>
 
-            <section className="space-y-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-400">{t('模型权重')}</h3>
-              <ul className="space-y-2">
-                {t(
-                  Object.entries(caps.models).map(([key, model]) => (
-                    <li key={key} className="rounded-xl border border-sand-300/70 bg-white/70 px-3 py-2.5">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-ink">{t(model.name)}</p>
-                          <p className="text-xs text-ink-400">
-                            {t(model.license)}
-                            {t(model.size_mb ? ` · ${model.size_mb} MB` : '')}
-                          </p>
-                        </div>
-                        <Badge tone={model.available ? 'pine' : 'warn'}>
-                          {t(model.available ? '已下载' : '未下载')}
-                        </Badge>
-                      </div>
-                      <p className="mt-1.5 truncate font-mono text-[11px] text-ink-300" title={t(model.path)}>
-                        {t(model.path)}
-                      </p>
-                    </li>
-                  )),
-                )}
-              </ul>
-            </section>
+            <WorkbenchWeights revision={revision} />
 
             <section className="space-y-2">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-400">{t('上传限制')}</h3>
@@ -235,27 +275,6 @@ function CapabilitiesCard({
                   )),
                 )}
               </dl>
-              {t(
-                caps.storage?.data_root ? (
-                  <p className="truncate font-mono text-[11px] text-ink-300" title={t(caps.storage.data_root)}>
-                    {t('数据目录：')}
-                    {t(caps.storage.data_root)}
-                  </p>
-                ) : null,
-              )}
-            </section>
-
-            <section className="space-y-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-400">{t('可用分析类型')}</h3>
-              <div className="flex flex-wrap gap-1.5">
-                {t(
-                  caps.kinds.map((item) => (
-                    <Badge key={item.kind} tone="teal">
-                      {t(item.label)}
-                    </Badge>
-                  )),
-                )}
-              </div>
             </section>
           </div>
         ) : (
@@ -275,9 +294,11 @@ export default function DashboardPage() {
   const [caps, setCaps] = useState<Capabilities | null>(null)
   const [capsError, setCapsError] = useState<unknown>(null)
   const [loading, setLoading] = useState(true)
+  const [revision, setRevision] = useState(0)
 
   const load = useCallback(async () => {
     setLoading(true)
+    setRevision(n => n + 1)
     const [overviewResult, capsResult] = await Promise.allSettled([
       api.get<AdminOverview>('/admin/overview'),
       api.get<Capabilities>('/capabilities'),
@@ -393,7 +414,7 @@ export default function DashboardPage() {
                     <StatCard label={t('分析任务')} value={formatCount(overview.jobs)} unit="个" />
                     <StatCard label={t('数据集')} value={formatCount(overview.datasets)} unit="个" />
                     <StatCard
-                      label={t('模型')}
+                      label={t('已登记模型')}
                       value={formatCount(overview.models)}
                       unit="个"
                       note={`版本 ${formatCount(overview.model_versions)} 个`}
@@ -418,7 +439,7 @@ export default function DashboardPage() {
               ) : null,
             )}
             <div className="mt-3">
-              <CapabilitiesCard caps={caps} error={capsError} loading={loading} onRetry={() => void load()} />
+              <CapabilitiesCard revision={revision} caps={caps} error={capsError} loading={loading} onRetry={() => void load()} />
             </div>
           </div>
         )}
