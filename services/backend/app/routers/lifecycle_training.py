@@ -76,7 +76,7 @@ def run_payload(row):return {'id':row.id,'name':row.name,'model_id':row.model_id
  'state':row.state,'phase':row.phase,'epoch':row.epoch,'total_epochs':row.total_epochs,'progress':row.progress,'config':row.config_json,
  'metrics':row.metrics_json,'history':row.history_json,'logs':row.logs,'artifact_dir':row.artifact_dir,'error':row.error_message,
  'created_at':str(row.created_at),'started_at':str(row.started_at) if row.started_at else None,'finished_at':str(row.finished_at) if row.finished_at else None}
-def check_data(profile,revision,manifest):
+def check_contract(profile,revision,manifest):
     from app.services.dataset_versions import KINDS
     validation=manifest.get('validation') or {}
     if (validation.get('state')!='ready' or validation.get('errors') or validation.get('contains_wsi')
@@ -85,6 +85,9 @@ def check_data(profile,revision,manifest):
     if not tune.compatible(revision.kind,profile.kind):raise AppError('DATASET_TASK_MISMATCH','模型类别与数据版本类别不匹配',422)
     prep=manifest['preprocess'];size=profile.contract['input_size']
     if prep.get('normalization')!=profile.contract['normalization'] or prep.get('input_size')!=size:raise AppError('PREPROCESS_CONTRACT_MISMATCH','数据版本尺寸/归一化不匹配模型契约',422)
+
+def check_data(profile,revision,manifest):
+    check_contract(profile,revision,manifest)
     target={'paired_image':'paired_path','instance':'annotation_path','segmentation':'mask_path'}.get(manifest['task'])
     if any(not s.get('image_path') or (target and not s['meta'].get(target)) for s in manifest['samples']):
         raise AppError('MISSING_TRAINING_DATA','样本缺少图像或对应的训练目标',422)
@@ -106,7 +109,7 @@ def check_data(profile,revision,manifest):
             raise AppError('INVALID_LABELS','分类须至少两类，肿瘤分析还须包含 tumor',422)
         if any({s['label'] for s in manifest['samples'] if s['split']==part}!=labels for part in ('train','val','test')):raise AppError('SPLIT_CLASS_MISSING','每个独立划分必须覆盖相同的目标类别',422)
 
-def check_base(db,profile,base_version_id,preset_kind,kind):
+def check_base(db,profile,base_version_id,preset_kind,kind,*,catalog_only=False,file_hash=None):
     base=None
     digest=None
     if base_version_id:
@@ -122,12 +125,68 @@ def check_base(db,profile,base_version_id,preset_kind,kind):
                 or any(params.get(k) is not None and params[k]!=profile.contract.get(k)
                        for k in ('input_size','normalization'))):
             raise AppError('BASE_TASK_MISMATCH','基础权重与任务或输入要求不匹配',422)
-        _,digest=tune.base_file(db,base,preset_kind)
+        if not catalog_only:
+            _,digest=tune.base_file(db,base,preset_kind,file_hash=file_hash)
     return base,digest
 
 
+def legacy_split_labels(db, revision_id):
+    """Older classifiers have totals only. Project split/label pairs, not image files."""
+    import json
+    from sqlalchemy import func
+
+    doc = DatasetRevision.manifest_json
+    match = DatasetRevision.id == revision_id
+    if db.get_bind().dialect.name in ('mysql', 'mariadb'):
+        parts, labels = db.execute(select(
+            func.json_extract(doc, '$.samples[*].split'),
+            func.json_extract(doc, '$.samples[*].label')).where(match)).one()
+        pairs = zip(json.loads(parts), json.loads(labels), strict=True)
+    else:
+        samples = db.scalar(select(doc['samples']).where(match))
+        pairs = ((s['split'], s['label']) for s in samples)
+    result = {part: set() for part in ('train', 'val', 'test')}
+    for split, label in pairs:
+        result[split].add(label)
+    return result
+
+
+def catalog_items(db, profile, candidates):
+    """Read frozen summaries only. Never authorize training from this preview."""
+    rev = DatasetRevision
+    doc = rev.manifest_json
+    # Keep the ORDER BY on small scalar fields, outside the JSON projection.
+    rows = db.execute(candidates.order_by(None).add_columns(
+        rev.dataset_id, rev.version, rev.kind, rev.created_at,
+        doc['kind'].as_string().label('stored_kind'), doc['task'].as_string().label('task'),
+        doc['validation'].label('validation'), doc['preprocess'].label('preprocess')))
+    items = []
+    for row in sorted(rows, key=lambda r: (r.created_at, r.id), reverse=True):
+        try:
+            check_contract(profile, row, {'kind': row.stored_kind, 'task': row.task,
+                'validation': row.validation, 'preprocess': row.preprocess})
+            report = row.validation
+            splits = {part: report['splits'][part] for part in ('train','val','test')}
+            if min(splits.values()) <= 0 or sum(splits.values()) != report['samples']:
+                continue
+            if profile.adapter in CLASSIFIERS:
+                labels = set(profile.contract.get('labels') or report['labels'])
+                if len(labels) < 2 or (row.kind == 'tumor_heatmap' and 'tumor' not in labels):
+                    continue
+                split_labels = report.get('split_labels') or legacy_split_labels(db, row.id)
+                if any(set(split_labels[part]) != labels for part in splits):
+                    continue
+            items.append(dict(id=row.id, dataset_id=row.dataset_id, dataset_name=row.name,
+                version=row.version, splits=splits, samples=report['samples'],
+                synthetic=bool(report['source'].get('synthetic'))))
+        except (AppError, AttributeError, KeyError, TypeError, ValueError):
+            # Older snapshots without summaries are handled by the full check.
+            continue
+    return {'items': items, 'pending_verification': True}
+
+
 @router.get('/training-data')
-def training_data(db:DB,user:Admin,model_id:str,kind:str,base_version_id:str|None=None,preset_kind:str|None=None):
+def training_data(db:DB,user:Admin,model_id:str,kind:str,base_version_id:str|None=None,preset_kind:str|None=None,catalog_only:bool=False):
     # Only read candidate manifests for this task. Never send paths or sample data to the selector.
     profile=db.get(ModelProfile,model_id)
     if (not profile or not tune.compatible(kind,profile.kind)
@@ -138,10 +197,12 @@ def training_data(db:DB,user:Admin,model_id:str,kind:str,base_version_id:str|Non
         return {'items':[]}
     if not base_version_id and (preset_kind or 'scratch' not in profile.contract['training_modes']):
         return {'items':[]}
-    check_base(db,profile,base_version_id,preset_kind,kind)
+    check_base(db,profile,base_version_id,preset_kind,kind,catalog_only=catalog_only,file_hash=selection_hash)
     candidates=select(DatasetRevision.id,Dataset.name).join(Dataset,DatasetRevision.dataset_id==Dataset.id).where(
         DatasetRevision.kind==kind,DatasetRevision.state=='ready',Dataset.state.notin_(['archived','deleted'])
     ).order_by(DatasetRevision.created_at.desc(),DatasetRevision.id.desc())
+    if catalog_only:
+        return catalog_items(db,profile,candidates)
     items=[]
     problems=[]
     for revision_id,name in db.execute(candidates).all():

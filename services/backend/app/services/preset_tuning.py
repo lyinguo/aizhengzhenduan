@@ -47,13 +47,13 @@ def preset_options(db):
     return rows
 
 
-def base_file(db, base, kind):
+def base_file(db, base, kind, *, file_hash=None):
     from app.services.local_presets import selected_path
     from app.services.dataset_versions import sha
     from app.models.lifecycle import LocalPreset
     if kind:
         try:
-            path = selected_path(db, kind, base.id)
+            path = selected_path(db, kind, base.id, file_hash=file_hash)
         except (ValueError, OSError) as exc:
             raise AppError("INVALID_LOCAL_PACKAGE", str(exc), 422) from exc
         if not path:
@@ -61,7 +61,7 @@ def base_file(db, base, kind):
         digest = db.get(LocalPreset, kind).evidence["weights_sha256"]
     else:
         path, digest = base.weights_path, base.weights_sha256
-    if not path or not Path(path).is_file() or not digest or sha(path) != digest:
+    if not path or not Path(path).is_file() or not digest or (file_hash or sha)(path) != digest:
         raise AppError("BASE_WEIGHTS_CHANGED", "基础权重缺失或哈希已改变，请重新加载模型", 422)
     return path, digest
 

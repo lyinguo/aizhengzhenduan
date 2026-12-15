@@ -67,6 +67,12 @@ const baseQuery=trainingDataQuery('base',preset.kind,'head',installed.version_id
 const baseForm=(id,query)=>view('TrainingCenter','/console/training/new',
   {0:[installed],2:[core],3:{query,items:[revision]},5:{cuda:{available:true}},11:id})
 const original=baseForm('',baseQuery)
+const preview=view('TrainingCenter','/console/training/new',
+  {0:[installed],2:[core],3:{query:baseQuery,items:[revision],refreshing:true},5:{cuda:{available:true}},13:'test'})
+assert.match(preview,/正在核验文件/)
+assert.match(preview,/<select[^>]*aria-label="训练数据集"[^>]*><option value="rev" selected=/)
+assert.doesNotMatch(preview,/<select[^>]*aria-label="训练数据集"[^>]*disabled/)
+assert.match(preview,/<button[^>]*disabled[^>]*>提交微调任务/)
 assert.match(original,/value="base-v1" selected="">组织分析 · V1 · 预置模型/)
 assert.match(original,/value="second">组织分析 · V2 · 训练版本/)
 assert.doesNotMatch(original,/broken/)

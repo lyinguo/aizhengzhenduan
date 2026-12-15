@@ -97,7 +97,7 @@ def package_path(directory):
     return folder
 
 
-def inspect_package(directory, spec):
+def inspect_package(directory, spec, *, file_hash=None):
     folder = package_path(directory)
     errors = []
     if (folder / "pretrained").is_dir() and not (folder / "pretrained").stat().st_mode & 0o111:
@@ -153,7 +153,7 @@ def inspect_package(directory, spec):
             errors.append("依赖必须为本地包名和版本约束")
     if errors:
         raise ValueError("；".join(dict.fromkeys(errors)))
-    if sha256_file(str(folder / WEIGHT)) != spec["sha256"]:
+    if (file_hash or sha256_file)(str(folder / WEIGHT)) != spec["sha256"]:
         raise ValueError(f"{WEIGHT} SHA-256 与登记版本不匹配")
     return folder, packages
 
@@ -240,7 +240,7 @@ def load(db, kind, directory, version_id, actor, *, save=True):
         LOCK.release()
 
 
-def selected_path(db, kind, version_id=None):
+def selected_path(db, kind, version_id=None, *, file_hash=None):
     if kind not in KINDS:
         return None
     row = db.get(LocalPreset, kind)
@@ -251,7 +251,7 @@ def selected_path(db, kind, version_id=None):
         return None
     if spec["sha256"] != row.evidence["weights_sha256"]:
         raise ValueError("预置权重已变化，请重新执行本地加载检查")
-    folder, _ = inspect_package(row.directory, spec)
+    folder, _ = inspect_package(row.directory, spec, file_hash=file_hash)
     return str(folder / WEIGHT)
 
 

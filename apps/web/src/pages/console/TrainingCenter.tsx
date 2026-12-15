@@ -219,9 +219,25 @@ export default function TrainingCenter() {
     let live = true
     const cached = api.trainingSnapshot(query)
     setData(cached?.items?.length ? { query, items: cached.items, refreshing: true } : null)
+    // Show matching frozen summaries while the server verifies the files.
+    // A late preview must never overwrite a verified result or an error.
+    let verified = false
+    if (!cached?.items?.length) {
+      void api.get<any>(query + '&catalog_only=true').then(({ items, pending_verification }) => {
+        if (live && !verified && pending_verification && items?.length) {
+          setData({ query, items, refreshing: true })
+        }
+      }).catch(() => {}) // The full check below reports any failure.
+    }
     void api.trainingRead(query).then(
-      ({ items, problems }) => { if (live) setData({ query, items, problems }) },
-      (error) => { if (live) setData({ query, items: [], error }) },
+      ({ items, problems }) => {
+        verified = true
+        if (live) setData({ query, items, problems })
+      },
+      (error) => {
+        verified = true
+        if (live) setData({ query, items: [], error })
+      },
     )
     return () => { live = false }
   }, [configuring, query])
@@ -403,7 +419,7 @@ export default function TrainingCenter() {
                 className={input}
                 aria-label={t('训练数据集')}
                 value={selectedRevision}
-                disabled={checking || !revisions.length}
+                disabled={!revisions.length}
                 onChange={(e) => setRevisionId(e.target.value)}
               >
                 {!selectedRevision && <option value="" disabled>
@@ -419,7 +435,7 @@ export default function TrainingCenter() {
             </label>
           </div>
           {data?.query === query && data?.refreshing && (
-            <p role="status" className="text-ink-500">{t('正在核对本地数据…')}</p>
+            <p role="status" className="text-ink-500">{t('正在核验文件，可先选择数据集和设置参数。')}</p>
           )}
           {selected?.splits && (
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm" role="status">
