@@ -39,6 +39,7 @@ export interface SlideLevels {
 }
 
 export interface ViewerSlide {
+  project_role?: 'observer' | 'researcher' | 'admin'
   id: string
   name: string
   width: number
@@ -177,6 +178,7 @@ export interface AnnotationGeometry {
 }
 
 export interface AnnotationItem {
+  creator_id?: string
   id: string
   type: 'rectangle' | 'polygon' | 'measurement' | string
   geometry: AnnotationGeometry
@@ -211,6 +213,7 @@ export interface JobKindItem {
 }
 
 export interface JobBrief {
+  can_manage?: boolean
   model_identity?: import('../lib/clinicalPresentation').ModelIdentity | null
   model_version_id?: string | null
   reused?: boolean

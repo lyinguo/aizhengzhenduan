@@ -1,3 +1,4 @@
+import { useIdentity } from '../../components/SessionGate'
 /**
  * 切片查看器页面。
  * - 公开演示模式：/viewer 或 /viewer/:slideId（免登录，只读）
@@ -106,6 +107,8 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
   }, [isProject, projectId, slideParam, demoSlideId, modelEnvironment])
 
   const { models, slideOptions, slide, results, history, annotations, loading, error, reload } = useViewerData(source)
+  const user = useIdentity()
+  const canAnalyze = isProject && (slide?.project_role === 'researcher' || slide?.project_role === 'admin')
 
   // A notification may switch models without changing the slide or remounting this viewer.
   const modelKey = searchParams.get('model') || ''
@@ -313,11 +316,11 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
   }
   // Returning from the release center should not require a full page reload.
   useEffect(() => {
-    if (!isProject || !source?.getKinds || kindsLoading) return
+    if (!canAnalyze || !source?.getKinds || kindsLoading) return
     const refresh = () => { if (!document.hidden) void handleRefreshModels() }
     window.addEventListener('focus', refresh)
     return () => window.removeEventListener('focus', refresh)
-  }, [source, isProject, refreshingModels, kindsLoading])
+  }, [source, canAnalyze, refreshingModels, kindsLoading])
   const [jobError, setJobError] = useState<string | null>(null)
   const currentSource = useRef(source)
   currentSource.current = source
@@ -325,7 +328,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
   const [exporting, setExporting] = useState(false)
 
   useEffect(() => {
-    if (!source?.getKinds) {
+    if (!canAnalyze || !source?.getKinds) {
       setKinds([])
       return
     }
@@ -346,7 +349,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     return () => {
       cancelled = true
     }
-  }, [source])
+  }, [source, canAnalyze])
 
   const { job: pendingJob, activity, creating: creatingJob, cancelling: cancellingJob, checking: checkingJob,
     error: jobQueryError, submit, cardRun, cancel: handleCancelJob } = useModelJobs(
@@ -408,7 +411,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
   }
 
   const handleCreateJob = (body: JobCreate) => {
-    if (!projectTask(body.kind) || body.kind !== activeModel?.kind) return
+    if (!canAnalyze || !projectTask(body.kind) || body.kind !== activeModel?.kind) return
     setJobError(null)
     stopPlayback()
     void submit(body)
@@ -672,7 +675,8 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
       creatingJob={creatingJob}
       pendingJob={pendingJob}
       annotations={annotations}
-      onSaveAnnotation={handleSaveAnnotation}
+      onSaveAnnotation={canAnalyze ? handleSaveAnnotation : undefined}
+      canDeleteAnnotation={annotation => canAnalyze && (slide?.project_role === 'admin' || Boolean(user && user.id === annotation.creator_id))}
       onDeleteAnnotation={deleteAnnotation}
       onSelectAnnotation={bounds => { stopPlayback(); setRoi(bounds); apiRef.current?.fitRect(bounds) }}
       savingAnnotation={savingAnnotation}
@@ -709,7 +713,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
         slide={slide}
         models={models}
         activeKey={activeModel?.key || ''}
-        actionFor={isProject && !historicalOnly && slide ? kind => {
+        actionFor={canAnalyze && !historicalOnly && slide ? kind => {
           const { job, creating, unknown } = cardRun(kind)
           if (unknown && !creating) return { status: t('正在核对任务状态') }
           if (creating || isAnalysisBusy(job)) {
@@ -749,12 +753,13 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
 
       {historicalOnly ? <p role="status" className="border-b border-sand-300 px-3 py-2 text-sm text-ink-600">
         {t('专项历史结果')} · {t(activeModel?.title || '')}
-      </p> : isProject && slide ? kindsLoading ? <div className="p-3"><Spinner label={t('正在检查模型与分析权限…')} /></div> : kinds.length || pendingJob ? <ProjectPanel
+      </p> : canAnalyze && slide ? kindsLoading ? <div className="p-3"><Spinner label={t('正在检查模型与分析权限…')} /></div> : kinds.length || pendingJob ? <ProjectPanel
         key={`${source?.mode}:${source?.slideId}:${activeModel?.kind}`}
         kinds={kinds} defaultKind={activeModel?.kind || ''} roi={roi} slide={slide}
         creating={creatingJob} pendingJob={pendingJob} result={result} error={jobError || jobQueryError}
         onRefreshModels={()=>void handleRefreshModels()} refreshingModels={refreshingModels}
-        onCancelJob={()=>void handleCancelJob()} cancellingJob={cancellingJob}
+        showManagement={user?.is_superuser === true}
+        onCancelJob={pendingJob?.can_manage ? () => void handleCancelJob() : undefined} cancellingJob={cancellingJob}
         checkingJob={checkingJob}
         requestedVersion={searchParams.get('model_version_id') || (requestedJob && result?.model_version_id) || undefined}
         onChooseVersion={(kind, id) => {

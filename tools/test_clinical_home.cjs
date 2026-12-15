@@ -79,11 +79,13 @@ assert.doesNotMatch(loaded,/仅供科研|不构成诊断意见/)
 const login=fs.readFileSync(path.join(root,'apps/web/src/pages/console/LoginPage.tsx'),'utf8')
 assert.doesNotMatch(login,/仅供科研使用|不构成诊断意见|默认账号|超级管理员|showAccounts/)
 assert.match(login,/用户登录/)
+let admin=true
+const session={useIdentity:()=>({username:'reader',is_superuser:admin}),AccountControls:()=>React.createElement('button',null,'退出登录')}
 const ConsoleShell=compile('layouts/ConsoleLayout.tsx',{
   '../lib/evaluationSelection':compile('lib/evaluationSelection.ts'),
   '../lib/i18n':i18n,'../lib/branding':compile('lib/branding.ts'),
   '../components/TaskNotifications':{default:()=>null},
-  '../components/SessionGate':{useIdentity:()=>({username:'reader'}),AccountControls:()=>React.createElement('button',null,'退出登录')},
+  '../components/SessionGate':session,
 }).default
 for(const location of ['/console','/console/viewer']){
   const shell=renderToStaticMarkup(React.createElement(StaticRouter,{location},React.createElement(ConsoleShell)))
@@ -101,11 +103,20 @@ for (const location of ['/console/releases','/console/training/new','/console/po
   assert.doesNotMatch(links,/<details|其他管理|旧版训练台|旧版数据集|href="\/console\/(models|datasets)"/)
 }
 const Dashboard=compile('pages/console/DashboardPage.tsx',{
+  '../../components/SessionGate':session,
   '../../lib/api':{},'../../components/ui':ui,'../../lib/i18n':i18n,'../../components/console/utils':{}
 }).default
 const dashboard=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/console'},React.createElement(Dashboard)))
 assert.deepEqual(Array.from(dashboard.matchAll(/href="\/console\/([^"]+)"/g),m=>m[1]),['slides','jobs','data-center','training/new','evaluations','releases'])
 assert.doesNotMatch(dashboard,/\/admin\/overview|正在加载平台统计/)
+assert.match(dashboard,/平台统计与运行信息/)
+admin=false
+for (const component of [ConsoleShell,Dashboard]) {
+  const member=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/console'},React.createElement(component)))
+  assert.match(member,/href="\/console\/slides"/)
+  assert.match(member,/href="\/console\/jobs"/)
+  assert.doesNotMatch(member,/训练与发布|平台统计与运行信息|数据集管理|模型上架|门户内容|用户与权限|\/console\/(catalog|data-center|training|evaluations|model-versions|releases|cms|users)/)
+}
 const home=fs.readFileSync(path.join(root,'apps/web/src/pages/portal/HomePage.tsx'),'utf8')
 assert.doesNotMatch(home,/StatsBand|ClosingCta|WorkflowSteps|HeroSection/)
 assert.match(home,/<details id="data"/);assert.match(home,/if \(location.hash === '#workspace'\) return <ViewerPage/)

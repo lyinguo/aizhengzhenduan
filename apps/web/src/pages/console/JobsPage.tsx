@@ -1,5 +1,5 @@
 import { modelLabel, clinicalTask } from '../../lib/clinicalPresentation'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Download, Eye, RefreshCw, RotateCcw, XCircle } from 'lucide-react'
 import { api } from '../../lib/api'
 import { useSearchParams } from 'react-router-dom'
@@ -144,8 +144,11 @@ function JobList() {
     }
   }, [projectId, pinnedJob])
 
+  // A late poll from another project must not restore its action buttons.
+  const latestRequest = useRef(0)
   const fetchJobs = useCallback(
     async (silent = false) => {
+      const request = ++latestRequest.current
       if (!projectId) {
         if (pinnedJob) {
           setError(new Error(t('未找到指定任务')))
@@ -164,13 +167,14 @@ function JobList() {
               limit: PAGE_SIZE,
               offset,
             })
+        if (request !== latestRequest.current) return
         setJobs(data.items ?? [])
         setTotal(data.total ?? 0)
         setError(null)
       } catch (err) {
-        setError(err)
+        if (request === latestRequest.current) setError(err)
       } finally {
-        setLoading(false)
+        if (request === latestRequest.current) setLoading(false)
       }
     },
     [kind, offset, projectId, state, pinnedJob],
@@ -376,7 +380,7 @@ function JobList() {
                   render: (row) => <span className="tabular-nums text-xs text-ink-500">{t(jobElapsed(row))}</span>,
                 },
               ]}
-              rows={jobs}
+              rows={jobs.filter(job => job.project_id === projectId)}
               getRowKey={(row) => row.id}
               empty={
                 <EmptyState
@@ -386,8 +390,8 @@ function JobList() {
               }
               actions={(row) => {
                 const busy = busyId === row.id
-                const canCancel = row.state === 'waiting_resources' || row.state === 'queued' || row.state === 'running'
-                const canRetry = row.state === 'failed' || row.state === 'canceled'
+                const canCancel = row.can_manage && ['waiting_resources', 'queued', 'running'].includes(row.state)
+                const canRetry = row.can_manage && ['failed', 'canceled'].includes(row.state)
                 const succeeded = row.state === 'succeeded'
                 if (!canCancel && !canRetry && !succeeded) {
                   return <span className="text-xs text-ink-300">—</span>

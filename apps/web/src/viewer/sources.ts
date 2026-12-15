@@ -62,6 +62,7 @@ function normalizeSlide(raw: Record<string, any>): ViewerSlide {
   return {
     id: String(raw.id),
     name: String(raw.name || '未命名切片'),
+    project_role: raw.project_role,
     width,
     height,
     mpp_x: num(raw.mpp_x),

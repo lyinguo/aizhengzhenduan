@@ -7,6 +7,10 @@ import { ErrorNotice, Spinner, pushToast } from './ui'
 
 const Identity = createContext<AuthUser | null>(null)
 
+export function useIdentity() {
+  return useContext(Identity)
+}
+
 function subscribe(onChange: () => void) {
   window.addEventListener('lamina-auth-changed', onChange)
   window.addEventListener('storage', onChange)

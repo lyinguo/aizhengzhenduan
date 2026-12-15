@@ -203,6 +203,7 @@ export interface JobKindItem {
 }
 
 export interface JobBrief {
+  can_manage?: boolean
   model_identity?: import('../../lib/clinicalPresentation').ModelIdentity | null
   lease_expired?: boolean
   id: string

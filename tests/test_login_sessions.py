@@ -127,3 +127,34 @@ def test_expiry_and_disabled_user(session_api):
         db.commit()
     assert client.get("auth/me", headers={"Authorization": "Bearer " + token}).status_code == 401
     assert client.post("auth/login", json=credentials).status_code == 401
+
+
+@pytest.mark.parametrize("role,own,other", [
+    ("observer", False, False), ("researcher", True, False), ("admin", True, True),
+])
+def test_project_controls_follow_role_and_job_owner(session_api, role, own, other):
+    from app.models.entities import Membership, Project
+
+    client, engine, credentials = session_api
+    with Session(engine) as db:
+        user = db.scalar(select(User).where(User.username == "reader"))
+        db.add(Project(id="p", name="test"))
+        db.add(Membership(project_id="p", user_id=user.id, role=role))
+        db.add(Slide(id="s", project_id="p", name="slide", state="pending"))
+        for jid, creator in (("own", user.id), ("other", "different-user")):
+            db.add(Job(id=jid, project_id="p", slide_id="s", kind="tissue_semantic",
+                       state="queued", created_by=creator))
+        db.commit()
+    token = client.post("auth/login", json=credentials).json()["access_token"]
+    client.headers.update({"Authorization": f"Bearer {token}"})
+    assert client.get("projects/p/slides/s").json()["project_role"] == role
+    rows = client.get("projects/p/jobs").json()["items"]
+    assert {r["id"]: r["can_manage"] for r in rows} == {"own": own, "other": other}
+    for jid, allowed in (("own", own), ("other", other)):
+        path = f"projects/p/jobs/{jid}"
+        assert client.get(path).json()["can_manage"] is allowed
+        if not allowed:
+            assert client.post(path + "/cancel").status_code == 403
+    # A project administrator still cannot use platform management.
+    assert client.get("admin/overview").status_code == 403
+    assert client.get("lifecycle/model-cards").status_code == 403

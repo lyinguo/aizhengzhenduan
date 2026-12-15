@@ -82,7 +82,8 @@ interface RightPanelProps {
   creatingJob: boolean
   pendingJob: JobBrief | null
   annotations: AnnotationItem[]
-  onSaveAnnotation: (label: string) => void
+  onSaveAnnotation?: (label: string) => void
+  canDeleteAnnotation?: (annotation: AnnotationItem) => boolean
   onDeleteAnnotation: (id: string) => void
   onSelectAnnotation: (bounds: RoiRect) => void
   savingAnnotation: boolean
@@ -535,6 +536,7 @@ function RoiTab({
   mode,
   annotations,
   onSaveAnnotation,
+  canDeleteAnnotation,
   onDeleteAnnotation,
   onSelectAnnotation,
   savingAnnotation,
@@ -546,7 +548,8 @@ function RoiTab({
   onFitRoi: () => void
   mode: ViewerMode
   annotations: AnnotationItem[]
-  onSaveAnnotation: (label: string) => void
+  onSaveAnnotation?: (label: string) => void
+  canDeleteAnnotation?: (annotation: AnnotationItem) => boolean
   onDeleteAnnotation: (id: string) => void
   onSelectAnnotation: (bounds: RoiRect) => void
   savingAnnotation: boolean
@@ -597,6 +600,7 @@ function RoiTab({
 
       {t(mode === 'project' ? (
         <div className="rounded-xl border border-sand-300/70 bg-white px-3 py-2">
+          {onSaveAnnotation ? <>
           <p className="lamina-label">{t("保存为标注")}</p>
           <div className="flex gap-2">
             <Input
@@ -620,6 +624,7 @@ function RoiTab({
             >
               {t("保存")}</Button>
           </div>
+          </> : <p className="lamina-label">{t("已有标注")}</p>}
           {t(annotations.length ? (
             <ul className="mt-2 space-y-1">
               {t(annotations.map((annotation) => (
@@ -637,8 +642,8 @@ function RoiTab({
                       if (min_x != null && min_y != null && max_x != null && max_y != null)
                         onSelectAnnotation({x:min_x, y:min_y, width:max_x-min_x, height:max_y-min_y})
                     }}>{t('选用')}</button>
-                    <button type="button" className="text-coral-600" disabled={savingAnnotation}
-                      onClick={() => onDeleteAnnotation(annotation.id)}>{t('删除标注')}</button>
+                    {canDeleteAnnotation?.(annotation) && <button type="button" className="text-coral-600" disabled={savingAnnotation}
+                      onClick={() => onDeleteAnnotation(annotation.id)}>{t('删除标注')}</button>}
                   </>}
                 </li>
               )))}
@@ -711,6 +716,7 @@ export default function RightPanel({
   pendingJob,
   annotations,
   onSaveAnnotation,
+  canDeleteAnnotation,
   onDeleteAnnotation,
   onSelectAnnotation,
   savingAnnotation,
@@ -807,6 +813,7 @@ export default function RightPanel({
             mode={mode}
             annotations={annotations}
             onSaveAnnotation={onSaveAnnotation}
+            canDeleteAnnotation={canDeleteAnnotation}
             onDeleteAnnotation={onDeleteAnnotation}
             onSelectAnnotation={onSelectAnnotation}
             savingAnnotation={savingAnnotation}

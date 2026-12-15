@@ -20,6 +20,7 @@ interface ProjectPanelProps {
   onExportJob: () => void
   exporting: boolean
   canExport: boolean
+  showManagement?: boolean
   exportOnly?: boolean
   result?: JobResult | null
   error?: string | null
@@ -34,7 +35,7 @@ interface ProjectPanelProps {
 }
 
 export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating, pendingJob, onCreateJob,
-  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onUseSavedRegion, onRefreshModels, refreshingModels = false, onCancelJob, cancellingJob = false, checkingJob = false, requestedVersion, onChooseVersion }: ProjectPanelProps) {
+  onExportJob, exporting, canExport, showManagement = false, exportOnly = false, result = null, error, onUseSavedRegion, onRefreshModels, refreshingModels = false, onCancelJob, cancellingJob = false, checkingJob = false, requestedVersion, onChooseVersion }: ProjectPanelProps) {
   useI18n()
   const kind = defaultKind
   const [scope, setScope] = useState<'whole_slide' | 'rect'>('whole_slide')
@@ -146,7 +147,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <span>{t('整片分块识别（后台）')}</span> : current?.max_region_pixels ? <span>{t('单次上限')}：{number(current.max_region_pixels)} px</span> : null}
     </div>
     {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <p className="text-xs text-ink-500">{t(kind==='nuclei_segmentation' ? '全片统计细胞核，放大查看局部轮廓。可离开页面，在任务中心查看进度或取消。' : kind==='fine_tissue' ? '自动识别整张切片的所有图块并拼接分类图层，无需手动框选。完成后自动加载新结果，视野保持不变；关闭页面不会中断任务。' : '按原始分辨率分块识别，输出完整 TIFF。可离开页面，在任务中心查看进度或取消。')}</p> : null}
-    <details className="text-xs text-ink-500"><summary className="cursor-pointer font-medium text-pine-700">{t('如何切换自己训练的模型？')}</summary>
+    {showManagement && <details className="text-xs text-ink-500"><summary className="cursor-pointer font-medium text-pine-700">{t('如何切换自己训练的模型？')}</summary>
       <p className="mt-2">{t(['virtual_shg','virtual_her2','nuclei_segmentation'].includes(kind)
         ? '该功能的微调版本目前只支持门户预览，切片分析使用预置权重。'
         : '微调版本通过评估并上架后，可在“模型版本”中切换。')}</p>
@@ -157,7 +158,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
         <Link to={'/console/training?kind='+encodeURIComponent(kind)} target="_blank" rel="noreferrer">{t('训练本类模型')}</Link>
         <Link to={'/console/releases?kind='+encodeURIComponent(kind)+'&environment='+(current?.model_environment||'production')} target="_blank" rel="noreferrer">{t('评估通过后上架')}</Link>
       </div>
-    </details>
+    </details>}
     {current?.scope_note ? <p className="text-[11px] leading-relaxed text-ink-500">{t(current.scope_note)}</p> : null}
     {saved ? <p className="text-xs text-pine-700">{t('当前显示的保存结果')}：X {saved.x} · Y {saved.y} · {saved.width} × {saved.height} px · {t('覆盖全片')} {(saved.width * saved.height / (slide.width * slide.height) * 100).toFixed(4)}%。{t('未分析区域保留原图，不代表阴性或漏检。')}{!sameRegion && roi ? ' ' + t('当前框选区域与保存结果不同，需点击开始或重新识别。') : ''}</p> : null}
     </details>

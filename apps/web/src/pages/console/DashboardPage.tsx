@@ -1,3 +1,4 @@
+import { useIdentity } from '../../components/SessionGate'
 import { useCallback, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Cpu, ChartColumn, Send, Database, FileStack, ListChecks, RefreshCw } from 'lucide-react'
@@ -38,12 +39,13 @@ const workflows = [
   {
     title: '切片分析',
     entries: [
-      { to: '/console/slides', label: '分析切片', description: '上传或选择切片，开始识别', icon: FileStack },
-      { to: '/console/jobs', label: '查看任务', description: '查看进度、结果或重试失败任务', icon: ListChecks },
+      { to: '/console/slides', label: '切片与分析', description: '查看项目切片和分析结果', icon: FileStack },
+      { to: '/console/jobs', label: '查看任务', description: '查看任务进度和结果', icon: ListChecks },
     ],
   },
   {
     title: '训练与发布',
+    adminOnly: true,
     entries: [
       { to: '/console/data-center', label: '准备数据', description: '上传并校验训练样本', icon: Database },
       { to: '/console/training/new', label: '新建训练', description: '选择模型、数据集和参数', icon: Cpu },
@@ -266,6 +268,7 @@ function CapabilitiesCard({
 
 export default function DashboardPage() {
   useI18n()
+  const admin = useIdentity()?.is_superuser === true
   const [overview, setOverview] = useState<AdminOverview | null>(null)
   const [overviewError, setOverviewError] = useState<unknown>(null)
   const [forbidden, setForbidden] = useState(false)
@@ -308,7 +311,7 @@ export default function DashboardPage() {
   const [opened, setOpened] = useState(false)
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      {workflows.map(({ title, entries }) => (
+      {workflows.filter(group => admin || !group.adminOnly).map(({ title, entries }) => (
         <section key={title}>
           <h2 className="mb-3 text-lg font-semibold text-ink">{t(title)}</h2>
           <div
@@ -341,7 +344,7 @@ export default function DashboardPage() {
           </div>
         </section>
       ))}
-      <details
+      {admin && <details
         className="rounded-xl border border-sand-300 bg-white p-4"
         onToggle={(event) => {
           if (event.currentTarget.open && !opened) {
@@ -419,7 +422,7 @@ export default function DashboardPage() {
             </div>
           </div>
         )}
-      </details>
+      </details>}
     </div>
   )
 }

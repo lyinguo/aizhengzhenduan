@@ -176,9 +176,10 @@ def get_slide(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
 ) -> dict:
-    require_project_access(project_id, db, user)
+    _, role = require_project_access(project_id, db, user)
     slide = get_slide_or_404(db, project_id, slide_id)
     payload = slide_payload(slide)
+    payload["project_role"] = role
     payload["viewer"] = tiles.slide_levels(slide.source_path or "") if slide.state == 'ready' else {}
     return payload
 

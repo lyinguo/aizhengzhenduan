@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation, useMatch } from 'react-router-dom'
+import { Link, NavLink, Navigate, Outlet, useLocation, useMatch } from 'react-router-dom'
 import { evaluationUrl } from '../lib/evaluationSelection'
 import {
   Database,
@@ -17,7 +17,7 @@ import {
   Send,
   SlidersHorizontal,
 } from 'lucide-react'
-import { AccountControls } from '../components/SessionGate'
+import { AccountControls, useIdentity } from '../components/SessionGate'
 import { PLATFORM_NAME } from '../lib/branding'
 import TaskNotifications from '../components/TaskNotifications'
 // localized-interface-v1
@@ -56,6 +56,7 @@ function PortalButton() {
 /** 管理后台外壳：登录守卫 + 侧边导航。 */
 export default function ConsoleLayout() {
   useI18n()
+  const admin = useIdentity()?.is_superuser === true
   const location = useLocation()
   const catalog = useMatch('/console/catalog/:modelId?')
   const history = useMatch('/console/model-versions')
@@ -64,10 +65,15 @@ export default function ConsoleLayout() {
     modelId: catalog?.params.modelId || (history ? query.get('model_id') || '' : ''),
     kind: catalog ? query.get('kind') || '' : '',
   })
-  const viewing = location.pathname === '/console/viewer'
+  const path = location.pathname.replace(/\/+$/, '')
+  const viewing = path === '/console/viewer'
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
   useEffect(() => setSidebarOpen(false), [location.pathname])
+  // Only mount daily project routes for members, including on bookmarked admin URLs.
+  if (!admin && !viewing && !daily.some(item => item.to === path)) {
+    return <Navigate to="/console" replace />
+  }
   // Give the slide canvas the full width after the usual console authentication.
   if (viewing)
     return (
@@ -144,12 +150,14 @@ export default function ConsoleLayout() {
 
         <nav className="lamina-scroll flex max-h-[calc(100dvh-64px)] flex-col gap-1 overflow-y-auto p-3">
           {renderLinks(daily)}
-          <p className="mt-2 border-t border-sand-300/60 px-3 pb-1 pt-4 text-xs font-medium text-ink-400">
-            {t('训练与发布')}
-          </p>
-          {renderLinks(models)}
-          <div className="my-1 border-t border-sand-300/60" />
-          {renderLinks(administration)}
+          {admin && <>
+            <p className="mt-2 border-t border-sand-300/60 px-3 pb-1 pt-4 text-xs font-medium text-ink-400">
+              {t('训练与发布')}
+            </p>
+            {renderLinks(models)}
+            <div className="my-1 border-t border-sand-300/60" />
+            {renderLinks(administration)}
+          </>}
         </nav>
       </aside>
 

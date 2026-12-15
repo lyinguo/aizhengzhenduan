@@ -133,7 +133,7 @@ export default function SlidesPage() {
 
   const currentProject = projects.find((project) => project.id === projectId)
   const canArchive = currentProject?.role === 'admin'
-  const canUpload = currentProject?.role !== 'observer'
+  const canUpload = canArchive || currentProject?.role === 'researcher'
 
   const hasFilters = Boolean(appliedKeyword || stateFilter)
   const clearFilters = () => {
@@ -183,15 +183,14 @@ export default function SlidesPage() {
           onClick={() => void loadSlides()}
         >
           {t("刷新")}</Button>
-        <Button
+        {canUpload && <Button
           size="sm"
           icon={<Upload className="h-4 w-4" />}
-          disabled={!projectId || !canUpload}
           onClick={() => setUploadOpen(true)}
         >
-          {t("上传切片")}</Button>
+          {t("上传切片")}</Button>}
       </ConsolePageHeader>
-      {search.get('model_version_id') && (
+      {canUpload && search.get('model_version_id') && (
         <p className="text-sm text-ink-500">{t('已携带上架模型版本。选择或上传自己的图片，再打开阅片器开始识别。')}</p>
       )}
 
@@ -271,7 +270,7 @@ export default function SlidesPage() {
         ) : error ? (
           <ErrorNotice error={error} onRetry={() => void loadSlides()} />
         ) : !projectId ? (
-          <EmptyState title={t("暂无项目")} description={t("请先在项目与成员中创建项目。")} />
+          <EmptyState title={t("暂无项目")} description={t("当前账号暂无可访问的项目。")} />
         ) : !data?.items.length && hasFilters ? (
           <EmptyState
             title={t("没有符合条件的切片")}
@@ -301,6 +300,7 @@ export default function SlidesPage() {
             projectId={projectId}
             slides={data.items}
             canArchive={canArchive}
+            canAnalyze={canUpload}
             onOpen={openViewer}
             onArchive={(slide) => setArchiveTarget(slide)}
           />
@@ -330,7 +330,7 @@ export default function SlidesPage() {
         </div>
       </Card>
 
-      <Modal open={uploadOpen} title={t("上传切片")} onClose={() => setUploadOpen(false)}>
+      <Modal open={canUpload && uploadOpen} title={t("上传切片")} onClose={() => setUploadOpen(false)}>
         {t(projectId ? (
           <SlideUploader
             projectId={projectId}
@@ -347,7 +347,7 @@ export default function SlidesPage() {
       </Modal>
 
       <Modal
-        open={Boolean(archiveTarget)}
+        open={canArchive && Boolean(archiveTarget)}
         title={t("确认归档切片")}
         onClose={() => setArchiveTarget(null)}
         footer={

@@ -130,6 +130,14 @@ def _roi_pixel_area(scope: dict) -> int:
     return int(abs(area) / 2)
 
 
+def _can_manage(job: Job, role: str, user: User) -> bool:
+    return role == "admin" or (role == "researcher" and job.created_by == user.id)
+
+
+def _project_brief(job: Job, role: str, user: User) -> dict:
+    return {**job_brief(job), "can_manage": _can_manage(job, role, user)}
+
+
 @router.get("/jobs")
 def list_jobs(
     project_id: str,
@@ -142,7 +150,7 @@ def list_jobs(
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> dict:
-    require_project_access(project_id, db, user)
+    _, role = require_project_access(project_id, db, user)
     stmt = select(Job).where(Job.project_id == project_id)
     if kind:
         stmt = stmt.where(Job.kind == kind)
@@ -156,7 +164,7 @@ def list_jobs(
     jobs = list(db.scalars(stmt.order_by(Job.created_at.desc()).offset(offset).limit(limit)))
     identities = version_identities(db, (job.model_version_id for job in jobs))
     return {
-        "items": [{**job_brief(job), "model_identity": identities.get(job.model_version_id), "kind_label": KIND_LABELS.get(job.kind, job.kind)} for job in jobs],
+        "items": [{**_project_brief(job, role, user), "model_identity": identities.get(job.model_version_id), "kind_label": KIND_LABELS.get(job.kind, job.kind)} for job in jobs],
         "total": total,
         "limit": limit,
         "offset": offset,
@@ -173,7 +181,7 @@ def create_job(
     user: Annotated[User, Depends(get_current_user)],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> dict:
-    require_project_access(project_id, db, user, min_role="researcher")
+    _, role = require_project_access(project_id, db, user, min_role="researcher")
     slide = db.get(Slide, slide_id)
     if not slide or slide.project_id != project_id:
         raise AppError("NOT_FOUND", "切片不存在", 404)
@@ -323,13 +331,13 @@ def create_job(
                 raise AppError("IDEMPOTENCY_CONFLICT", "同一幂等键的请求内容不一致", 409)
             job = db.get(Job, existing.resource_id)
             if job:
-                return {**_brief_with_storage(db,job,user), "idempotent": True}
+                return {**_brief_with_storage(db, job, user, role), "idempotent": True}
 
     if payload.reuse_existing and not idempotency_key:
         from app.services.analysis_reuse import reusable_job
         saved = reusable_job(db, project_id, slide_id, payload.kind, payload.model_version_id, input_json)
         if saved:
-            return {**job_brief(saved), "kind_label": KIND_LABELS.get(saved.kind, saved.kind), "reused": True}
+            return {**_project_brief(saved, role, user), "kind_label": KIND_LABELS.get(saved.kind, saved.kind), "reused": True}
 
     if streaming_plan:
         # A repeated accepted request returns its existing job even if free space
@@ -375,7 +383,7 @@ def create_job(
         request_id=getattr(request.state, "request_id", None),
     )
     db.commit()
-    return {**job_brief(job), "kind_label": KIND_LABELS.get(job.kind, job.kind),
+    return {**_project_brief(job, role, user), "kind_label": KIND_LABELS.get(job.kind, job.kind),
             **({'storage_status':public_status(storage_snapshot,project_id,user.is_superuser)} if job.state==WAITING else {})}
 
 
@@ -386,8 +394,8 @@ def _get_job(db: Session, project_id: str, job_id: str) -> Job:
     return job
 
 
-def _brief_with_storage(db,job,user):
-    result=job_brief(job)
+def _brief_with_storage(db, job, user, role):
+    result=_project_brief(job, role, user)
     plan=(job.input_json or {}).get('streaming_plan')
     if job.state==WAITING and plan:
         result['storage_status']=public_status(capacity(db,settings,plan,exclude_job=job.id),job.project_id,user.is_superuser)
@@ -401,9 +409,9 @@ def get_job(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
 ) -> dict:
-    require_project_access(project_id, db, user)
+    _, role = require_project_access(project_id, db, user)
     job = _get_job(db, project_id, job_id)
-    payload = _brief_with_storage(db,job,user)
+    payload = _brief_with_storage(db, job, user, role)
     payload["model_identity"] = version_identities(db, [job.model_version_id]).get(job.model_version_id)
     payload["kind_label"] = KIND_LABELS.get(job.kind, job.kind)
     if job.state == "succeeded":
@@ -422,10 +430,10 @@ def cancel_job(
     _, role = require_project_access(project_id, db, user, min_role="researcher")
     job=db.scalar(select(Job).where(Job.id==job_id,Job.project_id==project_id).with_for_update())
     if not job:raise AppError('NOT_FOUND','任务不存在',404)
-    if role != "admin" and job.created_by != user.id:
+    if not _can_manage(job, role, user):
         raise AppError("FORBIDDEN", "只能取消自己创建的任务", 403)
     if job.state == "canceled":
-        return job_brief(job)
+        return _project_brief(job, role, user)
     if job.state not in {WAITING, "queued", "running", "cancel_requested"}:
         raise AppError("INVALID_STATE", "任务已结束", 409)
     from app.services.job_cancellation import request_cancellation
@@ -440,7 +448,7 @@ def cancel_job(
         request_id=getattr(request.state, "request_id", None),
     )
     db.commit()
-    return job_brief(job)
+    return _project_brief(job, role, user)
 
 
 @router.post("/jobs/{job_id}/retry", status_code=202)
@@ -453,7 +461,7 @@ def retry_job(
 ) -> dict:
     _, role = require_project_access(project_id, db, user, min_role="researcher")
     job = _get_job(db, project_id, job_id)
-    if role != "admin" and job.created_by != user.id:
+    if not _can_manage(job, role, user):
         raise AppError("FORBIDDEN", "只能重试自己创建的任务", 403)
     if job.state not in {"failed", "canceled"}:
         raise AppError("INVALID_STATE", "只有失败或已取消的任务可以重试", 409)
@@ -491,7 +499,7 @@ def retry_job(
         request_id=getattr(request.state, "request_id", None),
     )
     db.commit()
-    return {**_brief_with_storage(db,retry,user), "retry_of": job.id}
+    return {**_brief_with_storage(db, retry, user, role), "retry_of": job.id}
 
 
 @router.get("/jobs/{job_id}/result")
