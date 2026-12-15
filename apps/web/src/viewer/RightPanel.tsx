@@ -601,25 +601,27 @@ function RoiTab({
       {t(mode === 'project' ? (
         <div className="rounded-xl border border-sand-300/70 bg-white px-3 py-2">
           {onSaveAnnotation ? <>
-          <p className="lamina-label">{t("保存为标注")}</p>
-          <div className="flex gap-2">
+          <p className="mb-2 text-xs font-medium text-ink">{t("保存为标注")}</p>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
             <Input
               aria-label={t("标注名称")}
               placeholder={t("标注名称（可选）")}
               value={label}
               onChange={(event) => setLabel(event.target.value)}
-              className="h-8 py-1 text-xs"
+              className="h-9 min-w-0 py-1 text-xs"
             />
             <Button
               size="sm"
-              variant="secondary"
+              variant="primary"
+              className="h-9 min-w-20 whitespace-nowrap enabled:shadow-sm disabled:!bg-sand-200 disabled:text-ink-400"
               disabled={!roi}
               loading={savingAnnotation}
+              aria-busy={savingAnnotation}
               onClick={() => {
                 onSaveAnnotation(label.trim())
                 setLabel('')
               }}
-              icon={<BookmarkPlus className="h-3.5 w-3.5" />}
+              icon={<BookmarkPlus aria-hidden="true" className="h-4 w-4 shrink-0" />}
               aria-label={t("保存为标注")}
             >
               {t("保存")}</Button>
