@@ -1,5 +1,9 @@
 {
   "用于哪个模型？": "Which model will use these samples?",
+  "基础模型": "Base model",
+  "原始权重": "Original weights",
+  "历史权重": "Previous weights",
+  "专项与自定义模型": "Specialized and custom models",
   "样本格式": "Sample format",
   "下载示例 ZIP": "Download sample ZIP",
   "选择文件夹": "Choose folder",

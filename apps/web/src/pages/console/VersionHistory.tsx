@@ -208,9 +208,10 @@ function Scores({ row }: { row: Edition }) {
   )
 }
 
-function VersionRow({ row, taskKind, same, tags, busy, checkedDigest, reload, check, archive }: {
+function VersionRow({ row, taskKind, base, same, tags, busy, checkedDigest, reload, check, archive }: {
   row: Edition
   taskKind: string
+  base: boolean
   same?: string
   tags: string[]
   busy: boolean
@@ -224,7 +225,9 @@ function VersionRow({ row, taskKind, same, tags, busy, checkedDigest, reload, ch
       <details className="text-xs">
         <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 py-3 hover:bg-sand-50">
           <strong className="min-w-0 break-words text-sm text-pine-700" translate="no">
-            {modelLabel(taskKind, row, t)}
+            {base || row.preset
+              ? [kindName(taskKind), row.number, t(base ? '基础模型' : '原始权重')].join(' · ')
+              : modelLabel(taskKind, row, t)}
           </strong>
           {editionKinds(row).length > 1 && (
             <span className="text-ink-500">
@@ -366,10 +369,10 @@ export default function VersionHistory() {
     editionKinds(row).some(task => category(task) === key))
   const selectedModel = model ? editions.filter(row => row.model_id === model) : []
   const defaultKind = coreKinds.find(key => inCategory(key).length) || coreKinds[0]
-  const target = model ? selectedModel.find(r => r.family?.role === 'preset' && r.preset)?.kind
-    || selectedModel[0]?.kind || '' : requested || defaultKind
+  const target = requested || (model ? selectedModel.find(r => r.family?.role === 'preset' && r.preset)?.kind
+    || selectedModel[0]?.kind || '' : defaultKind)
   const kind = category(target)
-  const source = model ? selectedModel : target === kind ? inCategory(kind)
+  const source = model ? selectedModel.filter(row => !requested || editionKinds(row).includes(requested)) : target === kind ? inCategory(kind)
     : editions.filter(row => editionKinds(row).includes(target))
   const tags = Array.from(new Set(source.flatMap(r => r.disease_tags))).sort()
   const visible = source.filter(r => !tags.includes(tag) || r.disease_tags.includes(tag))
@@ -377,7 +380,23 @@ export default function VersionHistory() {
     const keys = editionKinds(row)
     return keys.includes(kind) ? kind : keys.find(k => category(k) === kind) || row.kind || ''
   }
+  // Only LocalPreset binds the base checkpoint to a card. A family can
+  // include multiple pretrained imports and share a checkpoint across cards.
+  const base = source.find(row => row.preset_kinds?.includes(kind))
   const tasks = [...new Set(visible.map(taskFor))].sort((a, b) => Number(b === kind) - Number(a === kind))
+  const groups = tasks.flatMap(task => {
+    const all = source.filter(row => taskFor(row) === task).sort(byVersion)
+    const ids = [...new Set(all.slice().sort(compareFamilies).map(row => row.model_id))]
+    return ids.map(id => {
+      const family = all.filter(row => row.model_id === id)
+      const primary = task === kind && id === base?.model_id
+      const group = family.filter(row => visible.includes(row))
+      return { task, id, family, group, primary }
+    }).filter(g => g.group.length)
+  })
+  const expanded = !!model || target !== kind || tags.includes(tag)
+  const main = groups.filter(g => expanded || g.primary)
+  const other = groups.filter(g => !expanded && !g.primary)
   // Unknown future task types stay discoverable without assigning them to an unrelated clinical function.
   const unmapped = [...new Set(editions.filter(r => !editionKinds(r).some(k => coreKinds.includes(category(k))))
     .map(r => r.model_id))]
@@ -396,6 +415,35 @@ export default function VersionHistory() {
     } finally {
       setBusy(false)
     }
+  }
+  const renderGroup = ({ task, id, family, group, primary }: typeof groups[number]) => {
+    const train = new URLSearchParams({ kind: task, model_id: id })
+    const title = primary || family[0].family?.role === 'preset'
+      ? kindName(task) : trainingLabel(task, family[0].family, t)
+    const history = primary && !expanded ? group.filter(r => r !== base && r.preset) : []
+    const renderRow = (row: Edition) => (
+      <VersionRow key={row.id} row={row} taskKind={task} base={row === base} same={sameWeights(family, row)}
+        tags={tags} busy={busy} checkedDigest={row.version_id ? verified[row.version_id] : undefined}
+        reload={load} check={check} archive={archive} />
+    )
+    return (
+      <Card key={task + id} className="min-w-0">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">{title}</h2>
+          {task && <Link className="text-sm font-medium text-pine-700" to={'/console/training?' + train}>
+            {t('微调训练')}
+          </Link>}
+        </div>
+        {base && group.includes(base) && renderRow(base)}
+        {group.filter(row => row !== base && !history.includes(row)).map(renderRow)}
+        {!!history.length && (
+          <details className="border-t border-sand-200 pt-3 text-sm">
+            <summary className="cursor-pointer text-ink-500">{t('历史权重')}</summary>
+            {history.map(renderRow)}
+          </details>
+        )}
+      </Card>
+    )
   }
   return (
     <div className="space-y-5">
@@ -438,32 +486,15 @@ export default function VersionHistory() {
           )}
           {!rows && !error && <p>{t('加载中…')}</p>}
           {rows && !visible.length && <p>{t('暂无符合条件的版本')}</p>}
-          {tasks.map(task => {
-            const all = source.filter(row => taskFor(row) === task).sort(byVersion)
-            const ids = [...new Set(all.slice().sort(compareFamilies).map(row => row.model_id))]
-            return ids.map(id => {
-              const family = all.filter(row => row.model_id === id)
-              const group = family.filter(row => visible.includes(row))
-              if (!group.length) return null
-              const first = family[0]
-              const train = new URLSearchParams({ kind: task, model_id: id })
-              return (
-                <Card key={task + id} className="min-w-0">
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="font-semibold">{trainingLabel(task, first.family, t)}</h2>
-                    {task && <Link className="text-sm font-medium text-pine-700" to={'/console/training?' + train}>
-                      {t('微调训练')}
-                    </Link>}
-                  </div>
-                  {group.map(row => (
-                    <VersionRow key={row.id} row={row} taskKind={task} same={sameWeights(family, row)} tags={tags} busy={busy}
-                      checkedDigest={row.version_id ? verified[row.version_id] : undefined}
-                      reload={load} check={check} archive={archive} />
-                  ))}
-                </Card>
-              )
-            })
-          })}
+          {main.map(renderGroup)}
+          {!!other.length && (
+            <details key={kind} className="space-y-3 text-sm">
+              <summary className="cursor-pointer font-medium text-pine-700">
+                {t('专项与自定义模型')}
+              </summary>
+              {other.map(renderGroup)}
+            </details>
+          )}
           {unmapped.length > 0 && (
             <details className="text-sm text-ink-500">
               <summary className="cursor-pointer">{t('未分类模型')}</summary>

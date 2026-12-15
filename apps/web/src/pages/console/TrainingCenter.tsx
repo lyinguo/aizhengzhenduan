@@ -652,7 +652,10 @@ export default function TrainingCenter() {
           </p>
           <div className="flex flex-wrap items-center gap-4">
             {evaluateRun(detail)}
-            <Link className="text-sm text-pine-700" to={'/console/model-versions?model_id=' + detail.model_id}>
+            <Link className="text-sm text-pine-700" to={'/console/model-versions?' + new URLSearchParams({
+              model_id: detail.model_id,
+              kind: detail.config.task_kind || detail.config.lifecycle_kind || '',
+            })}>
               {t('模型版本管理')}
             </Link>
           </div>
