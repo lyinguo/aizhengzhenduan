@@ -1,6 +1,5 @@
 /** Real model launch controls shared by project and public-slide viewers. */
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { Play, Package, RefreshCw } from 'lucide-react'
 import { Button, Field, Select, Spinner } from '../components/ui'
 import { classifierGrid, partitionLines, lungGrid, analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, savedAnalysisRegion, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
@@ -21,7 +20,6 @@ interface ProjectPanelProps {
   onExportJob: () => void
   exporting: boolean
   canExport: boolean
-  showManagement?: boolean
   exportOnly?: boolean
   result?: JobResult | null
   error?: string | null
@@ -36,7 +34,7 @@ interface ProjectPanelProps {
 }
 
 export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, slide, creating, pendingJob, onCreateJob,
-  onExportJob, exporting, canExport, showManagement = false, exportOnly = false, result = null, error, onUseSavedRegion, onRefreshModels, refreshingModels = false, onCancelJob, cancellingJob = false, checkingJob = false, requestedVersion, onChooseVersion }: ProjectPanelProps) {
+  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onUseSavedRegion, onRefreshModels, refreshingModels = false, onCancelJob, cancellingJob = false, checkingJob = false, requestedVersion, onChooseVersion }: ProjectPanelProps) {
   useI18n()
   const kind = defaultKind
   const [scope, setScope] = useState<'whole_slide' | 'rect'>('whole_slide')
@@ -212,9 +210,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
       <p role="status" className="text-xs text-pine-700">{t('当前显示的是其他版本的历史结果，请点击识别查看所选版本。')}</p>
     ) : selected?.environment === 'portal_demo' ? (
       <p className="text-xs text-pine-700">{t('本次试用门户版本，不更改正式分析默认模型。')}</p>
-    ) : multiple ? (
-      <p className="text-xs text-ink-500">{t('选择仅用于本次识别，不更改默认模型或历史结果。')}</p>
-    ) : defaultVersion ? <p className="text-xs text-ink-500">{t('当前仅有一个可用于切片识别的版本。')}</p> : null}
+    ) : null}
     {scope === 'whole_slide' && !issue && kinds.some(item => item.kind === 'nuclei_segmentation' && item.supports_whole_slide_streaming) && ['nuclei_segmentation', 'tissue_semantic', 'tumor_heatmap'].includes(kind) ? <p className="text-xs text-ink-500">{t('后台自动分块，空闲 GPU 可协同处理大切片。')}</p> : null}
     <details className="text-xs text-ink-500"><summary className="cursor-pointer font-medium text-pine-700">{t('更多设置与模型信息')}</summary>
     <div className="mt-3 flex flex-wrap items-end gap-2 text-xs">
@@ -227,18 +223,6 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
       {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <span>{t('整片分块识别（后台）')}</span> : current?.max_region_pixels ? <span>{t('单次上限')}：{number(current.max_region_pixels)} px</span> : null}
     </div>
     {current?.supports_whole_slide_streaming && scope === 'whole_slide' ? <p className="text-xs text-ink-500">{t(kind==='lung_segmentation' ? grid && grid.scale > 1 ? '输入保持原图，模型提取特征后缩小特征图，输出按原图坐标拼接。' : '按原分辨率分块识别并拼接整片掩码，适用于肺腺癌组织。' : kind==='nuclei_segmentation' ? '全片统计细胞核，放大查看局部轮廓。可离开页面，在任务中心查看进度或取消。' : kind==='fine_tissue' ? '自动识别整张切片的所有图块并拼接分类图层，无需手动框选。完成后自动加载新结果，视野保持不变；关闭页面不会中断任务。' : '按原始分辨率分块识别，输出完整 TIFF。可离开页面，在任务中心查看进度或取消。')}</p> : null}
-    {showManagement && <details className="text-xs text-ink-500"><summary className="cursor-pointer font-medium text-pine-700">{t('如何切换自己训练的模型？')}</summary>
-      <p className="mt-2">{t(['virtual_shg','virtual_her2','nuclei_segmentation'].includes(kind)
-        ? '该功能的微调版本目前只支持门户预览，切片分析使用预置权重。'
-        : '微调版本通过评估并上架后，可在“模型版本”中切换。')}</p>
-      <p className="mt-1">{t('切换后点击识别才会生成新结果。')}</p>
-      <p className="mt-1">{t('当前模型环境')}：{t(environment === 'portal_demo' ? '门户演示' : '正式部署')}。{t('已安装权重可直接识别，无需先训练。')}</p>
-      <div className="mt-2 flex flex-wrap gap-3 text-pine-700 underline">
-        <Link to={'/console/catalog?kind='+encodeURIComponent(kind)} target="_blank" rel="noreferrer">{t('本类模型与训练能力')}</Link>
-        <Link to={'/console/training?kind='+encodeURIComponent(kind)} target="_blank" rel="noreferrer">{t('训练本类模型')}</Link>
-        <Link to={'/console/releases?kind='+encodeURIComponent(kind)+'&environment='+(current?.model_environment||'production')} target="_blank" rel="noreferrer">{t('评估通过后上架')}</Link>
-      </div>
-    </details>}
     {current?.scope_note ? <p className="text-[11px] leading-relaxed text-ink-500">{t(current.scope_note)}</p> : null}
     {saved ? <p className="text-xs text-pine-700">{t('当前显示的保存结果')}：X {saved.x} · Y {saved.y} · {saved.width} × {saved.height} px · {t('覆盖全片')} {(saved.width * saved.height / (slide.width * slide.height) * 100).toFixed(4)}%。{t('未分析区域保留原图，不代表阴性或漏检。')}{!sameRegion && roi ? ' ' + t('当前框选区域与保存结果不同，需点击开始或重新识别。') : ''}</p> : null}
     </details>

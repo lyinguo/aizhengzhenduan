@@ -748,7 +748,6 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
         kinds={kinds} defaultKind={activeModel?.kind || ''} roi={roi} slide={slide}
         creating={creatingJob} pendingJob={pendingJob} result={result} error={jobError || jobQueryError}
         onRefreshModels={()=>void handleRefreshModels()} refreshingModels={refreshingModels}
-        showManagement={user?.is_superuser === true}
         onCancelJob={pendingJob?.can_manage ? () => void handleCancelJob() : undefined} cancellingJob={cancellingJob}
         checkingJob={checkingJob}
         requestedVersion={searchParams.get('model_version_id') || (requestedJob && result?.model_version_id) || undefined}
