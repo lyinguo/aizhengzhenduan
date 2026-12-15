@@ -6,6 +6,7 @@ import traceback
 from sqlalchemy import select
 from app.core.db import SessionLocal
 from app.models.entities import Worker, TrainingRun
+from app.models.lifecycle import EvaluationRun
 from app.services import training_queue as queue
 from app.services.lifecycle_evaluation import process_next_evaluation
 from app.worker import WorkerLoop
@@ -49,6 +50,22 @@ def serve(loop):
             for row in db.scalars(select(TrainingRun).where(TrainingRun.state=='running')):
                 if queue.device_of(row)==loop.device:
                     queue.finish(db,row.id,queue.client())
+        # In dedicated mode this is the sole evaluator for its device. A
+        # partial metric cannot be resumed safely. Repeat the held-out pass
+        # under the same request, preserving policy, baseline and ordering.
+        with SessionLocal() as db:
+            interrupted = select(EvaluationRun).where(EvaluationRun.state == "running").with_for_update()
+            for row in db.scalars(interrupted):
+                if (row.policy or {}).get("device", "cpu") != loop.device:
+                    continue
+                progress = (row.result or {}).get("progress") or {}
+                row.state = "queued"
+                row.result = {"progress": {
+                    "phase": "queued", "current": 0, "baseline": 0,
+                    "test_samples": progress.get("test_samples", 0),
+                    "compare": progress.get("compare", bool(row.baseline_version_id)),
+                }}
+            db.commit()
     stopped=threading.Event()
     def pulse():
         while not stopped.wait(10):
