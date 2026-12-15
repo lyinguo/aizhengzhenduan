@@ -152,6 +152,60 @@ def test_training_data_uses_actual_files_and_the_submission_contract(tmp_path,mo
         assert routes.training_data(db,user,run.model_id,'tissue_semantic')['problems'] == ['不可变版本文件缺失或已改变']
 
 
+def test_training_selection_reuses_only_unchanged_file_digests(tmp_path, monkeypatch):
+    import os
+    import pytest
+    from app.services import training_checks as checks
+    sessions,(rid,revision_id)=setup(tmp_path,monkeypatch)
+    calls=[]
+    digest=checks.sha
+    monkeypatch.setattr(checks,'sha',lambda path: calls.append(path) or digest(path))
+    with sessions() as db:
+        revision=db.get(DatasetRevision,revision_id)
+        sample=Path(revision.manifest_json['samples'][0]['image_path'])
+        for _ in range(2):
+            service.verified_revision(revision,file_hash=checks.selection_hash)
+        assert len(calls)==len(revision.manifest_json['samples'])*(1 if os.name=='posix' else 2)
+        info=sample.stat()
+        content=sample.read_bytes()
+        sample.write_bytes(content[:-1]+bytes([content[-1]^1]))
+        os.utime(sample,ns=(info.st_atime_ns,info.st_mtime_ns))
+        for kwargs in ({'file_hash':checks.selection_hash},{}):
+            with pytest.raises(AppError,match='不可变版本文件'):
+                service.verified_revision(revision,**kwargs)
+        sample.unlink()
+        with pytest.raises(AppError,match='不可变版本文件'):
+            service.verified_revision(revision,file_hash=checks.selection_hash)
+
+
+def test_cached_cell_types_still_check_current_model_and_each_split(tmp_path):
+    import hashlib
+    import pytest
+    from app.services.training_checks import cell_types
+    def sample(split,raw):
+        path=tmp_path/split
+        path.write_bytes(raw)
+        return {'split':split,'image_path':'image','meta':{
+            'annotation_path':str(path),'annotation_sha256':hashlib.sha256(raw).hexdigest()}}
+    profile=SimpleNamespace(adapter='hovernext',kind='nuclei_segmentation',
+        contract={'labels':['a'],'input_size':256,'normalization':'unit'})
+    rev=SimpleNamespace(kind=profile.kind)
+    manifest={'kind':profile.kind,'task':'instance','validation':{'state':'ready'},
+        'preprocess':dict(profile.contract),'samples':[sample(k,b'\xef\xbb\xbf{"instances":[{"type":"a","points":[[1,1]]}]}')
+        for k in ('train','val','test')]}
+    routes.check_data(profile,rev,manifest)
+    hits=cell_types.cache_info().hits
+    routes.check_data(profile,rev,manifest)
+    assert cell_types.cache_info().hits==hits+3
+    profile.contract['labels']=['b']
+    with pytest.raises(AppError,match='细胞类型'):
+        routes.check_data(profile,rev,manifest)
+    profile.contract['labels']=['a']
+    manifest['samples'][-1]=sample('test',b'{"instances":[]}')
+    with pytest.raises(AppError,match='各个划分'):
+        routes.check_data(profile,rev,manifest)
+
+
 def test_rocm_assignment_keeps_a_single_process_per_card():
     import runpy
     configure = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'services/backend/rocm/configure.py'))['configure']

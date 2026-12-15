@@ -61,7 +61,7 @@ export default function TrainingCenter() {
   const [presets, setPresets] = useState<any[]>([])
   const [advanced, setAdvanced] = useState(false)
   const [models, setModels] = useState<any[]>([]),
-    [data, setData] = useState<{ query: string; items: any[]; problems?: string[]; error?: unknown } | null>(null),
+    [data, setData] = useState<{ query: string; items: any[]; problems?: string[]; error?: unknown; refreshing?: boolean } | null>(null),
     [runs, setRuns] = useState<any[]>([]),
     [devices, setDevices] = useState<any>({}),
     [error, setError] = useState<unknown>(null),
@@ -109,6 +109,11 @@ export default function TrainingCenter() {
   const snapshot = source === overviewUrl ? api.trainingSnapshot(source) : null
   const rows = shown === source && runs.length ? runs : snapshot?.items || []
   const detail = runId && shown === source ? runs.find((r) => r.id === runId) : undefined
+  // Warm only the lightweight options while the list is visible. Do not scan
+  // five datasets or delay the list for a user who only wants to check a run.
+  useEffect(() => {
+    if (source === overviewUrl) void api.trainingRead(optionsUrl, false).catch(() => {})
+  }, [source])
   useEffect(() => {
     setError(null)
     if (!source) return
@@ -155,13 +160,13 @@ export default function TrainingCenter() {
       live = false
     }
   }, [configuring])
-  const action = async (fn: () => Promise<unknown>) => {
+  const action = async (fn: () => Promise<unknown>, refreshCurrent = true) => {
     setBusy(true)
     setError(null)
     try {
       await fn()
       api.invalidateTraining()
-      setRefresh(n => n + 1)
+      if (refreshCurrent) setRefresh(n => n + 1)
     } catch (e) {
       setError(e)
     } finally {
@@ -215,14 +220,15 @@ export default function TrainingCenter() {
       return
     }
     let live = true
-    setData(null)
+    const cached = api.trainingSnapshot(query)
+    setData(cached?.items?.length ? { query, items: cached.items, refreshing: true } : null)
     void api.trainingRead(query).then(
       ({ items, problems }) => { if (live) setData({ query, items, problems }) },
       (error) => { if (live) setData({ query, items: [], error }) },
     )
     return () => { live = false }
   }, [configuring, query])
-  const checking = !!query && data?.query !== query
+  const checking = !!query && (data?.query !== query || !!data?.refreshing)
   const revisions = query && data?.query === query ? data.items : []
   const selectedRevision = preferredRevision(revisions, revisionId)
   const selected = revisions.find((r) => r.id === selectedRevision)
@@ -394,7 +400,7 @@ export default function TrainingCenter() {
                 className={input}
                 aria-label={t('训练数据集')}
                 value={selectedRevision}
-                disabled={!revisions.length}
+                disabled={checking || !revisions.length}
                 onChange={(e) => setRevisionId(e.target.value)}
               >
                 {!selectedRevision && <option value="" disabled>
@@ -409,6 +415,9 @@ export default function TrainingCenter() {
               </select>
             </label>
           </div>
+          {data?.query === query && data?.refreshing && (
+            <p role="status" className="text-ink-500">{t('正在核对本地数据…')}</p>
+          )}
           {selected?.splits && (
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm" role="status">
               <span>{t('训练')} {selected.splits.train} · {t('验证')} {selected.splits.val} · {t('测试')} {selected.splits.test}</span>
@@ -563,7 +572,7 @@ export default function TrainingCenter() {
             </p>
           )}
           <Button
-            disabled={busy || !!problem}
+            disabled={busy || checking || !!problem}
             onClick={() =>
               void action(async () => {
                 const row = await api.post<any>('/lifecycle/training', {
@@ -576,11 +585,15 @@ export default function TrainingCenter() {
                   mode: activeMode,
                   preset_kind: usePackage ? kind : null,
                 })
+                // The creation response is already a real task. Render it
+                // while the detail request picks up the latest worker status.
+                setShown('/lifecycle/training/' + row.id)
+                setRuns([row])
                 navigate('/console/training/' + row.id)
-              })
+              }, false)
             }
           >
-            {t(simple ? '提交微调任务' : '提交训练任务')}
+            {busy ? <span role="status">{t('正在校验并提交…')}</span> : t(simple ? '提交微调任务' : '提交训练任务')}
           </Button>
         </fieldset>
       )}

@@ -9,6 +9,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.services.model_catalog import sync_catalog,CLASSIFIERS
 from app.services.lifecycle_training import verified_revision
+from app.services.training_checks import cell_types, selection_hash
 from app.services import preset_tuning as tune, training_queue
 from app.services.execution_devices import training_device_status as device_status
 
@@ -88,13 +89,14 @@ def check_data(profile,revision,manifest):
     if any(not s.get('image_path') or (target and not s['meta'].get(target)) for s in manifest['samples']):
         raise AppError('MISSING_TRAINING_DATA','样本缺少图像或对应的训练目标',422)
     if profile.adapter=='hovernext':
-        import json
         parts=set()
+        allowed=set(profile.contract['labels'])
         for sample in manifest['samples']:
-            instances=json.loads(Path(sample['meta']['annotation_path']).read_text(encoding='utf-8-sig'))['instances']
-            if any(obj['type'] not in profile.contract['labels'] for obj in instances):
+            meta=sample['meta']
+            observed=cell_types(meta['annotation_path'],meta['annotation_sha256'])
+            if not observed <= allowed:
                 raise AppError('INVALID_LABELS','细胞类型与模型类别不匹配',422)
-            if instances:
+            if observed:
                 parts.add(sample['split'])
         if not {'train','val','test'} <= parts:
             raise AppError('NO_CELL_TARGETS','各个划分都需要有效的细胞实例',422)
@@ -145,7 +147,7 @@ def training_data(db:DB,user:Admin,model_id:str,kind:str,base_version_id:str|Non
     for revision_id,name in db.execute(candidates).all():
         revision=db.get(DatasetRevision,revision_id)
         try:
-            manifest=verified_revision(revision)
+            manifest=verified_revision(revision,file_hash=selection_hash)
             check_data(profile,revision,manifest)
         except (AppError,OSError,KeyError,TypeError,ValueError) as exc:
             # Do not expose file paths or show rejected versions as selectable.
@@ -188,9 +190,15 @@ def listing(db:DB,user:Admin,compact:bool=False):
     return {"items": [{**run_payload(r), **names[r.id]} for r in runs]}
 @router.post('/training',status_code=202)
 def create(body:Train,db:DB,user:Admin):
-    sync_catalog(db);profile=db.get(ModelProfile,body.model_id);revision=db.get(DatasetRevision,body.dataset_revision_id)
+    profile=db.get(ModelProfile,body.model_id)
+    # The selected profile already carries the training contract. Avoid
+    # refreshing unrelated inference history and services on each submission.
+    if not profile or not profile.contract.get('training_modes'):
+        sync_catalog(db)
+        profile=db.get(ModelProfile,body.model_id)
+    revision=db.get(DatasetRevision,body.dataset_revision_id)
     if not profile or profile.adapter not in CLASSIFIERS|tune.DENSE|{'lung_unet'}:raise AppError('TRAINING_NOT_SUPPORTED','该模型尚无真实训练适配器',422)
-    manifest=verified_revision(revision);dataset=db.get(Dataset,revision.dataset_id)
+    manifest=verified_revision(revision,file_hash=selection_hash);dataset=db.get(Dataset,revision.dataset_id)
     if not dataset or dataset.state in {'archived','deleted'}:raise AppError('DATASET_ARCHIVED','数据集已归档、已删除或不存在',422)
     check_data(profile,revision,manifest)
     size=profile.contract['input_size']

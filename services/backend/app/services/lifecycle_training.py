@@ -17,14 +17,21 @@ from app.services.model_zoo import build_classifier,IMAGENET_MEAN,IMAGENET_STD
 from app.services.training import evaluate_model
 from app.services import preset_tuning as tune
 
-def verified_revision(revision):
+def verified_revision(revision, *, file_hash=None):
     if not revision or revision.state!='ready':raise AppError('REVISION_NOT_READY','数据版本不存在或不可用',422)
     manifest=revision.manifest_json
     if hashlib.sha256(canonical(manifest).encode()).hexdigest()!=revision.manifest_sha256:raise AppError('REVISION_TAMPERED','版本清单哈希不匹配',409)
     for sample in manifest['samples']:
         for key,digest in [('image_path','sha256'),('mask_path','mask_sha256'),('paired_path','paired_sha256'),('annotation_path','annotation_sha256')]:
             path=sample.get(key) if key=='image_path' else sample['meta'].get(key)
-            if path and (not Path(path).is_file() or sha(path)!=sample['meta'][digest]):raise AppError('REVISION_TAMPERED','不可变版本文件缺失或已改变',409)
+            if not path:continue
+            try:
+                # Workers and evaluators always read regular files in full.
+                actual=file_hash(path) if file_hash else (sha(path) if Path(path).is_file() else None)
+                valid=actual is not None and actual==sample['meta'][digest]
+            except OSError:
+                valid=False
+            if not valid:raise AppError('REVISION_TAMPERED','不可变版本文件缺失或已改变',409)
     if not all(any(s['split']==part for s in manifest['samples']) for part in ('train','val','test')):raise AppError('INDEPENDENT_SPLITS_REQUIRED','训练/验证/测试集必须独立且非空',422)
     return manifest
 
