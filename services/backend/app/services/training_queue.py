@@ -6,6 +6,7 @@ from datetime import timezone
 from pathlib import Path
 
 import psutil
+from redis.exceptions import RedisError
 from sqlalchemy import select
 from app.models.entities import TrainingRun, utcnow
 
@@ -35,14 +36,17 @@ def device_of(row):
     return (row.config_json or {}).get("device") or "cpu"
 
 
+def queue_time(row):
+    return (row.config_json or {}).get("queue_time") or row.created_at.replace(tzinfo=timezone.utc).timestamp()
+
+
 def sync(conn, row):
     device = device_of(row)
     state = "queued" if row.state in WAITING else row.state
     phase = "queued" if row.state == "pending_queue" else row.phase
     with conn.pipeline() as pipe:
         if state == "queued":
-            score = (row.config_json or {}).get("queue_time") or row.created_at.replace(tzinfo=timezone.utc).timestamp()
-            pipe.zadd(queue(device), {row.id: score})
+            pipe.zadd(queue(device), {row.id: queue_time(row)})
         else:
             pipe.zrem(queue(device), row.id)
         if state == "running":
@@ -66,7 +70,6 @@ def submit(db, row):
     key = row.id
     db.commit()
     if enabled():
-        from redis.exceptions import RedisError
         try:
             current = db.get(TrainingRun,key,with_for_update=True,populate_existing=True)
             sync(client(),current)
@@ -100,18 +103,58 @@ def resource_wait(device):
 
 
 def claim(db, device, conn):
+    try:
+        # Probe before acquiring SQL locks. A stalled socket must not hold up
+        # web requests to pause/cancel or the other device's training progress.
+        active_keys = conn.smembers("lamina:training:active:"+device)
+        return _claim(db, device, conn, active_keys)
+    except RedisError:
+        # Redis may have applied a partial update. Re-read the durable rows
+        # under lock before claiming anything, including on the next reconnect.
+        db.rollback()
+        return _claim(db, device, None, ())
+
+
+def _claim(db, device, conn, active_keys):
+    rows = list(db.scalars(select(TrainingRun).where(TrainingRun.state.in_((*WAITING, "running")))
+                           .order_by(TrainingRun.created_at,TrainingRun.id).with_for_update()
+                           .execution_options(populate_existing=True)))
+    pending = {r.id:r for r in rows if device_of(r)==device}
+    if any(r.state == "running" for r in pending.values()):
+        db.commit()
+        return None
+    if conn is None:
+        if pending:
+            log.warning("Redis unavailable, using locked SQL queue for %s", device)
+        order = sorted(pending, key=lambda key: (queue_time(pending[key]), key))
+    else:
+        order = _redis_order(db, device, conn, pending, active_keys)
+    first = next((pending[k] for k in order if k in pending),None)
+    if not first:
+        db.commit()
+        return None
+    reason = resource_wait(device)
+    for row in pending.values():
+        row.state = "queued"
+        row.phase = reason if row is first else "worker_busy"
+        if row is first and not reason:
+            row.state, row.phase = "running","train"
+            row.started_at, row.finished_at = utcnow(),None
+        if conn is not None:
+            sync(conn,row)
+    key = first.id if not reason else None
+    db.commit()
+    return key
+
+
+def _redis_order(db, device, conn, pending, active_keys):
     # One consumer per device. Repair pending submissions, evictions and stale cancellations.
-    for key in conn.smembers("lamina:training:active:"+device):
+    for key in active_keys:
         active = db.get(TrainingRun,key,with_for_update=True)
-        if active and active.state == "running":
-            return None
         if active:
             sync(conn,active)
         else:
             conn.srem("lamina:training:active:"+device,key)
-    rows = list(db.scalars(select(TrainingRun).where(TrainingRun.state.in_(WAITING))
-                           .order_by(TrainingRun.created_at,TrainingRun.id).with_for_update()))
-    pending = {r.id:r for r in rows if device_of(r)==device}
     for row in pending.values():
         sync(conn,row)
     order = conn.zrange(queue(device),0,-1)
@@ -121,20 +164,7 @@ def claim(db, device, conn):
             stale = db.get(TrainingRun,key)
             if stale:
                 sync(conn,stale)
-    first = next((pending[k] for k in order if k in pending),None)
-    if not first:
-        db.commit()
-        return None
-    reason = resource_wait(device)
-    for row in pending.values():
-        row.phase = reason if row is first else "worker_busy"
-        if row is first and not reason:
-            row.state, row.phase = "running","train"
-            row.started_at, row.finished_at = utcnow(),None
-        sync(conn,row)
-    key = first.id if not reason else None
-    db.commit()
-    return key
+    return order
 
 
 def finish(db, key, conn):
@@ -146,5 +176,8 @@ def finish(db, key, conn):
         db.commit()
     if row:
         row.phase = row.state
-        sync(conn,row)
         db.commit()
+        try:
+            sync(conn,row)
+        except RedisError:
+            log.warning("Training result saved in SQL; Redis sync deferred for %s", key)

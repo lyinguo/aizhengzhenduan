@@ -59,6 +59,63 @@ def test_redis_repair_admission_cancel_and_train(tmp_path,monkeypatch):
         assert not conn.scard("lamina:training:active:cpu")
 
 
+def test_redis_outage_keeps_device_gate_and_finishes_once(tmp_path, monkeypatch):
+    sessions, (key, _) = setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(training_worker, "SessionLocal", sessions)
+    monkeypatch.setattr(worker, "SessionLocal", sessions)
+    monkeypatch.setenv("TRAINING_REDIS_URL", "redis://127.0.0.1:1")
+    monkeypatch.setenv("TRAINING_MAX_CPU_PERCENT", "101")
+    monkeypatch.setenv("TRAINING_MIN_RAM_MB", "99999999")
+    loop = worker.WorkerLoop("isolated", "cpu")
+    with sessions() as db:
+        row = db.get(TrainingRun, key)
+        row.state = "queued"
+        row.config_json = {**row.config_json, "pause_requested": False, "epochs": 1}
+        queue.submit(db, row)
+        assert row.state == "pending_queue"
+        assert not training_worker.run_one(loop)
+        db.refresh(row)
+        assert row.phase == "memory_busy"
+        monkeypatch.setenv("TRAINING_MIN_RAM_MB", "1")
+        assert training_worker.run_one(loop)
+        db.refresh(row)
+        assert row.state == "succeeded", row.error_message
+        assert db.get(ModelVersion, row.model_version_id).weights_sha256
+        assert queue.claim(db, "cpu", queue.client()) is None
+        assert db.query(ModelVersion).count() == 1
+
+
+def test_reconnect_does_not_double_claim_or_resurrect_canceled(tmp_path, monkeypatch):
+    sessions, (key, _) = setup(tmp_path, monkeypatch)
+    monkeypatch.setenv("TRAINING_REDIS_URL", os.environ["TEST_TRAINING_REDIS"])
+    monkeypatch.setenv("TRAINING_MIN_RAM_MB", "1")
+    monkeypatch.setenv("TRAINING_MAX_CPU_PERCENT", "101")
+    live = queue.client()
+    monkeypatch.setenv("TRAINING_REDIS_URL", "redis://127.0.0.1:1")
+    offline = queue.client()
+    with sessions() as db:
+        first = db.get(TrainingRun, key)
+        first.state = "queued"
+        first.config_json = {**first.config_json, "queue_time": 1}
+        second = TrainingRun(name="next", model_id=first.model_id, dataset_id=first.dataset_id,
+                             config_json={**first.config_json, "queue_time": 2}, state="queued")
+        db.add(second)
+        db.commit()
+        queue.sync(live, first)
+        queue.sync(live, second)
+        assert queue.claim(db, "cpu", offline) == key
+        assert queue.claim(db, "cpu", live) is None
+        first.cancel_requested = True
+        db.commit()
+        queue.finish(db, key, offline)
+        assert first.state == "canceled"
+        assert queue.claim(db, "cpu", live) == second.id
+        assert live.hget(queue.status(key), "state") == "canceled"
+        assert not live.zcard(queue.queue("cpu"))
+        queue.finish(db, second.id, live)
+        assert not live.scard("lamina:training:active:cpu")
+
+
 def test_resource_gate_cpu_and_missing_gpu(monkeypatch):
     monkeypatch.setenv("TRAINING_MAX_CPU_PERCENT","0")
     assert queue.resource_wait("cpu")=="cpu_busy"
