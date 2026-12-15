@@ -176,3 +176,41 @@ def test_dedicated_small_analysis_worker_skips_large_jobs_and_keeps_roi(monkeypa
         assert worker.claim_job(db).id==small.id
         assert worker.claim_job(db).id==roi.id
         assert worker.claim_job(db) is None and large.state=='queued'
+
+
+def test_partition_count_is_checked_against_actual_model_and_scope(monkeypatch):
+    from types import SimpleNamespace
+    from app.models import lifecycle  # noqa: F401
+    from app.models.entities import MLModel, ModelVersion
+    from app.services import inference
+    monkeypatch.setattr(inference, 'active_deployment', lambda *args, **kwargs: SimpleNamespace(model_version_id='cls'))
+    engine=create_engine('sqlite://',connect_args={'check_same_thread':False},poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        actor=User(username='admin',password_hash='unused',is_superuser=True)
+        project=Project(name='QA')
+        db.add_all([actor, project, MLModel(id='m', key='c',name='c',task='classification')])
+        db.flush()
+        slide=Slide(project_id=project.id,name='fixture',state='ready',width0=256,height0=256)
+        db.add_all([slide, ModelVersion(id='cls',model_id='m',version='V1',source='trained',params_json={'patch_size_level0':64})])
+        db.commit()
+        app=FastAPI()
+        install_error_handlers(app)
+        app.include_router(jobs.router)
+        app.dependency_overrides[get_db]=lambda:db
+        app.dependency_overrides[get_current_user]=lambda:actor
+        with TestClient(app) as client:
+            url=f'/projects/{project.id}/slides/{slide.id}/jobs'
+            def submit(count, kind="tissue_semantic", **extra):
+                return client.post(url,json={"kind":kind, "params":{"partition_count":count}, **extra})
+            for count in (0, 17, 1.5, True, "9", None):
+                assert submit(count).status_code == 422
+            assert submit(3,kind="lung_segmentation").status_code == 422
+            assert submit(3,scope={"type":"rect","geometry":{"min_x":0,"min_y":0,"max_x":128,"max_y":128}}).status_code==422
+            for kind in ("tissue_semantic","tumor_heatmap"):
+                created=submit(7,kind)
+                assert created.status_code == 202, created.text
+                row=db.get(Job,created.json()["id"])
+                assert row.input_json["params"]["partition_count"] == 7
+                assert row.model_version_id == "cls"
+                assert "partition_count" not in submit(1,kind).json()["input"]["params"]

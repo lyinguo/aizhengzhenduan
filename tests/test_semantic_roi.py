@@ -94,3 +94,51 @@ def test_gpu_prefetch_propagates_read_failure_without_publishing(tmp_path, monke
     with pytest.raises(IOError, match="read failed"):
         semantic.run(ctx)
     assert not (tmp_path / "manifest.json").exists()
+
+
+def test_exact_partition_layout_and_read_limits():
+    from app.services.analysis.semantic_grid import partitions, read_windows, dimensions, limits
+    assert limits(*dimensions(101184, 74432, 64)) == (1850, 65536)
+    for cols, rows in [(1, 13), (13, 1), (7, 4), (2, 19), (12, 13)]:
+        for n in range(1, cols * rows + 1):
+            zones = list(partitions(cols, rows, n))
+            assert len(zones) == n
+            for parts in (zones, read_windows(cols, rows, 4, n)):
+                covered = np.zeros((rows, cols), dtype=int)
+                for x, y, w, h in parts:
+                    assert w > 0 and h > 0 and x+w <= cols and y+h <= rows
+                    if parts is not zones:
+                        assert w <= 4 and h <= 4
+                    covered[y:y+h, x:x+w] += 1
+                assert (covered == 1).all()
+
+
+def test_semantic_partition_reads_and_results(tmp_path, monkeypatch):
+    from PIL import Image
+    calls = []
+    class Reader:
+        def read_region(self, x, y, width, height, level):
+            calls.append((x, y, width, height))
+            yy, xx = np.indices((height, width))
+            return np.repeat((((yy+y)//16 + (xx+x)//16) % 2 * 120 + 40).astype(np.uint8)[:, :, None], 3, axis=2)
+    class Model:
+        device = "cuda"  # exercises scheduling only
+        def predict_proba(self, patches, batch_size):
+            return np.array([[.8,.2] if p[0,0,0] < 100 else [.2,.8] for p in patches])
+    monkeypatch.setattr(semantic, "get_reader", lambda _: Reader())
+    for mode in ["classes", "heatmap"]:
+        reference = None
+        for n in [None, 1, 7, 19]:
+            calls.clear()
+            directory = tmp_path / f"{mode}-{n}"
+            directory.mkdir()
+            ctx = AnalysisContext("job", "slide", Path("unused"), 499, 455, 9, None, None, directory,
+                params={"_classifier": Model(), "_labels": ["stroma","tumor"], "patch_size":16,
+                        **({"partition_count": n} if n else {})}, worker_name="test-owner")
+            output = semantic.run(ctx, mode)
+            assert len(calls) == output.summary["read_windows"] == output.summary["partition_count"] == (n or 1)
+            assert output.summary["tissue_cells"] == 32 * 29
+            mask = np.asarray(Image.open(directory/"overlay"/"4"/"0_0.png"))
+            if reference is None:
+                reference = mask
+            np.testing.assert_array_equal(mask, reference)

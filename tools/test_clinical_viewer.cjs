@@ -171,6 +171,31 @@ if(process.env.LIVE_MODEL_BINDINGS){
 }
 console.log('PASS: five fixed primary tabs, version-only selection, explicit whole-slide/version submission, busy progress and cancellation')
 
+for (const kindName of ['tissue_semantic','tumor_heatmap']){
+ slots=[]
+ const config={...kind,kind:kindName,current_model:{model_version_id:'installed-1'},model_versions:[{...kind.model_versions[0],patch_size_level0:64}]}
+ const panel=(extra={})=>walk(render({kinds:[config],defaultKind:kindName,slide:{id:'s',width:101184,height:74432},...extra}))
+ const field=()=>panel().find(e=>e.props['aria-label']==='整片分片数量')
+ const launch=()=>panel().find(e=>e.type===ui.Button)
+ assert.equal(field().props.value,1850)
+ for(const bad of ['0','1.5','65537','']){
+  field().props.onChange({target:{value:bad}})
+  assert.ok(launch().props.disabled)
+ }
+ field().props.onChange({target:{value:'105'}})
+ launch().props.onClick()
+ assert.equal(submissions.at(-1).params.partition_count,105)
+ panel().find(e=>e.type==='button'&&e.props.children[0]==='使用推荐值').props.onClick()
+ launch().props.onClick()
+ assert.ok(!('partition_count' in submissions.at(-1).params))
+ field().props.onChange({target:{value:'17'}})
+ panel().find(e=>e.props['aria-label']==='识别范围').props.onChange({target:{value:'rect'}})
+ const roi=panel({roi:{x:10,y:10,width:10,height:10}})
+ assert.ok(!roi.some(e=>e.props['aria-label']==='整片分片数量'))
+ roi.find(e=>e.type===ui.Button).props.onClick()
+ assert.ok(!('partition_count' in submissions.at(-1).params))
+}
+
 // Verify that the selected grid only travels with whole-slide lung jobs.
 {
  slots=[]

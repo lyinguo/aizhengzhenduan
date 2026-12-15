@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Play, Package, RefreshCw } from 'lucide-react'
 import { Button, Field, Select, Spinner } from '../components/ui'
-import { lungGrid, analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, savedAnalysisRegion, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
+import { classifierGrid, partitionLines, lungGrid, analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, savedAnalysisRegion, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
 import { savedResultLabel } from './overlayGeometry'
 import type { JobBrief, JobCreate, JobKindItem, JobResult, RoiRect, ViewerSlide } from './types'
 import { clinicalTask, modelCategory, modelLabel } from '../lib/clinicalPresentation'
@@ -78,7 +78,17 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
   const adaptive = runningPlan ? !!runningPlan.feature_mode : dynamic ?? !!savedPlan?.feature_mode
   const edge = runningPlan?.chunk_size ?? tileEdge ?? reference?.chunk_size ?? recommended
   const grid = tileControl ? lungGrid(slide, Number(edge), adaptive) : null
-  const issue = tileControl && !grid ? '分片边长须在 512 到 3072 像素之间，且为 16 的倍数'
+  const partitioned = scope === 'whole_slide' && (kind === 'tissue_semantic' || kind === 'tumor_heatmap')
+  const layout = classifierGrid(slide, selected?.patch_size_level0)
+  const [customCount, setCustomCount] = useState<string | null>(null)
+  useEffect(() => { setCustomCount(null) }, [kind, slide.id, selected?.model_version_id, result?.job_id])
+  const savedCount = !differentResult && result?.kind === kind ? result.summary?.partition_count : undefined
+  const live = pendingJob?.kind === kind && isAnalysisBusy(pendingJob)
+  const countText = live ? pendingJob.input?.params?.partition_count ?? layout.recommended
+    : customCount ?? savedCount ?? layout.recommended
+  const count = Number(countText)
+  const invalid = partitioned && (!Number.isInteger(count) || count < 1 || count > layout.maximum)
+  const issue = invalid ? '请输入范围内的整数分片数量' : tileControl && !grid ? '分片边长须在 512 到 3072 像素之间，且为 16 的倍数'
     : analysisIssue(current, region, slide, scope)
   const wholeSlideBlocked = scope === 'whole_slide' && Boolean(current && issue)
   const busy = creating || checkingJob || refreshingModels || isAnalysisBusy(pendingJob)
@@ -112,6 +122,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
     if (!reuse && !window.confirm(t('重新识别将新建任务，已有结果会保留。确认继续？'))) return
     onCreateJob({...analysisBody(kind, scope, region), reuse_existing:reuse, model_version_id:version || (multiple ? defaultVersion?.model_version_id : undefined),
       params:{model_environment:environment,whole_slide_streaming:scope==='whole_slide'&&Boolean(current?.supports_whole_slide_streaming),
+        ...(partitioned && count !== layout.recommended ? {partition_count:count} : {}),
         ...(grid ? {lung_tile_size:grid.step,lung_adaptive:adaptive} : {})}})
   }
   return <section id="model-analysis-controls" aria-label={t('模型识别控制栏')} className="space-y-3 border-b border-sand-300 bg-pine-50/60 p-3">
@@ -143,6 +154,27 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
         {t(creating ? '正在提交' : checkingJob ? '正在查询任务' : pendingJob?.state === 'cancel_requested' ? '取消中' : waitingDisk ? '等待磁盘空间' : isAnalysisBusy(pendingJob) ? '任务处理中' : wholeSlideBlocked ? '整片暂不可运行' : !result && (pendingJob?.lease_expired || pendingJob?.state === 'canceled') ? '重新识别' : startLabel)}
       </Button>
     </div>
+    {partitioned && <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-sand-300 bg-white px-3 py-2 text-xs text-ink-600">
+      <label className="flex items-center gap-2 font-medium text-pine-700">
+        {t('整片分片数量')}
+        <input aria-label={t('整片分片数量')} aria-invalid={invalid} type="number" min={1} max={layout.maximum} step={1}
+          value={countText} disabled={busy} onChange={event=>setCustomCount(event.target.value)}
+          className="w-24 rounded-md border border-sand-300 px-2 py-1.5" />
+        {t('片')}
+      </label>
+      <button type="button" className="text-pine-700 underline" disabled={busy}
+        onClick={()=>setCustomCount(String(layout.recommended))}>{t('使用推荐值')} · {number(layout.recommended)} {t('片')}</button>
+      <span className={invalid ? 'text-coral-600' : 'text-ink-500'}>1 – {number(layout.maximum)} {t('片')}</span>
+      {!invalid && count <= 4096 && <details className="text-pine-700">
+        <summary className="cursor-pointer">{t('分片预览')}</summary>
+        <svg role="img" aria-label={t('分片预览')} className="mt-2 max-h-36 w-52 rounded border border-sand-300"
+          viewBox={`0 0 ${slide.width} ${slide.height}`}>
+          {thumbnailUrl && <image href={thumbnailUrl} width={slide.width} height={slide.height} preserveAspectRatio="none" />}
+          <path d={partitionLines(layout,count)} fill="none" stroke="currentColor" strokeWidth={1} vectorEffect="non-scaling-stroke"/>
+        </svg>
+      </details>}
+      {!invalid && count < layout.recommended && <p className="w-full">{t('大分片会分批读取，模型识别尺度不变。')}</p>}
+    </div>}
     {tileControl && <details className="rounded-lg border border-sand-300 bg-white px-3 py-2 text-xs text-ink-600">
       <summary className="cursor-pointer font-medium text-pine-700">
         {t('整片分片')}{grid && grid.step !== recommended && <> {grid.step} px</>} · {t('推荐边长')} {recommended} px

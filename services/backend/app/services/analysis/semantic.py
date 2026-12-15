@@ -23,6 +23,7 @@ from app.services.analysis.base import (
     roi_mask_grid,
     write_json,
 )
+from app.services.analysis.semantic_grid import choose_downsample, dimensions, limits, read_windows
 from app.services.model_zoo import ClassifierBundle
 from app.services.synthetic import CLASS_COLORS
 from app.services.slide_io import get_reader
@@ -46,21 +47,6 @@ def _color_for(label: str, idx: int) -> str:
     return CLASS_COLORS.get(label) or FALLBACK_COLORS[idx % len(FALLBACK_COLORS)]
 
 
-def choose_downsample(
-    width0: int, height0: int, max_cells: int = 40_000, min_ds: int = 16, patch_size: int | None = None
-) -> float:
-    """选择分析网格下采样倍数。
-
-    patch_size 显式指定时直接使用（应与训练图块尺寸一致），否则按网格单元上限自适应。
-    """
-    if patch_size:
-        return float(patch_size)
-    ds = float(min_ds)
-    while (width0 / ds) * (height0 / ds) > max_cells:
-        ds *= 2
-    return ds
-
-
 def _is_background(patch: np.ndarray) -> bool:
     arr = patch.astype(np.float32)
     return bool(arr.mean() > 238 and arr.std() < 12)
@@ -81,8 +67,12 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
         int(ctx.params.get("max_cells", 40_000)),
         patch_size=patch_size,
     )
-    grid_w = int(math.ceil(ctx.width0 / ds))
-    grid_h = int(math.ceil(ctx.height0 / ds))
+    grid_w, grid_h, block = dimensions(ctx.width0, ctx.height0, ds)
+    recommended, maximum = limits(grid_w, grid_h, block)
+    count = ctx.params.get("partition_count")
+    if count is not None and (ctx.roi or type(count) is not int or not 1 <= count <= maximum):
+        raise ValueError("无效的整片分片数量")
+    windows = list(read_windows(grid_w, grid_h, block, count))
     bounds = roi_bounds(ctx.roi, ctx.width0, ctx.height0)
     valid = roi_mask_grid(ctx.roi, grid_w, grid_h, ds, bounds)
     if not valid.any():
@@ -90,18 +80,15 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
 
     # Bound native reads and omit blocks outside the requested ROI. A small ROI
     # must not stream every level-0 pixel of a multi-gigapixel slide.
-    block = max(1, min(32, int(4096 / ds)))
     class_grid = np.zeros((grid_h, grid_w), dtype=np.uint8)
     prob_grid = np.zeros((grid_h, grid_w), dtype=np.uint8)
     t0 = time.monotonic()
-    total_blocks = int(math.ceil(grid_w / block) * math.ceil(grid_h / block))
+    total_blocks = len(windows)
     positive_idx = labels.index(positive_label) + 1 if positive_label in labels else 1
 
-    def prepare(gx: int, gy: int):
+    def prepare(gx: int, gy: int, w: int, h: int):
         if ctx.cancelled():
             raise RuntimeError("CANCELLED")
-        w = min(block, grid_w - gx)
-        h = min(block, grid_h - gy)
         ys, xs = np.nonzero(valid[gy : gy + h, gx : gx + w])
         if not len(xs):
             return [], []
@@ -133,9 +120,8 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
     if bundle.device == "cuda" and not ctx.roi and total_blocks >= 8 and ctx.worker_name != "local":
         import shutil
         from . import cooperative
-        cols = math.ceil(grid_w / block)
         def prepare_index(index):
-            return prepare(index % cols * block, index // cols * block)
+            return prepare(*windows[index])
 
         def predict_group(group):
             start, end = group * 4, min(group * 4 + 4, total_blocks)
@@ -154,7 +140,7 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
         groups = math.ceil(total_blocks / 4)
         with ThreadPoolExecutor(max_workers=1) as io:
             cooperative.process(ctx, groups, predict_group,
-                                [mode, labels, model_info.get("weights_sha256"), grid_w, grid_h, ds, positive_idx])
+                                [mode, labels, model_info.get("weights_sha256"), grid_w, grid_h, ds, positive_idx, count])
         if ctx.assisting:
             return
         root = ctx.artifact_dir / "blocks"
@@ -169,7 +155,7 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
                 prob_grid[y,x] = probability
         shutil.rmtree(root)
 
-    blocks = ((gx, gy) for gy in range(0, grid_h, block) for gx in range(0, grid_w, block))
+    blocks = iter(windows)
     prefetch = bundle.device == "cuda" and total_blocks > 1 and not gpu_blocks
     with (ThreadPoolExecutor(max_workers=1) if prefetch else nullcontext()) as pool:
         pending = None
@@ -258,6 +244,9 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
         "elapsed_seconds": round(time.monotonic() - t0, 3),
         "note": "分类结果由图块模型在分析网格上推理得到，网格越粗估计越粗略。",
     }
+    if not ctx.roi:
+        summary["partition_count"] = count or recommended
+        summary["read_windows"] = total_blocks
     if gpu_blocks:
         summary["gpu_blocks"] = gpu_blocks
     if (model_info.get("training_data") or {}).get("demo_only"):

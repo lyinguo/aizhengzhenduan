@@ -203,6 +203,12 @@ def create_job(
 
     scope = _resolve_scope(db, slide, payload.scope)
     from app.services.wsi_streaming import lung_options
+    if "partition_count" in payload.params:
+        if (payload.kind not in NEEDS_CLASSIFIER or scope["type"] != "whole_slide"
+                or "patch_size" in payload.params or "max_cells" in payload.params):
+            raise AppError("INVALID_PARAMETER", "仅整片组织分析和肿瘤热图可设置分片数量，不能同时更改分类尺度", 422)
+        if type(payload.params["partition_count"]) is not int or payload.params["partition_count"] < 1:
+            raise AppError("INVALID_PARAMETER", "分片数量须为正整数", 422)
     lung_params = lung_options(payload.kind, settings.wsi_streaming_enabled and scope["type"] == "whole_slide", payload.params)
     for key in ("lung_tile_size", "lung_adaptive"):
         payload.params.pop(key, None)
@@ -273,6 +279,20 @@ def create_job(
         if deployment is None:
             raise AppError("MODEL_NOT_DEPLOYED", "尚无已部署的分类模型，请先在模型管理中部署", 503)
         payload.model_version_id=deployment.model_version_id
+
+    if "partition_count" in payload.params:
+        from app.services.analysis.semantic_grid import choose_downsample, dimensions, limits
+        version = db.get(ModelVersion, payload.model_version_id)
+        if not version:
+            raise AppError("MODEL_NOT_DEPLOYED", "分类模型版本不可用", 422)
+        ds = choose_downsample(slide.width0, slide.height0, patch_size=(version.params_json or {}).get("patch_size_level0"))
+        recommended, maximum = limits(*dimensions(slide.width0, slide.height0, ds))
+        count = payload.params["partition_count"]
+        if count > maximum:
+            raise AppError("INVALID_PARAMETER", f"当前图片最多可分为 {maximum} 片", 422)
+        if count == recommended:
+            # Preserve old request hashes and the default block layout.
+            payload.params.pop("partition_count")
 
     if payload.kind == "nuclei_segmentation" and not streaming_plan:
         area = _roi_pixel_area(scope) or slide.width0 * slide.height0
@@ -746,6 +766,14 @@ def list_kinds(
     require_project_access(project_id, db, user)
     from app.services.model_releases import analysis_options
     options = analysis_options(db, model_environment) if model_environment else {}
+    from app.models.entities import ModelVersion
+    choices = [v for key in NEEDS_CLASSIFIER for v in options.get(key, {}).get("model_versions", [])]
+    if choices:
+        sizes = {vid: (params or {}).get("patch_size_level0") for vid, params in db.execute(
+            select(ModelVersion.id, ModelVersion.params_json).where(
+                ModelVersion.id.in_([v["model_version_id"] for v in choices])))}
+        for item in choices:
+            item["patch_size_level0"] = sizes.get(item["model_version_id"])
     routes = gpu_routes(db)
     scope_notes = {
         "tissue_semantic": "当前为已部署图块分类器，不能等同于跨器官18类逐像素分割；需按训练标签解释。",

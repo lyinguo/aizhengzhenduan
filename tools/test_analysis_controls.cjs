@@ -106,3 +106,14 @@ assert.equal(logic.lungGrid(lungShape,2032,false).scale,1)
 assert.equal(logic.lungGrid({width:530,height:250},undefined,true).recommended,544)
 assert.equal(logic.lungGrid({width:530,height:250},undefined,true).scale,1)
 for(const bad of [0,511,521,3073,512.5,NaN]) assert.equal(logic.lungGrid(lungShape,bad,true),null)
+
+const tissueGrid=logic.classifierGrid(lungShape,64)
+assert.deepEqual([tissueGrid.cols,tissueGrid.rows,tissueGrid.recommended],[1581,1163,1850])
+for(const n of [1,7,100,1850,2001])assert.equal((logic.partitionLines(tissueGrid,n).match(/M/g)||[]).length,n-1)
+for(const key of ['tissue_semantic','tumor_heatmap']){
+ const item={...fine,kind:key,model_versions:[{...fine.model_versions[0],patch_size_level0:64}]}
+ const html=page(item,{id:'whole',...lungShape})
+ assert.match(html,/aria-label="整片分片数量"[^>]*value="1850"/)
+ assert.match(html,/使用推荐值 · 1,850 片/)
+ assert.doesNotMatch(html,/动态特征下采样/)
+}

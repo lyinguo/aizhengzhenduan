@@ -97,3 +97,34 @@ export function lungGrid(slide: Pick<ViewerSlide, 'width' | 'height'>, edge?: nu
   const scale = !adaptive ? 1 : span >= 1536 ? 4 : span >= 512 ? 2 : 1
   return { step, recommended, cols, rows, count: cols * rows, scale, window: 128 * scale }
 }
+
+
+// Mirror semantic_grid.py. Count controls work regions, never the trained classifier scale.
+export function classifierGrid(slide: Pick<ViewerSlide, 'width'|'height'>, patch?: number | null) {
+  let ds = patch || 16
+  if (!patch) while ((slide.width / ds) * (slide.height / ds) > 40000) ds *= 2
+  const cols = Math.ceil(slide.width / ds), rows = Math.ceil(slide.height / ds)
+  const block = Math.max(1, Math.min(32, Math.floor(4096 / ds)))
+  const recommended = Math.ceil(cols / block) * Math.ceil(rows / block)
+  return { cols, rows, ds, block, recommended, maximum: Math.min(cols * rows, Math.max(65536, recommended)) }
+}
+
+export function partitionLines(grid: ReturnType<typeof classifierGrid>, count: number) {
+  const { cols, rows, ds, block, recommended } = grid
+  if (!Number.isInteger(count) || count < 1 || count > grid.maximum || count > 4096) return ''
+  const standard = count === recommended
+  const bands = standard ? Math.ceil(rows / block)
+    : Math.max(Math.ceil(count / cols), Math.min(rows, count, Math.round(Math.sqrt(count * rows / cols))))
+  const lines: string[] = []
+  for (let i=0; i<bands; i++) {
+    const top = standard ? i * block : Math.floor(i * rows / bands)
+    const bottom = standard ? Math.min(rows, top + block) : Math.floor((i+1) * rows / bands)
+    const across = standard ? Math.ceil(cols / block) : Math.floor(count / bands) + Number(i < count % bands)
+    if (top) lines.push('M0 ' + top*ds + 'H' + cols*ds)
+    for (let j=1; j<across; j++) {
+      const x = standard ? j*block : Math.floor(j*cols/across)
+      lines.push('M' + x*ds + ' ' + top*ds + 'V' + bottom*ds)
+    }
+  }
+  return lines.join('')
+}

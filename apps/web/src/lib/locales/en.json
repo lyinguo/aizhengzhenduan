@@ -1,4 +1,8 @@
 {
+  "整片分片数量": "Whole-slide partition count",
+  "片": "parts",
+  "请输入范围内的整数分片数量": "Enter a whole number within the partition range",
+  "大分片会分批读取，模型识别尺度不变。": "Large partitions are read in batches at the same classification scale.",
   "整片分片": "Whole-slide tiling",
   "推荐边长": "Recommended edge",
   "块": "tiles",

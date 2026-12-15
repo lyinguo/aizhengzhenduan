@@ -201,7 +201,7 @@ export interface JobKindItem {
   needs_classifier: boolean
   model_environment?: 'portal_demo' | 'production'
   current_model?: {model_version_id:string;model_name:string;version:string} | null
-  model_versions?: Array<{model_version_id:string;number?:string|null;model_name:string;version:string;weights_sha256:string;origin?:string;state?:string;environment?:'production'|'portal_demo';training_name?:string|null}>
+  model_versions?: Array<{model_version_id:string;patch_size_level0?:number|null;number?:string|null;model_name:string;version:string;weights_sha256:string;origin?:string;state?:string;environment?:'production'|'portal_demo';training_name?:string|null}>
   supports_roi: boolean
   scope_note?: string
   available_devices?: string[]
@@ -222,7 +222,7 @@ export interface JobBrief {
   id: string
   slide_id?: string
   created_at?: string
-  input?: { roi?: Record<string, any>; scope?: Record<string, any>
+  input?: { roi?: Record<string, any>; scope?: Record<string, any>; params?: {partition_count?:number}
     streaming_plan?: { chunk_size?: number; feature_mode?: string; feature_downsample?: number }
   }
   kind: string
