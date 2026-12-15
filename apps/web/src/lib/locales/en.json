@@ -1489,7 +1489,7 @@
   "张示例": "examples",
   "模型清单不完整": "Incomplete model list",
   "正在读取模型版本…": "Loading model versions…",
-  "全部模型与版本": "All models and versions",
+  "选择要检查的模型类别": "Choose a category to check",
   "加载验证通过": "Load verified",
   "服务可用": "Service available",
   "按需加载": "On demand",

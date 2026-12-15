@@ -34,7 +34,8 @@ const rows=[{id:'passed',model_version_id:'custom-v1',state:'passed',result:{met
 function view(file,location,state,params={}){
  let i=0
  const component=compile('apps/web/src/pages/console/'+file+'.tsx',{
-  ...helpers,react:{...React,useEffect:()=>{},useState:v=>[state[i++]??v,()=>{}]},'react-router-dom':{...router,useParams:()=>params},
+  ...helpers,react:{...React,useEffect:()=>{},useState:v=>[state[i++]??v,()=>{}]},'react-router-dom':{...router,useParams:()=>params,
+    Navigate:({to,replace})=>React.createElement('a',{href:to,'data-replace':replace})},
   '../../lib/api':{api:{trainingSnapshot:()=>undefined}},'../../lib/i18n':i18n,'../../lib/releaseSteps':steps,
   '../../components/portal/ModelShowcase': {ModelShowcase:()=>React.createElement('div',null,'model-cards')},
   '../../components/ui':compile('apps/web/src/components/ui.tsx',{'../lib/i18n':i18n}),
@@ -288,9 +289,27 @@ assert.match(trace,/模型技术信息/)
 assert.doesNotMatch(trace,/管理模型|\/console\/catalog\//)
 const library = view('ModelCatalogPage','/console/catalog',{})
 assert.match(library,/model-cards[\s\S]*模型登记与技术检查/)
-assert.doesNotMatch(library,/检查模型|全部模型与版本|版本与训练追溯/)
+assert.match(library,/href="\/console\/model-versions"[^>]*>模型版本管理/)
+assert.doesNotMatch(library,/检查模型|全部模型与版本|版本与训练追溯|view=all/)
+const oldLink = view('ModelCatalogPage','/console/catalog?view=all',{})
+assert.match(oldLink,/href="\/console\/model-versions" data-replace="true"/)
+assert.doesNotMatch(oldLink,/model-cards|技术检查/)
+const filteredLink = view('ModelCatalogPage','/console/catalog?view=all&kind=tumor_heatmap&model_id=custom',{})
+assert.match(filteredLink,/model-versions\?kind=tumor_heatmap&amp;model_id=custom/)
+const records = [{...catalog[1],family:{role:'custom',index:1},name:'科室模型 A'},
+  {...catalog[0],family:{role:'preset',index:1}},
+  {...catalog[0],kind:'fine_tissue',id:'fine'},{...catalog[1],kind:'lung_segmentation',id:'lung'}]
+const recordsState = {0:true,1:records,2:records,6:false}
+const unselected = view('ModelCatalogPage','/console/catalog',recordsState)
+assert.doesNotMatch(unselected,/检查模型|全部类别|view=all/)
+const tissueChecks = view('ModelCatalogPage','/console/catalog?kind=tissue_semantic',recordsState)
+assert.match(tissueChecks,/model_id=base/)
+assert.match(tissueChecks,/model_id=fine/)
+assert.doesNotMatch(tissueChecks,/model_id=lung/)
+assert.match(tissueChecks,/组织分析 · 预置模型[\s\S]*组织分析 · <span translate="no">科室模型 A<\/span>/)
+assert.doesNotMatch(tissueChecks,/自定义模型 1/)
 const technical = view('ModelCatalogPage','/console/catalog/custom',{1:catalog},{modelId:'custom'})
 assert.match(technical,/检查模型/)
 assert.match(technical,/model-versions\?model_id=custom/)
-assert.doesNotMatch(technical,/版本与训练追溯|model_id=base/)
+assert.doesNotMatch(technical,/版本与训练追溯|model_id=base|view=all/)
 console.log('PASS: one version view resolves cross-model lineage and keeps technical checks in the library')

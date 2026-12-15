@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { ModelShowcase } from '../../components/portal/ModelShowcase'
-import { clinicalTask, trainingLabel, modelLabel } from '../../lib/clinicalPresentation'
+import { clinicalTask, compareFamilies, trainingLabel, modelCategory, modelLabel, presetTitles } from '../../lib/clinicalPresentation'
 import { lifecycleState } from '../../lib/lifecycleState'
 import { evaluationUrl } from '../../lib/evaluationSelection'
 import { api } from '../../lib/api'
@@ -13,12 +13,22 @@ export default function ModelCatalogPage() {
   const { modelId } = useParams()
   const [search] = useSearchParams()
   const requestedKind = search.get('kind') || ''
-  const requested = !!modelId || !!requestedKind || search.get('view') === 'all'
+  const requested = !!modelId || !!requestedKind
   const [expanded, setExpanded] = useState(requested)
   useEffect(() => { setExpanded(requested) }, [modelId, requestedKind, requested])
+  // Older bookmarks used the technical registry as a second version browser.
+  if (!modelId && search.get('view') === 'all') {
+    const filters = new URLSearchParams(search)
+    filters.delete('view')
+    return <Navigate replace to={'/console/model-versions' + (filters.size ? '?' + filters : '')} />
+  }
   return (
     <div className="space-y-5">
-      <h1 className="text-2xl font-semibold">{t('预置模型库')}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">{t('预置模型库')}</h1>
+        <Link className="rounded-lg border border-sand-300 bg-white px-3 py-2 text-sm font-medium text-pine-700 hover:border-pine-600"
+          to="/console/model-versions">{t('模型版本管理')}</Link>
+      </div>
       <ModelShowcase manage />
       <details open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}
         className="rounded-xl border border-sand-300 bg-white p-4">
@@ -73,9 +83,14 @@ function CatalogRecords({ modelId, requestedKind }: { modelId?: string; requeste
     }
   }
   const input = 'rounded-lg border border-sand-300 bg-white p-2 text-sm'
+  const groups = new Set([...Object.keys(presetTitles), ...items.map(m => modelCategory(m.kind))])
+  const selectedGroup = modelCategory(requestedKind)
+  const visible = items
+    .filter(m => modelId ? m.id === modelId : selectedGroup && modelCategory(m.kind) === selectedGroup)
+    .sort(compareFamilies)
   return (
     <div className="mt-4 space-y-4">
-      {modelId && <Link className="text-sm text-pine-700" to="/console/catalog?view=all">{t('全部类别')}</Link>}
+      {modelId && <Link className="text-sm text-pine-700" to="/console/catalog">‹ {t('预置模型库')}</Link>}
       {error ? <ErrorNotice error={error} /> : null}
       {loading && <p role="status" className="text-sm text-ink-500">{t('加载中…')}</p>}
       {!modelId && !loading ? (
@@ -126,26 +141,29 @@ function CatalogRecords({ modelId, requestedKind }: { modelId?: string; requeste
         <select
           className={input}
           aria-label={t('筛选功能类别')}
-          value={requestedKind}
+          value={selectedGroup}
           onChange={(e) => {
-            setSearch(e.target.value ? { kind: e.target.value } : { view: 'all' }, { replace: true })
-            setKind(e.target.value || 'tissue_semantic')
+            setSearch({ kind: e.target.value }, { replace: true })
+            setKind(e.target.value)
           }}
         >
-          <option value="">{t('全部类别')}</option>
-          {categories.map((c) => (
-            <option key={c.kind} value={c.kind}>
-              {clinicalTask(c.kind, t)}
+          <option value="" disabled>{t('选择要检查的模型类别')}</option>
+          {[...groups].map(group => (
+            <option key={group} value={group}>
+              {clinicalTask(group, t)}
             </option>
           ))}
         </select>
       ) : null}
-      {items
-        .filter((m) => (!modelId || m.id === modelId) && (!requestedKind || m.kind === requestedKind))
-        .map((model) => (
+      {!loading && !error && (modelId || selectedGroup) && !visible.length && (
+        <p role="status" className="text-sm text-ink-500">{t('暂无记录')}</p>
+      )}
+      {visible.map((model) => (
           <details className="space-y-3 border-t border-sand-200 pt-3 text-sm" key={model.id} open={!!modelId}>
-            <summary className="cursor-pointer font-medium">
-              {trainingLabel(model.kind, model.family, t)} · {model.versions.length} {t('个版本')}
+            <summary className="cursor-pointer break-words font-medium">
+              {model.family?.role === 'custom' && model.name?.trim()
+                ? <>{clinicalTask(model.kind, t)} · <span translate="no">{model.name}</span></>
+                : trainingLabel(model.kind, model.family, t)} · {model.versions.length} {t('个版本')}
             </summary>
             <div className="space-y-2 text-ink-500">
               <p translate="no">{model.name} · {model.adapter}</p>
