@@ -15,8 +15,19 @@ for(const kind of ['tissue_semantic','tumor_heatmap','fine_tissue','lung_segment
 }
 for(const kind of ['nuclei_segmentation','virtual_shg','virtual_her2']){
  assert.equal(steps.canAnalyze(kind),false)
- assert.equal(steps.pendingRelease({kind,state:'listed'}),true)
+ assert.equal(steps.pendingRelease({kind,state:'listed'}),false)
+ assert.equal(steps.releaseAction({kind,state:'listed'}),'publish')
 }
+const requested={id:'new',state:'pending_review',number:'V2'}
+const afterCreate=steps.mergeRelease([{id:'other',state:'approved'}],requested)
+assert.equal(afterCreate.filter(steps.pendingRelease).length,2)
+const checked=steps.mergeRelease(afterCreate,{id:'new',checks:{preflight:{api_smoke:true}}})
+assert.equal(checked[0].number,'V2')
+assert.equal(steps.releaseAction(checked[0]),'approve')
+const listed=steps.mergeRelease(checked,{id:'new',state:'listed'})
+assert.equal(listed.length,2)
+assert.equal(listed.filter(steps.pendingRelease).length,1)
+assert.equal(steps.releaseAction(listed[0]),'publish')
 const model = {name:'模型 A',kind:'tissue_semantic',versions:[
  {id:'a',weights_state:'verified-local',version:'v2',number:'V6',training_name:'test-v1'}, {id:'b',weights_state:'missing'},
  {id:'c',weights_state:'verified-local',status:'archived'}]}

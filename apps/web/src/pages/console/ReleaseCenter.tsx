@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api } from '../../lib/api'
+import { api, apiFetch } from '../../lib/api'
 import { Button, Card, ErrorNotice, Modal, SectionTitle, Tabs } from '../../components/ui'
 import { formatDateTime } from '../../components/console/data-format'
 import { t, useI18n } from '../../lib/i18n'
@@ -14,6 +14,7 @@ import {
   coreKinds,
   demoOnly,
   canAnalyze,
+  mergeRelease,
   pendingRelease,
   releaseAction,
 } from '../../lib/releaseSteps'
@@ -56,10 +57,11 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
   const [message, setMessage] = useState('')
   const [confirm, setConfirm] = useState(false)
 
+  const fetchReleases = () => apiFetch<any>('/lifecycle/releases', { cache: 'no-store' })
   const load = async () => {
     setRefreshing(true)
     try {
-      const releases = await api.get<any>('/lifecycle/releases')
+      const releases = await fetchReleases()
       setData({ ...releases, models: [], evaluations: [], loaded: false })
     } finally {
       setRefreshing(false)
@@ -82,6 +84,31 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
       active = false
     }
   }, [tab, data])
+  // Reconcile other windows without racing a submission or changing an open confirmation.
+  useEffect(() => {
+    if (busy || refreshing || confirm || !data || tab === 'apply') return
+    let live = true
+    let reading = false
+    const sync = async () => {
+      if (reading || document.hidden) return
+      reading = true
+      try {
+        const snapshot = await fetchReleases()
+        if (live) setData((old: any) => ({ ...old, ...snapshot }))
+      } catch (e) {
+        if (live) setError(e)
+      } finally {
+        reading = false
+      }
+    }
+    const timer = tab === 'todo' ? window.setInterval(sync, 10000) : undefined
+    window.addEventListener('focus', sync)
+    return () => {
+      live = false
+      window.clearInterval(timer)
+      window.removeEventListener('focus', sync)
+    }
+  }, [busy, refreshing, confirm, tab, !!data])
   const reset = () => {
     setSelected('')
     setConfirm(false)
@@ -128,6 +155,14 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
   const next = releaseAction(detail, activeId)
   const prior = detail?.previous_release_id && allRows.find((r) => r.id === detail.previous_release_id)
   const actionText = next === 'publish' ? (demo ? '切换门户演示' : '设为正式分析默认版本') : next ? actionName[next] : ''
+  const remember = (row: any) =>
+    setData((old: any) => ({ ...old, items: mergeRelease(old.items, row) }))
+  const check = async (row: any) => {
+    setMessage('正在加载模型并试运行…')
+    const preflight = await api.post<any>('/lifecycle/releases/' + row.id + '/check', {})
+    remember({ ...row, checks: { ...row.checks, preflight } })
+    setMessage(preflight.api_smoke ? '检查通过，请审核。' : '检查未通过，请重试。')
+  }
   const act = async (fn: () => Promise<void>) => {
     if (disabled) return
     setBusy(true)
@@ -137,14 +172,12 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
     try {
       await fn()
     } catch (e) {
+      setMessage('')
       setError(e)
+      // A failed listing can have committed an approval or a failed record.
+      // Keep the last acknowledged row visible even if the follow-up GET fails.
+      await load().catch(() => undefined)
     } finally {
-      try {
-        await load()
-      } catch (e) {
-        setError(e)
-        setData(null)
-      }
       setBusy(false)
     }
   }
@@ -159,24 +192,34 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
         environment,
         notes,
       })
+      const created = { number: target.number, family: target.family, ...row }
+      remember(created)
       show('todo', row.id)
-      setMessage('已创建申请，请检查模型。')
       setNotes('')
+      await check(created)
     })
   const perform = () =>
     void act(async () => {
       if (!next || !detail) return
-      await api.post('/lifecycle/releases/' + detail.id + '/' + next, actionBody(next, binding?.generation || 0))
-      setMessage(
-        {
-          check: '检查通过，请核对申请后审核。',
-          approve: '审核通过，可以上架。',
-          list: canAnalyze(detail.kind) ? '已上架，可在切片分析中选用。默认版本未改变。' : '已上架，默认版本未改变。',
-          publish: '切换成功',
-          rollback: '已恢复上一版本',
-        }[next],
-      )
-      if (next === 'publish' || next === 'rollback' || (next === 'list' && canAnalyze(detail.kind))) setTab('history')
+      if (next === 'check') return check(detail)
+      const path = '/lifecycle/releases/' + detail.id + '/'
+      if (next === 'approve') {
+        setMessage('正在审核…')
+        const approved = await api.post<any>(path + 'approve', {})
+        remember(approved)
+        if (approved.state !== 'approved') return
+      }
+      const step = next === 'approve' ? 'list' : next
+      if (step === 'list') setMessage('正在验证并上架…')
+      const updated = await api.post<any>(path + step, actionBody(step, binding?.generation || 0))
+      remember(updated)
+      setTab('history')
+      if (step === 'list') {
+        setMessage('已上架，默认版本未改变。')
+      } else {
+        await load()
+        setMessage(step === 'publish' ? '切换成功' : '已恢复上一版本')
+      }
     })
   const rows = tab === 'todo' ? todo : history
   const named = (row: any) => title(row, row.kind || detail?.kind || target?.kind)
@@ -292,15 +335,12 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
               </Button>
             )}
           </div>
-          <p className="text-sm text-ink-500">{t(demo
-            ? '上架不会切换门户演示。组织分析、肿瘤分析可在切片中试用上架版本。'
-            : '上架不会改变默认模型。仅在需要更改后续任务的默认选择时设置默认版本。')}</p>
           {message && (
             <p role="status" className="text-sm text-pine-700">
               {t(message)}
             </p>
           )}
-          {busy && <p role="status">{t('正在处理，请稍候…')}</p>}
+          {busy && !message && <p role="status">{t('正在处理，请稍候…')}</p>}
           {tab === 'current' && (
             <Card>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -428,11 +468,8 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
                             disabled={disabled || (demo && !slides.some((s) => s.id === (slide || slides[0]?.id)))}
                             onClick={create}
                           >
-                            {t('提交上架申请')}
+                            {t('提交上架申请并检查')}
                           </Button>
-                          <p className="text-xs text-ink-500">
-                            {t('申请后需检查、审核和上架。上架不会更改默认版本。')}
-                          </p>
                         </>
                       )}
                     </>
@@ -459,10 +496,9 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
                 </p>
               )}
               {detail.checks?.verified_generation && <p>{t('切换验证通过')}</p>}
-              {next === 'check' && <p>{t('用保留样本检查模型能否加载并完成一次分析。')}</p>}
-              {next === 'approve' && <p>{t('模型检查通过。请审核评估结果和使用授权。')}</p>}
+              {!busy && next === 'check' && <p>{t('用保留样本检查模型能否加载并完成一次分析。')}</p>}
+              {next === 'approve' && !message && <p>{t('请核对评估结果和使用授权。')}</p>}
               {next === 'list' && <p>{t('上架会再次检查模型，当前版本保持不变。')}</p>}
-              {next === 'publish' && canAnalyze(detail.kind) && <p>{t('仅用于本次识别，请点“用于切片分析”，无需切换默认版本。')}</p>}
               <div className="flex flex-wrap items-center gap-4">
                 {['listed', 'published'].includes(detail.state) && canAnalyze(detail.kind) && (
                   <Link
@@ -514,7 +550,7 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
                 </p>
                 {next === 'approve' ? (
                   <p className="my-3">
-                    {t('确认审核通过')} · {named(detail)}
+                    {named(detail)} · {t('已核对评估结果和使用授权。上架后保留当前默认版本。')}
                   </p>
                 ) : (
                   <div className="my-3 space-y-2">
@@ -541,7 +577,7 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
               </Modal>
             </Card>
           )}
-          {['todo', 'history'].includes(tab) && (
+          {['todo', 'history'].includes(tab) && (!detail || rows.length > 1) && (
             <Card className="space-y-2 text-sm">
               <h2 className="font-semibold">{t(tab === 'todo' ? '待处理申请' : '发布记录')}</h2>
               {!rows.length && (

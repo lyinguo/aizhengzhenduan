@@ -2,7 +2,7 @@
 export const demoOnly = (kind: string) => ['virtual_shg', 'virtual_her2', 'nuclei_segmentation'].includes(kind)
 export const canAnalyze = (kind: string) => ['tissue_semantic', 'tumor_heatmap', 'fine_tissue', 'lung_segmentation'].includes(kind)
 export const pendingRelease = (row: any) =>
-  ['pending_review', 'approved'].includes(row.state) || (row.state === 'listed' && !canAnalyze(row.kind))
+  ['pending_review', 'approved'].includes(row.state)
 export const coreKinds = ['tissue_semantic', 'virtual_shg', 'nuclei_segmentation', 'virtual_her2', 'tumor_heatmap']
 
 export function latestResults(rows: any[]) {
@@ -41,6 +41,14 @@ export function candidates(models: any[], evaluations: any[], environment: strin
         (environment === 'portal_demo' || !demoOnly(v.kind)),
     )
 }
+// POST responses lack the display metadata that the history endpoint adds.
+export function mergeRelease(rows: any[], row: any) {
+  const found = rows.find((item) => item.id === row.id)
+  return found
+    ? rows.map((item) => item.id === row.id ? { ...item, ...row } : item)
+    : [row, ...rows]
+}
+
 export function releaseAction(row: any, currentId?: string) {
   if (!row) return null
   if (row.state === 'pending_review') return row.checks?.preflight?.api_smoke ? 'approve' : 'check'
@@ -51,7 +59,7 @@ export function releaseAction(row: any, currentId?: string) {
 }
 export const actionName = {
   check: '检查模型',
-  approve: '审核通过',
+  approve: '审核并上架',
   list: '上架模型',
   publish: '切换版本',
   rollback: '恢复上一版本',
