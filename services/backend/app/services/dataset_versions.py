@@ -22,10 +22,44 @@ def sha(path):
         for chunk in iter(lambda:f.read(1024*1024),b''):h.update(chunk)
     return h.hexdigest()
 def canonical(value):return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':'))
-def root_for(dataset_id):
-    root=get_settings().datasets_path.resolve(); target=(root/dataset_id).resolve()
-    if target.parent!=root:raise AppError('INVALID_PATH','非法数据集路径',422)
+# Names and versions can be edited or contain path separators. Only server IDs
+# and fixed model families may determine where imported files are stored.
+DATASET_FOLDERS = {
+    'tissue_semantic': 'tissue', 'fine_tissue': 'tissue', 'tissue_mask': 'tissue',
+    'virtual_shg': 'shg', 'nuclei_segmentation': 'nuclei', 'virtual_her2': 'her2',
+    'tumor_heatmap': 'tumor', 'lung_segmentation': 'tumor',
+    'patch_index': 'patch_index', 'similar_patches': 'similar_patches',
+}
+
+
+def root_for(dataset_id, kind):
+    root = get_settings().datasets_path.resolve()
+    folder = DATASET_FOLDERS.get(kind)
+    if (not folder or not dataset_id or dataset_id in {'.', '..', *DATASET_FOLDERS.values()}
+            or '/' in dataset_id or '\\' in dataset_id or ':' in dataset_id):
+        raise AppError('INVALID_PATH', '非法数据集路径', 422)
+    legacy = root / dataset_id
+    if legacy.is_symlink():
+        raise AppError('INVALID_PATH', '非法数据集路径', 422)
+    # Frozen manifests contain absolute paths. Keep all batches of a legacy
+    # dataset together, including future revisions and additional uploads.
+    if legacy.is_dir():
+        return legacy
+    target = root / folder / dataset_id
+    if target.parent.is_symlink() or target.is_symlink() or target.resolve() != target:
+        raise AppError('INVALID_PATH', '非法数据集路径', 422)
     return target
+
+
+def batch_dir(dataset_id, kind, section):
+    parent = root_for(dataset_id, kind) / section
+    if parent.is_symlink() or parent.resolve() != parent:
+        raise AppError('INVALID_PATH', '非法数据集批次目录', 422)
+    directory = parent / uuid.uuid4().hex
+    directory.mkdir(parents=True)
+    return directory
+
+
 def profile_for(db,dataset):
     profile=db.get(DatasetProfile,dataset.id)
     if not profile:
@@ -188,7 +222,7 @@ def check_batch(db,dataset,created):
 
 def import_archive(db,dataset,stream):
     """One manifest plus image/mask/pair/instance files. Never extract arbitrary paths."""
-    root=root_for(dataset.id)/'imports'/uuid.uuid4().hex;root.mkdir(parents=True)
+    root=batch_dir(dataset.id,profile_for(db,dataset).kind,'imports')
     created=[]
     try:
         with zipfile.ZipFile(stream) as z:
@@ -283,7 +317,7 @@ def import_archive(db,dataset,stream):
     except Exception as exc:
         db.rollback()
         # Only this generated import directory is removed, never caller-provided paths.
-        if root.parent==root_for(dataset.id)/'imports':shutil.rmtree(root,ignore_errors=True)
+        shutil.rmtree(root,ignore_errors=True)
         if isinstance(exc,AppError):raise
         message=str(exc)[:320] if isinstance(exc,ValueError) else "请检查 ZIP 是否损坏以及清单中的文件名和类型"
         if isinstance(exc,json.JSONDecodeError):message=f"manifest.json 第 {exc.lineno} 行第 {exc.colno} 列不是合法 JSON，请修正语法"
@@ -299,7 +333,7 @@ def make_revision(db,dataset,version,preprocess,user_id):
     if set(preprocess)-allowed:raise AppError('INVALID_PREPROCESS','不支持的预处理参数',422)
     size=int(preprocess.get('input_size') or 0); patch=int(preprocess.get('patch_size') or 0)
     if size and not 16<=size<=2048 or patch and not 16<=patch<=2048:raise AppError('INVALID_PREPROCESS','图像或Patch尺寸超出范围',422)
-    target=root_for(dataset.id)/'revisions'/uuid.uuid4().hex;target.mkdir(parents=True)
+    target=batch_dir(dataset.id,report['kind'],'revisions')
     samples=[]
     for record in report.pop('records'):
         paths=[('image_path','sha256'),('mask_path','mask_sha256'),('paired_path','paired_sha256'),('annotation_path','annotation_sha256')]

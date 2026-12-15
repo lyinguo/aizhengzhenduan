@@ -18,7 +18,7 @@ from app.services.dataset_split import plan_split
 from app.services.model_editions import model_families
 from app.models.entities import Dataset,DatasetItem,User,TrainingRun,ModelVersion,Slide
 from app.models.lifecycle import DatasetProfile,DatasetRevision
-from app.services.dataset_versions import KINDS,profile_for,validate_dataset,import_archive,make_revision,revision_payload,root_for
+from app.services.dataset_versions import KINDS,profile_for,validate_dataset,import_archive,make_revision,revision_payload,root_for,batch_dir
 
 router=APIRouter(prefix='/lifecycle',tags=['dataset-lifecycle'])
 DB=Annotated[Session,Depends(get_db)]
@@ -53,7 +53,7 @@ def payload(db,row):
     p=profile_for(db,row)
     return {'id':row.id,'name':row.name,'description':row.description,'kind':p.kind,'task_type':KINDS[p.kind],
       'data_type':p.data_type,'source_info':p.source_info,'label_schema':p.label_schema,'state':row.state,'validation':p.validation,
-      'item_count':db.query(DatasetItem).filter_by(dataset_id=row.id).count(),'created_at':str(row.created_at),'storage_path':str(root_for(row.id)),
+      'item_count':db.query(DatasetItem).filter_by(dataset_id=row.id).count(),'created_at':str(row.created_at),'storage_path':str(root_for(row.id,p.kind)),
       'revisions':revision_summaries(db,row.id)}
 class Create(BaseModel):
     name:str=Field(min_length=1,max_length=128)
@@ -241,14 +241,13 @@ def upload(id:str,db:DB,user:Admin,file:Annotated[UploadFile,File()]):
 def import_slide(id:str,body:SlideImport,db:DB,user:Admin):
     from app.services.slide_io import get_reader
     from PIL import Image
-    import uuid
     row=editable(db,id);slide=db.get(Slide,body.slide_id)
     if KINDS[profile_for(db,row).kind]!='classification':raise AppError('ANNOTATIONS_REQUIRED','该提取入口只接受已人工标注的分类区域；分割和配对任务须导入对应标注文件',422)
     import math
     if math.ceil(body.width/body.patch_size)*math.ceil(body.height/body.patch_size)>1024:raise AppError('PATCH_LIMIT','单次提取最多1024图块',422)
     if not slide or slide.state!='ready':raise AppError('SLIDE_NOT_READY','切片不存在或不可读',422)
     if body.x+body.width>slide.width0 or body.y+body.height>slide.height0:raise AppError('INVALID_ROI','提取范围超出切片',422)
-    reader=get_reader(slide.source_path);root=root_for(id)/'patches'/uuid.uuid4().hex;root.mkdir(parents=True)
+    reader=get_reader(slide.source_path);root=batch_dir(row.id,profile_for(db,row).kind,'patches')
     count=0
     for y in range(body.y,body.y+body.height,body.patch_size):
         for x in range(body.x,body.x+body.width,body.patch_size):

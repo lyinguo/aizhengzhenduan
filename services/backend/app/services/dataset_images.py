@@ -9,7 +9,7 @@ from sqlalchemy import func,select
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models.entities import DatasetItem
-from app.services.dataset_versions import KINDS,root_for,profile_for,image_info,sha
+from app.services.dataset_versions import KINDS,batch_dir,profile_for,image_info,sha
 
 MAX_FILES=500
 MAX_BYTES=512*1024**2
@@ -26,7 +26,8 @@ def import_images(db,dataset,files,label,group_id,split):
     if not label.strip() or not group_id.strip():raise AppError('LABEL_AND_GROUP_REQUIRED','请填写类别标签和真实来源分组',422)
     if allowed and label not in allowed:raise AppError('LABEL_SCHEMA_MISMATCH','类别标签不在数据集定义中',422)
     if not files or len(files)>MAX_FILES:raise AppError('IMAGE_BATCH_LIMIT','每批请选择1至500张分类图片',422)
-    parent=root_for(dataset.id)/'image-batches';root=parent/uuid.uuid4().hex;root.mkdir(parents=True)
+    root=batch_dir(dataset.id,profile.kind,'image-batches')
+    parent=root.parent
     total=0
     created=[]
     try:

@@ -3,6 +3,8 @@
   "样本格式": "Sample format",
   "下载示例 ZIP": "Download sample ZIP",
   "选择文件夹": "Choose folder",
+  "服务器存储目录": "Server storage directory",
+  "正在核验文件，可先选择数据集和设置参数。": "Checking files. You can select a dataset and configure training now.",
   "选择 ZIP": "Choose ZIP",
   "文件夹或 ZIP": "Folder or ZIP",
   "移除": "Remove",

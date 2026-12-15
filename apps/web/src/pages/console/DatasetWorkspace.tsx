@@ -760,9 +760,9 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
                 )}
               </form>
             </fieldset>
+            <p className="break-all text-xs text-ink-500">{t('服务器存储目录')} <code>{detail.storage_path}</code></p>
             <details className="break-all text-xs text-ink-500">
               <summary className="cursor-pointer">{t('技术信息与校验记录')}</summary>
-              <p>{detail.storage_path}</p>
               <pre className="max-h-64 overflow-auto">{JSON.stringify(check, null, 2)}</pre>
             </details>
           </Card>

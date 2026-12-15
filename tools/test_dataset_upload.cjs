@@ -41,7 +41,10 @@ for(const [kind,task,key] of [['tissue_semantic','classification','label'],['tum
  assert.equal(new Set(manifest.samples.map(x=>x.split)).size,3)
 }
 const display=compile('apps/web/src/lib/clinicalPresentation.ts')
-const {BatchProgress}=compile('apps/web/src/components/console/DatasetBatch.tsx',{'../../lib/clinicalPresentation':display,'../../lib/api':{},'../../lib/i18n':i18n,'../ui':ui,'../../lib/datasetUpload':uploader})
+const deps={'../../lib/clinicalPresentation':display,'../../lib/api':{},'../../lib/i18n':i18n,'../ui':ui,'../../lib/datasetUpload':uploader}
+const files=compile('apps/web/src/components/console/DatasetFiles.tsx',deps)
+const batch=compile('apps/web/src/components/console/DatasetBatch.tsx',{...deps,'./DatasetFiles':files})
+const {BatchProgress}=batch
 assert.match(renderToStaticMarkup(React.createElement(BatchProgress,{progress:46})),/46%/)
 assert.match(renderToStaticMarkup(React.createElement(BatchProgress,{progress:100})),/正在校验/)
 const Upload=compile('apps/web/src/components/console/DatasetImageUpload.tsx',{'../../lib/datasetUpload':uploader,'./DatasetBatch':{BatchProgress},'../../lib/api':{api:{post:()=>assert.fail('Rendering must not upload')}},'../../lib/i18n':i18n,'../ui':ui,'../../lib/datasetInput':helper}).default
@@ -53,7 +56,6 @@ console.log('PASS: custom labels, duplicate validation, immutable training links
 
 // UI fixtures exercise empty legacy drafts and saved versions without issuing writes.
 const {StaticRouter}=require(path.join(modules,'react-router-dom/server'))
-const batch=compile('apps/web/src/components/console/DatasetBatch.tsx',{'../../lib/clinicalPresentation':display,'../../lib/api':{},'../../lib/i18n':i18n,'../ui':ui,'../../lib/datasetUpload':uploader})
 let row, slot, panel
 const hooks={...React,useState:value=>{
  const n=slot++
@@ -85,5 +87,6 @@ assert.match(show(ready),/dataset_revision_id=frozen&amp;model_id=classifier/)
 assert.match(show(ready,'versions'),/使用此版本训练/)
 assert.doesNotMatch(show({...ready,state:'archived'}),/配置训练|添加样本|重新划分/)
 assert.match(show(draft,'settings'),/归档数据集/)
+assert.match(show(draft,'settings'),/服务器存储目录.*internal\/path/)
 assert.doesNotMatch(show(draft,'settings'),/许可证或授权说明|name="license"/)
 console.log('PASS: empty, invalid, trainable and archived dataset views, training handoff and separate management actions')
