@@ -162,9 +162,17 @@ def test_rocm_assignment_keeps_a_single_process_per_card():
     assert [n for n in names if services[n]['entrypoint'][-1] == 'app.training_worker'] == ['worker-gpu1']
     gpu = services['worker-gpu1']
     assert gpu['environment']['TRAINING_REDIS_URL'] == 'redis://test/0'
+    assert gpu['environment']['PYTHONPATH'] == '/opt/workbench-deps:/app:/opt/hovernext'
     assert gpu['command'] == ['--device', 'cuda', '--name', 'worker-gpu1']
     assert all('--mixed-scopes' in services[n]['command'] for n in names if n != 'worker-gpu1')
     assert not services['worker-native']['environment']
+
+    # Switching the training slot on an existing installation retains extra
+    # dependencies, without losing the ROCm runtime or duplicating modules.
+    services['worker-native']['environment']['PYTHONPATH'] = '/app:/local:/opt/hovernext'
+    configure(services, 'local', training_index=3)
+    assert services['worker-gpu3']['environment']['PYTHONPATH'] == '/opt/workbench-deps:/app:/opt/hovernext:/local'
+    assert services['worker-gpu1']['environment']['PYTHONPATH'] == '/app:/local:/opt/hovernext'
 
 
 def test_training_uses_verified_queue_consumer_not_api_or_analysis_gpu(tmp_path, monkeypatch):

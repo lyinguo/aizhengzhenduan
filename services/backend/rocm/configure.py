@@ -16,6 +16,11 @@ def assign_training(services, index):
         raise ValueError("GPU training requires the configured training Redis queue")
     target["entrypoint"] = ["python3", "-m", "app.training_worker"]
     target["command"] = ["--device", "cuda", "--name", slot]
+    # Installed ROCm images may already contain the offline package but omit it
+    # from PYTHONPATH. Compose environment values also override the image ENV.
+    paths = (target["environment"].get("PYTHONPATH") or "").split(":")
+    paths = ["/opt/workbench-deps", "/app", "/opt/hovernext", *filter(None, paths)]
+    target["environment"]["PYTHONPATH"] = ":".join(dict.fromkeys(paths))
     target["environment"].update(TRAINING_REDIS_URL=redis, TRAINING_MIN_RAM_MB="2048",
                                  TRAINING_MIN_VRAM_MB="4096")
 
