@@ -72,7 +72,9 @@ function VerifiedSession({ token, children, optional }: { token: string; childre
         setUser(data.user)
       })
       .catch(err => {
-        if (current && tokenStore.get() === token) setError(err)
+        if (current && tokenStore.get() === token) {
+          setError(controller.signal.aborted ? new Error('登录状态验证超时，请重试。') : err)
+        }
       })
       .finally(() => window.clearTimeout(timeout))
     return () => {

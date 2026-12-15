@@ -29,6 +29,20 @@ const {api, login, logout, tokenStore, userStore} = scope.exports
 const denied = () => Response.json({error: {message: 'expired'}}, {status: 401})
 
 async function exercise() {
+  let timeout
+  scope.window.setTimeout = (fn, delay) => {
+    assert.equal(delay, 15000)
+    timeout = fn
+    return 1
+  }
+  handle = (_, request) => new Promise((_, reject) => {
+    request.signal.addEventListener('abort', () => reject(request.signal.reason))
+  })
+  const stalled = login('reader', 'test-only')
+  timeout()
+  await assert.rejects(stalled, /登录超时/)
+  assert.equal(tokenStore.get(), null)
+  scope.window.setTimeout = setTimeout
   handle = (url, request) => {
     assert.equal(url, '/api/v1/auth/login')
     assert.equal(request.headers.Authorization, undefined)

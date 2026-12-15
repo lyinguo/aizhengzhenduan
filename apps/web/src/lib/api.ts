@@ -181,13 +181,22 @@ export function apiUrl(path: string, query?: Record<string, QueryValue>): string
 }
 
 export async function login(username: string, password: string): Promise<AuthUser> {
-  const data = await api.post<{ access_token: string; user: AuthUser }>('/auth/login', {
-    username,
-    password,
-  })
-  userStore.set(data.user)
-  tokenStore.set(data.access_token)
-  return data.user
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), 15000)
+  try {
+    const data = await apiFetch<{ access_token: string; user: AuthUser }>('/auth/login', {
+      method: 'POST', body: { username, password }, signal: controller.signal,
+    })
+    if (controller.signal.aborted) throw new Error()
+    userStore.set(data.user)
+    tokenStore.set(data.access_token)
+    return data.user
+  } catch (err) {
+    if (controller.signal.aborted) throw new Error('登录超时，请稍后重试。')
+    throw err
+  } finally {
+    window.clearTimeout(timeout)
+  }
 }
 
 export async function logout(): Promise<void> {
