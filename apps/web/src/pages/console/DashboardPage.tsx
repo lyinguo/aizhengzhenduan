@@ -141,28 +141,24 @@ export function TaskWeights({ items }: { items: Binding[] }) {
   useI18n()
   const tasks = Object.entries(presetTitles).map(([kind, title]) => {
     const binding = items.find(item => item.kind === kind)
-    const hash = binding?.current?.weights_sha256?.toLowerCase()
-    return { kind, title, hash: hash && /^[a-f0-9]{64}$/.test(hash) ? hash : null,
-      unbound: binding?.current === null }
+    const hash = binding?.current?.weights_sha256
+    const configured = typeof hash === 'string' && /^[a-f0-9]{64}$/i.test(hash)
+    return { kind, title, configured, unbound: binding?.current === null }
   })
-  const weights = new Set(tasks.map(task => task.hash).filter(Boolean))
-  const complete = tasks.every(task => task.hash || task.unbound)
   return <>
     <p className="text-xs text-ink-500">
-      {tasks.length} {t('类任务')}{complete && <> · {weights.size} {t('份默认权重')}</>}
+      {tasks.length} {t('类任务')}
     </p>
     <ul className="divide-y divide-sand-200 rounded-xl border border-sand-300/70 bg-white/70 px-3">
-      {tasks.map(task => {
-        const shared = task.hash && tasks.find(other => other.kind !== task.kind && other.hash === task.hash)
-        return <li key={task.kind} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 py-2.5">
+      {tasks.map(task => (
+        <li key={task.kind} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 py-2.5">
           <span className="text-sm font-medium text-ink">{t(task.title)}</span>
-          <Badge tone={task.hash ? 'neutral' : 'warn'}>
-            {shared ? t('与{task}共用权重').replace('{task}', t(shared.title))
-              : t(task.hash ? '已配置' : task.unbound ? '未绑定' : '权重待核实')}
+          <Badge tone={task.configured ? 'neutral' : 'warn'}>
+            {t(task.configured ? '已配置' : task.unbound ? '未绑定' : '权重待核实')}
           </Badge>
           <p className="w-full text-xs leading-5 text-ink-500">{t(analysisSummary(task.kind))}</p>
         </li>
-      })}
+      ))}
     </ul>
   </>
 }
