@@ -6,7 +6,7 @@ worker finishing while the browser is closed appears in this inbox on return.
 from datetime import datetime, timezone
 from math import ceil
 import re
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Query
@@ -74,6 +74,18 @@ def payload(job, read_at, models):
             "created_at": timestamp(job.created_at), "finished_at": timestamp(job.finished_at),
             "read_at": timestamp(read_at), "viewer_url": "/console/viewer?" + urlencode(params) if supports_viewer else None,
             "tasks_url": tasks_url}
+
+
+@router.get("/tasks")
+def task_center(db: Annotated[Session, Depends(get_db)], user: Annotated[User, Depends(get_current_user)],
+                category: Literal['slide','training','evaluation'] | None = None,
+                state: Literal['active','completed','failed','paused','canceled'] | None = None,
+                q: Annotated[str, Query(max_length=128)] = '',
+                project: str | None = None, job_id: str | None = None,
+                limit: Annotated[int, Query(ge=1, le=100)] = 20,
+                offset: Annotated[int, Query(ge=0)] = 0):
+    from app.services.task_center import page
+    return page(db, user, category, state, q, project, job_id, limit, offset)
 
 
 @router.get("/jobs")

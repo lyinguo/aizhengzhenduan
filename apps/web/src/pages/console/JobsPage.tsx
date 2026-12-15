@@ -1,475 +1,278 @@
-import { modelLabel, clinicalTask } from '../../lib/clinicalPresentation'
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Download, Eye, RefreshCw, RotateCcw, XCircle } from 'lucide-react'
-import { api } from '../../lib/api'
-import { useSearchParams } from 'react-router-dom'
-import { refreshTaskNotifications } from '../../lib/taskNotifications'
-import { Badge, Button, Card, EmptyState, ErrorNotice, Field, Select, Spinner, pushToast } from '../../components/ui'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ChartColumn, ChevronLeft, ChevronRight, Cpu, Download, FileStack, RefreshCw, Search, X } from 'lucide-react'
+import { useIdentity } from '../../components/SessionGate'
+import { Badge, Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
 import { ConsolePageHeader } from '../../components/console/ConsolePageHeader'
-import { DataTable } from '../../components/console/DataTable'
 import { JobResultModal } from '../../components/console/JobResultModal'
-import type { JobBrief, JobKindItem, JobListResponse, ProjectItem } from '../../components/console/types'
-import { downloadWithAuth, errorMessage, formatDateTime, jobElapsed, shortId } from '../../components/console/utils'
-// localized-interface-v1
-import { t, useI18n } from "../../lib/i18n"
+import { downloadWithAuth, errorMessage, formatDateTime, jobElapsed } from '../../components/console/utils'
+import { api, apiFetch } from '../../lib/api'
+import { modelLabel, slideLabel, type ModelIdentity } from '../../lib/clinicalPresentation'
+import { t, useI18n } from '../../lib/i18n'
+import { refreshTaskNotifications, TASKS_CHANGED } from '../../lib/taskNotifications'
 
-
-const PAGE_SIZE = 25
-const POLL_MS = 5000
-
-const STATE_OPTIONS = [
-  { value: 'waiting_resources', label: '等待磁盘空间' },
-  { value: 'queued', label: '排队中' },
-  { value: 'running', label: '运行中' },
-  { value: 'cancel_requested', label: '取消中' },
-  { value: 'succeeded', label: '已完成' },
-  { value: 'failed', label: '失败' },
-  { value: 'canceled', label: '已取消' },
-]
-
-const ROLE_LABELS: Record<string, string> = {
-  admin: '管理员',
-  researcher: '研究员',
-  observer: '观察者',
+const groups = { slide: '切片分析', training: '模型训练', evaluation: '模型评估' }
+type Group = keyof typeof groups
+type Task = {
+  id: string; category: Group; kind: string; title?: string; subtitle?: string; tags?: string[]
+  model_identity?: ModelIdentity; dataset_version?: string; viewer_url?: string; project_id?: string
+  state: string; phase?: string; error_message?: string; can_manage?: boolean; lease_expired?: boolean
+  progress?: number; done_units?: number; total_units?: number; requested_device?: string
+  actual_device?: { workers?: string[]; backend?: string }
+  created_at: string; started_at: string | null; finished_at: string | null
 }
-
-function StateBadge({ state }: { state: string }) {
-  useI18n()
-  const meta: Record<
-    string,
-    { label: string; tone: 'neutral' | 'pine' | 'coral' | 'warn'; className?: string }
-  > = {
-    waiting_resources: { label: '等待磁盘空间', tone: 'warn' },
-    queued: { label: '排队中', tone: 'neutral' },
-    interrupted: { label: '任务心跳已过期', tone: 'warn' },
-    running: { label: '运行中', tone: 'pine' },
-    cancel_requested: { label: '取消中', tone: 'warn' },
-    succeeded: { label: '已完成', tone: 'pine', className: '!bg-pine-600 !text-white' },
-    failed: { label: '失败', tone: 'coral' },
-    canceled: { label: '已取消', tone: 'coral' },
-  }
-  const item = meta[state] ?? { label: state, tone: 'neutral' as const }
-  return (
-    <Badge tone={item.tone} className={item.className}>
-      {t(state === 'running' ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-pine-600" /> : null)}
-      {t(item.label)}
-    </Badge>
-  )
+type Page = { items: Task[]; total: number; counts: Partial<Record<Group, number>> }
+const limit = 20
+const statusOptions: Record<string, string> = {
+  active: '进行中', completed: '已完成', failed: '失败或未通过', paused: '已暂停', canceled: '已取消',
 }
+const states: Record<string, string> = {
+  waiting_resources: '等待磁盘空间', pending_queue: '等待入队', queued: '排队中', cancel_requested: '取消中',
+  succeeded: '已完成', failed: '失败', canceled: '已取消', paused: '已暂停', passed: '评估通过', rejected: '评估未通过',
+}
+const waiting: Record<string, string> = {
+  cpu_busy: '等待 CPU 空闲', memory_busy: '等待可用内存', gpu_busy: '等待可用显存', worker_busy: '等待前序任务完成',
+}
+const running = { slide: '分析中', training: '训练中', evaluation: '评估中' }
 
-function ProgressBar({ job }: { job: JobBrief }) {
-  useI18n()
-  const total = job.total_units ?? 0
-  const done = job.done_units ?? 0
-  if (!total) return <span className="text-xs text-ink-300">—</span>
-  const percent = Math.min(100, Math.round((done / total) * 100))
-  const failed = job.state === 'failed' || job.state === 'canceled'
+function TaskStatus({ row }: { row: Task }) {
+  const bad = ['failed', 'rejected'].includes(row.state)
+  const done = ['succeeded', 'passed'].includes(row.state)
+  const active = row.state === 'running' && !row.lease_expired
+  const label = row.lease_expired ? '任务心跳已过期' : active ? running[row.category]
+    : (row.state === 'queued' && waiting[row.phase || '']) || states[row.state] || row.state
+  const total = row.total_units || 0
+  const finished = row.done_units || 0
+  const value = row.category === 'training' ? row.progress : total ? finished / total : undefined
+  const percent = value == null ? null : Math.min(100, Math.max(0, Math.round(100 * value)))
   return (
-    <div className="min-w-[120px]">
-      <div className="h-2 w-full overflow-hidden rounded-full bg-sand-200">
-        <div
-          className={`h-full rounded-full ${failed ? 'bg-coral-500' : 'bg-pine-600'}`}
-          style={{ width: `${percent}%` }}
-        />
+    <div className="min-w-0">
+      <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+        <Badge tone={bad ? 'coral' : row.lease_expired ? 'warn' : active || done ? 'pine' : 'neutral'}>
+          {active && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-pine-600" />}
+          {t(label)}
+        </Badge>
+        {percent !== null && <span>{percent}%</span>}
       </div>
-      <p className="mt-1 text-[11px] tabular-nums text-ink-400">
-        {t(done)}/{t(total)} · {t(percent)}%
-      </p>
+      {active && percent !== null && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-sand-200">
+        <div className="h-full rounded-full bg-pine-600" style={{ width: percent + '%' }} />
+      </div>}
+      {row.category === 'training' && total > 0 && <div className="mt-1 text-xs text-ink-500">
+        {t('训练轮次')} {finished}/{total}
+      </div>}
     </div>
   )
 }
 
 export default function JobsPage() {
-  const [params] = useSearchParams()
-  return <JobList key={params.get('job_id') || ''} />
-}
-
-function JobList() {
   useI18n()
-  const [searchParams, setSearchParams] = useSearchParams()
-  const pinnedJob = searchParams.get('job_id')
-  const [projects, setProjects] = useState<ProjectItem[]>([])
-  const [projectId, setProjectId] = useState(searchParams.get('project') || '')
-  const [kinds, setKinds] = useState<JobKindItem[]>([])
-  const [kind, setKind] = useState('')
-  const [state, setState] = useState('')
-  const [offset, setOffset] = useState(0)
-  const [jobs, setJobs] = useState<JobBrief[]>([])
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(true)
+  const admin = useIdentity()?.is_superuser === true
+  const [params, setParams] = useSearchParams()
+  const pinned = params.get('job_id')
+  const project = params.get('project')
+  const scoped = !!(pinned || project)
+  const category = !scoped && admin && Object.prototype.hasOwnProperty.call(groups, params.get('category') || '') ? params.get('category') || '' : ''
+  const state = !scoped && Object.prototype.hasOwnProperty.call(statusOptions, params.get('state') || '') ? params.get('state') || '' : ''
+  const offset = pinned ? 0 : Math.max(0, Number.parseInt(params.get('offset') || '0', 10) || 0)
+  const keyword = scoped ? '' : params.get('q') || ''
+  const [text, setText] = useState(keyword)
+  const [result, setResult] = useState<{ url: string; data: Page }>()
   const [error, setError] = useState<unknown>(null)
-  const [resultJob, setResultJob] = useState<JobBrief | null>(null)
-  const [busyId, setBusyId] = useState<string | null>(null)
-  const requestedProject = searchParams.get('project')
+  const [modal, setModal] = useState<Task | null>(null)
+  const [busy, setBusy] = useState('')
+  const [refresh, setRefresh] = useState(0)
+  const [loading, setLoading] = useState(false)
+  const current = useRef('')
+  const query = new URLSearchParams({ limit: String(limit), offset: String(offset) })
+  if (category) query.set('category', category)
+  if (state) query.set('state', state)
+  if (keyword) query.set('q', keyword)
+  if (project) query.set('project', project)
+  if (pinned) query.set('job_id', pinned)
+  const url = '/notifications/tasks?' + query
+  const data = result?.url === url ? result.data : undefined
+  const counts = data?.counts || {}
+  const total = Object.values(counts).reduce((sum, n) => sum + n, 0)
+  const update = (key: string, value: string) => {
+    const next = new URLSearchParams(params)
+    next.delete('offset')
+    if (key === 'category' && state === 'paused' && value && value !== 'training') next.delete('state')
+    if (value) next.set(key, value)
+    else next.delete(key)
+    setParams(next, { replace: true })
+  }
+  useEffect(() => { setText(keyword) }, [keyword])
   useEffect(() => {
-    if (requestedProject && projects.some(item => item.id === requestedProject)) {
-      setProjectId(requestedProject); setOffset(0)
-    }
-  }, [requestedProject, projects])
-
+    if (scoped || text.trim() === keyword) return
+    const timer = window.setTimeout(() => update('q', text.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [text, keyword, scoped, params])
   useEffect(() => {
-    let active = true
-    api
-      .get<{ items: ProjectItem[] }>('/projects')
-      .then((data) => {
-        if (!active) return
-        const items = data.items ?? []
-        setProjects(items)
-        if (!pinnedJob) setProjectId((prev) => items.some(item => item.id === prev) ? prev : items[0]?.id || '')
-        if (!items.length) setLoading(false)
-      })
-      .catch((err) => {
-        if (!active) return
-        setError(err)
-        setLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [pinnedJob])
-
-  useEffect(() => {
-    if (!projectId || pinnedJob) return
-    let active = true
-    api
-      .get<{ items: JobKindItem[] }>(`/projects/${projectId}/kinds`)
-      .then((data) => {
-        if (active) setKinds(data.items ?? [])
-      })
-      .catch(() => {
-        if (active) setKinds([])
-      })
-    return () => {
-      active = false
-    }
-  }, [projectId, pinnedJob])
-
-  // A late poll from another project must not restore its action buttons.
-  const latestRequest = useRef(0)
-  const fetchJobs = useCallback(
-    async (silent = false) => {
-      const request = ++latestRequest.current
-      if (!projectId) {
-        if (pinnedJob) {
-          setError(new Error(t('未找到指定任务')))
-          setLoading(false)
+    current.current = url
+    const controller = new AbortController()
+    let pending = false
+    const read = async () => {
+      if (pending || document.hidden) return
+      pending = true
+      setLoading(true)
+      try {
+        const page = await apiFetch<Page>(url, { signal: controller.signal })
+        if (!controller.signal.aborted) {
+          setResult({ url, data: page })
+          setError(null)
         }
+      } catch (err) {
+        if (!controller.signal.aborted) setError(err)
+      } finally {
+        pending = false
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    }
+    setError(null)
+    void read()
+    const timer = window.setInterval(read, 5000)
+    document.addEventListener('visibilitychange', read)
+    window.addEventListener(TASKS_CHANGED, read)
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', read)
+      window.removeEventListener(TASKS_CHANGED, read)
+    }
+  }, [url, refresh])
+
+  const act = async (row: Task, action: 'cancel' | 'retry' | 'export') => {
+    if (!row.project_id || busy) return
+    const path = '/projects/' + encodeURIComponent(row.project_id) + '/jobs/' + encodeURIComponent(row.id) + '/' + action
+    setBusy(row.id)
+    try {
+      if (action === 'export') {
+        await downloadWithAuth(path, 'lamina-job-' + row.id.slice(0, 8) + '.zip')
         return
       }
-      if (!silent) setLoading(true)
-      try {
-        const url = `/projects/${encodeURIComponent(projectId)}/jobs`
-        const data = pinnedJob
-          ? { items: [await api.get<JobBrief>(`${url}/${encodeURIComponent(pinnedJob)}`)], total: 1 }
-          : await api.get<JobListResponse>(url, {
-              kind: kind || undefined,
-              state: state || undefined,
-              limit: PAGE_SIZE,
-              offset,
-            })
-        if (request !== latestRequest.current) return
-        setJobs(data.items ?? [])
-        setTotal(data.total ?? 0)
-        setError(null)
-      } catch (err) {
-        if (request === latestRequest.current) setError(err)
-      } finally {
-        if (request === latestRequest.current) setLoading(false)
-      }
-    },
-    [kind, offset, projectId, state, pinnedJob],
-  )
-
-  useEffect(() => {
-    void fetchJobs()
-  }, [fetchJobs])
-
-  useEffect(() => {
-    if (!projectId) return
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void fetchJobs(true)
-    }, POLL_MS)
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') void fetchJobs(true)
-    }
-    document.addEventListener('visibilitychange', handleVisibility)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', handleVisibility)
-    }
-  }, [fetchJobs, projectId])
-
-  const runAction = async (job: JobBrief, action: 'cancel' | 'retry') => {
-    setBusyId(job.id)
-    try {
-      const updated = await api.post<JobBrief>(`/projects/${projectId}/jobs/${job.id}/${action}`)
+      const updated = await api.post<{ id: string }>(path)
       refreshTaskNotifications()
-      pushToast(action === 'cancel' ? '已请求取消任务' : '已重新提交任务', 'success')
-      if (pinnedJob && action === 'retry' && updated?.id) {
-        setSearchParams({project: projectId, job_id: updated.id})
-      } else await fetchJobs(true)
+      pushToast(t(action === 'retry' ? '已重新提交任务' : '已请求取消任务'), 'success')
+      if (action === 'retry' && updated.id && url === current.current) {
+        setParams({ project: row.project_id, job_id: updated.id })
+      }
     } catch (err) {
       pushToast(errorMessage(err), 'error')
-    } finally {
-      setBusyId(null)
-    }
+    } finally { setBusy('') }
   }
 
-  const handleExport = async (job: JobBrief) => {
-    setBusyId(job.id)
-    try {
-      await downloadWithAuth(`/projects/${projectId}/jobs/${job.id}/export`, `lamina-job-${job.id.slice(0, 8)}.zip`)
-      pushToast('已开始下载结果包', 'success')
-    } catch (err) {
-      pushToast(errorMessage(err), 'error')
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  const resetFilters = () => {
-    setKind('')
-    setState('')
-    setOffset(0)
-  }
-
-  const rangeStart = total === 0 ? 0 : offset + 1
-  const rangeEnd = Math.min(offset + PAGE_SIZE, total)
-
-  return (
-    <div className="space-y-5">
-      <ConsolePageHeader title={t("任务中心")}>
-        {t(projectId ? <span className="text-xs text-ink-400">{t("每 5 秒自动刷新")}</span> : null)}
-        <Button
-          variant="secondary"
-          size="sm"
-          loading={loading}
-          icon={<RefreshCw className="h-4 w-4" />}
-          onClick={() => void fetchJobs(true)}
-        >
-          {t("刷新")}</Button>
-      </ConsolePageHeader>
-
-      <Card className="space-y-4">
-        {pinnedJob ? (
-          <Button variant="ghost" onClick={() => setSearchParams({project: projectId}, {replace: true})}>
-            {t('查看全部任务')}
-          </Button>
-        ) : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label={t("项目")}>
-            <Select
-              value={projectId}
-              onChange={(event) => {
-                setProjectId(event.target.value)
-                setKind('')
-                setState('')
-                setOffset(0)
-              }}
-            >
-              {t(projects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {t(project.name)}（{t(ROLE_LABELS[project.role] ?? project.role)}）
-                </option>
-              )))}
-            </Select>
-          </Field>
-          <Field label={t("任务类型")}>
-            <Select
-              value={kind}
-              onChange={(event) => {
-                setKind(event.target.value)
-                setOffset(0)
-              }}
-            >
-              <option value="">{t("全部类型")}</option>
-              {t(kinds.map((item) => (
-                <option key={item.kind} value={item.kind}>
-                  {clinicalTask(item.kind, t)}
-                </option>
-              )))}
-            </Select>
-          </Field>
-          <Field label={t("状态")}>
-            <Select
-              value={state}
-              onChange={(event) => {
-                setState(event.target.value)
-                setOffset(0)
-              }}
-            >
-              <option value="">{t("全部状态")}</option>
-              {t(STATE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {t(option.label)}
-                </option>
-              )))}
-            </Select>
-          </Field>
-          <div className="flex items-end gap-2">
-            <Button variant="ghost" size="md" onClick={resetFilters} disabled={!kind && !state}>
-              {t("重置筛选")}</Button>
-          </div>
+  const reset = () => { setText(''); setParams({}, { replace: true }) }
+  const tabs = (Object.keys(groups) as Group[]).filter(group => admin || group === 'slide')
+  const link = 'inline-flex items-center justify-center rounded-lg border border-sand-300 bg-white px-3 py-2 text-xs font-medium text-pine-700 hover:bg-pine-50'
+  const placeholder = admin ? '搜索切片、训练任务或数据集' : '搜索切片或项目'
+  return <div className="mx-auto min-w-0 max-w-7xl space-y-5">
+    <ConsolePageHeader title={t('任务中心')}>
+      <Button size="sm" variant="secondary" disabled={loading} onClick={() => setRefresh(v => v + 1)}
+        icon={<RefreshCw className={'h-4 w-4 ' + (loading ? 'animate-spin' : '')} />}>
+        {t('刷新')}
+      </Button>
+    </ConsolePageHeader>
+    <section className="lamina-card min-w-0 overflow-hidden">
+      {scoped ? <div className="flex items-center justify-between gap-2 border-b border-sand-200 p-4 text-sm">
+        <span>{t(pinned ? '当前任务' : '当前项目的切片分析')}</span>
+        <button className="font-medium text-pine-700" onClick={reset}>{t('查看全部任务')} →</button>
+      </div> : <>
+        {admin && <div className="flex flex-wrap items-center gap-x-3 border-b border-sand-200 px-4 sm:gap-x-7 sm:px-6">
+          {['', ...tabs].map(key => <button key={key} aria-pressed={category === key}
+            onClick={() => update('category', key)}
+            className={'flex items-center gap-1 border-b-2 py-4 text-sm ' +
+              (category === key ? 'border-pine-600 font-semibold text-pine-700' : 'border-transparent text-ink-500 hover:text-pine-700')}>
+            {t(key ? groups[key as Group] : '全部')}
+            {data && <span className="hidden text-xs tabular-nums sm:inline">{key ? counts[key as Group] || 0 : total}</span>}
+          </button>)}
         </div>}
-
-        {t(error ? <ErrorNotice error={error} onRetry={() => void fetchJobs()} /> : null)}
-
-        {t(!projects.length && !loading && !error ? (
-          <EmptyState title={t("暂无项目")} description={t("当前账号没有可访问的项目，无法查看任务。")} />
-        ) : loading && !jobs.length ? (
-          <Spinner label={t("正在加载任务列表")} />
-        ) : (
-          <>
-            <DataTable
-              columns={[
-                {
-                  key: 'kind',
-                  label: '模型版本',
-                  render: (row) => (
-                    <div>
-                      <p className="font-medium text-ink">{modelLabel(row.kind, row.model_identity, t)}</p>
-                      <p className="font-mono text-[11px] text-ink-300">
-                        {row.slide_id ? t('切片') + ' ' + shortId(row.slide_id) : t('任务') + ' ' + shortId(row.id)}
-                      </p>
+        <div className="flex flex-wrap items-center gap-3 p-4 sm:px-6">
+          <label className="flex min-w-0 flex-1 basis-56 items-center gap-2 rounded-lg border border-sand-300 bg-white px-3 py-2 text-sm focus-within:border-pine-600 sm:max-w-md">
+            <Search size={16} className="shrink-0 text-ink-400" />
+            <input value={text} onChange={e => setText(e.target.value)} type="search" maxLength={128}
+              className="min-w-0 flex-1 bg-transparent outline-none" aria-label={t(placeholder)} placeholder={t(placeholder)} />
+          </label>
+          <select aria-label={t('状态')} className="rounded-lg border border-sand-300 bg-white px-3 py-2 text-sm"
+            value={state} onChange={e => update('state', e.target.value)}>
+            <option value="">{t('全部状态')}</option>
+            {Object.entries(statusOptions).map(([key, value]) => (key !== 'paused' || (admin && (!category || category === 'training'))) &&
+              <option key={key} value={key}>{t(value)}</option>)}
+          </select>
+          {(state || keyword) && <button onClick={reset} className="flex items-center gap-1 text-sm text-pine-700">
+            <X size={15} />{t('清空筛选')}
+          </button>}
+        </div>
+      </>}
+      {error ? <ErrorNotice error={error} onRetry={() => setRefresh(v => v + 1)} /> : null}
+      {!data && !error && <div className="p-6"><Spinner label={t('正在加载任务列表')} /></div>}
+      {data && !data.items.length && <EmptyState title={t(pinned ? '未找到指定任务' : '暂无任务')}
+        description={t(pinned ? '任务不存在或无访问权限' : category || state || keyword ? '当前筛选条件下没有任务。' : '还没有可查看的任务。')} />}
+      {data && data.items.length > 0 && <>
+        <div className="hidden grid-cols-[minmax(0,1.9fr)_minmax(0,1.3fr)_8rem_9rem_11rem] gap-5 bg-sand-100 px-6 py-3 text-xs font-medium text-ink-500 xl:grid">
+          <span>{t('任务名称')}</span><span>{t('模型版本')}</span><span>{t('状态与进度')}</span>
+          <span>{t('提交时间')}</span><span className="text-right">{t('操作')}</span>
+        </div>
+        <ul className="divide-y divide-sand-200">
+          {data.items.map(row => {
+            const slide = row.category === 'slide'
+            const title = slide && row.title ? slideLabel(row.title, row.tags) : row.title
+            const model = row.kind ? modelLabel(row.kind, row.model_identity, t) : t('历史训练版本')
+            const target = slide ? row.viewer_url : '/console/' + (row.category === 'training' ? 'training/' : 'evaluations/') + row.id
+            const Icon = slide ? FileStack : row.category === 'training' ? Cpu : ChartColumn
+            const device = row.requested_device === 'cuda' ? 'GPU' : row.requested_device === 'cpu' ? 'CPU' : ''
+            const workers = row.actual_device?.workers?.length || 0
+            const caption = [row.subtitle, row.dataset_version].filter(Boolean).join(' · ')
+            return <li key={row.category + row.id} className="px-4 py-4 hover:bg-sand-100/50 sm:px-6">
+              <div className="grid min-w-0 grid-cols-1 items-center gap-3 text-sm sm:grid-cols-2 xl:grid-cols-[minmax(0,1.9fr)_minmax(0,1.3fr)_8rem_9rem_11rem] xl:gap-5">
+                <div className="flex min-w-0 items-start gap-3">
+                  <span className="rounded-lg bg-pine-50 p-2 text-pine-700"><Icon size={18} /></span>
+                  <div className="min-w-0">
+                    <div className="mb-1 text-xs font-medium text-ink-500">{t(groups[row.category])}</div>
+                    <div className="break-words font-semibold text-ink" translate="no">
+                      {target ? <Link className="hover:underline" to={target}>{title || model}</Link> : title || model}
                     </div>
-                  ),
-                },
-                {
-                  key: 'state',
-                  label: '状态',
-                  className: 'w-36',
-                  render: (row) => (
-                    <div className="space-y-1">
-                      <StateBadge state={row.state === 'running' && row.lease_expired ? 'interrupted' : row.state} />
-                      {row.state === 'queued' && row.requested_device === 'cuda' &&
-                        <p role="status" className="text-xs text-ink-500">{t('等待 GPU 空闲后自动开始')}</p>}
-                      {t(row.error_message ? (
-                        <p className="max-w-[220px] text-xs leading-relaxed text-coral-600">{t(row.error_message)}</p>
-                      ) : null)}
-                    </div>
-                  ),
-                },
-                {
-                  key: 'progress',
-                  label: '进度',
-                  className: 'w-40',
-                  render: (row) => <ProgressBar job={row} />,
-                },
-                {
-                  key: 'device',
-                  label: '设备',
-                  className: 'w-24',
-                  render: (row) => (
-                    <span className="font-mono text-xs uppercase text-ink-500">
-                      {row.actual_device?.backend==='rocm' ? 'AMD GPU' : row.requested_device==='cuda' ? 'GPU' : 'CPU'}
-                      {row.actual_device?.workers && row.actual_device.workers.length > 1 ? ` × ${row.actual_device.workers.length}` : ''}
-                    </span>
-                  ),
-                },
-                {
-                  key: 'created_at',
-                  label: '创建时间',
-                  className: 'w-40',
-                  render: (row) => (
-                    <span className="font-mono text-xs text-ink-400">{t(formatDateTime(row.created_at))}</span>
-                  ),
-                },
-                {
-                  key: 'elapsed',
-                  label: '耗时',
-                  className: 'w-32',
-                  render: (row) => <span className="tabular-nums text-xs text-ink-500">{t(jobElapsed(row))}</span>,
-                },
-              ]}
-              rows={jobs.filter(job => job.project_id === projectId)}
-              getRowKey={(row) => row.id}
-              empty={
-                <EmptyState
-                  title={t("暂无任务")}
-                  description={t(kind || state ? '当前筛选条件下没有任务。' : '该项目还没有提交过分析任务。')}
-                />
-              }
-              actions={(row) => {
-                const busy = busyId === row.id
-                const canCancel = row.can_manage && ['waiting_resources', 'queued', 'running'].includes(row.state)
-                const canRetry = row.can_manage && ['failed', 'canceled'].includes(row.state)
-                const succeeded = row.state === 'succeeded'
-                if (!canCancel && !canRetry && !succeeded) {
-                  return <span className="text-xs text-ink-300">—</span>
-                }
-                return (
-                  <div className="flex flex-wrap items-center justify-end gap-1">
-                    {t(canCancel ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        loading={busy}
-                        icon={<XCircle className="h-3.5 w-3.5" />}
-                        onClick={() => void runAction(row, 'cancel')}
-                      >
-                        {t("取消")}</Button>
-                    ) : null)}
-                    {t(canRetry ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        loading={busy}
-                        icon={<RotateCcw className="h-3.5 w-3.5" />}
-                        onClick={() => void runAction(row, 'retry')}
-                      >
-                        {t("重试")}</Button>
-                    ) : null)}
-                    {t(succeeded ? (
-                      <>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          icon={<Eye className="h-3.5 w-3.5" />}
-                          onClick={() => setResultJob(row)}
-                        >
-                          {t("查看结果")}</Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          loading={busy}
-                          icon={<Download className="h-3.5 w-3.5" />}
-                          onClick={() => void handleExport(row)}
-                        >
-                          {t("导出")}</Button>
-                      </>
-                    ) : null)}
+                    {caption && <div className="mt-1 break-words text-xs text-ink-500" translate="no">{caption}</div>}
                   </div>
-                )
-              }}
-            />
-
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-sand-200 pt-3">
-              <p className="text-xs tabular-nums text-ink-400">
-                {t("共")}{t(total)} {t("个任务 · 当前")}{t(rangeStart)}-{t(rangeEnd)}
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={offset === 0}
-                  icon={<ChevronLeft className="h-4 w-4" />}
-                  onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-                >
-                  {t("上一页")}</Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={offset + PAGE_SIZE >= total}
-                  icon={<ChevronRight className="h-4 w-4" />}
-                  onClick={() => setOffset(offset + PAGE_SIZE)}
-                >
-                  {t("下一页")}</Button>
+                </div>
+                <div className="min-w-0 break-words text-ink-500">
+                  <div translate="no">{model}</div>
+                  {device && <div className="mt-1 text-xs">{device}{workers > 1 && ' × ' + workers}</div>}
+                </div>
+                <TaskStatus row={row} />
+                <div className="text-xs tabular-nums text-ink-500">
+                  <time dateTime={row.created_at}>{formatDateTime(row.created_at)}</time>
+                  {row.started_at && !row.lease_expired && row.state !== 'paused' &&
+                    <div className="mt-1">{t('耗时')} {jobElapsed(row)}</div>}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 sm:col-span-2 xl:col-span-1 xl:justify-end">
+                  {target && <Link className={link} to={target}>{t(slide ? '打开切片' : row.category === 'training' ? '训练详情' : '评估详情')}</Link>}
+                  {slide && row.can_manage && ['queued','running','waiting_resources'].includes(row.state) &&
+                    <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void act(row,'cancel')}>{t('取消')}</Button>}
+                  {slide && row.can_manage && ['failed','canceled'].includes(row.state) &&
+                    <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void act(row,'retry')}>{t('重试')}</Button>}
+                  {slide && row.state === 'succeeded' && <>
+                    <button onClick={() => setModal(row)} className="py-2 text-xs font-medium text-pine-700 hover:underline">{t('查看结果')}</button>
+                    <button className="p-1 text-ink-500 hover:text-pine-700" title={t('导出')} aria-label={t('导出')}
+                      disabled={!!busy} onClick={() => void act(row,'export')}><Download size={16} /></button>
+                  </>}
+                </div>
               </div>
-            </div>
-          </>
-        ))}
-      </Card>
-
-      <JobResultModal projectId={projectId} job={resultJob} onClose={() => setResultJob(null)} />
-    </div>
-  )
+              {row.error_message && <p className="mt-2 break-words rounded-lg bg-coral-50 px-3 py-2 text-xs text-coral-600">{row.error_message}</p>}
+            </li>
+          })}
+        </ul>
+      </>}
+      {data && !pinned && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-sand-200 p-4 text-xs sm:px-6">
+        <span>{t('共')} {data.total} {t('个任务')}</span>
+        {(data.total > limit || offset > 0) && <div className="flex items-center gap-2">
+          <Button size="sm" variant="secondary" disabled={!offset} onClick={() => update('offset', String(Math.max(0,offset-limit)))}>
+            <ChevronLeft size={14} />{t('上一页')}</Button>
+          <span>{Math.floor(offset/limit)+1} / {Math.max(1,Math.ceil(data.total/limit))}</span>
+          <Button size="sm" variant="secondary" disabled={offset+limit >= data.total} onClick={() => update('offset',String(offset+limit))}>
+            {t('下一页')}<ChevronRight size={14} /></Button>
+        </div>}
+      </div>}
+    </section>
+    <JobResultModal projectId={modal?.project_id || ''} job={modal} onClose={() => setModal(null)} />
+  </div>
 }

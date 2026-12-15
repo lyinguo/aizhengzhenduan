@@ -229,7 +229,7 @@ export function JobResultModal({
   onClose,
 }: {
   projectId: string
-  job: JobBrief | null
+  job: Pick<JobBrief, 'id' | 'kind' | 'model_identity'> | null
   onClose: () => void
 }) {
   useI18n()
