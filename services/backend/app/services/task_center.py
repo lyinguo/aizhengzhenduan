@@ -101,7 +101,7 @@ def _evaluations(db, ids):
     e = EvaluationRun
     rows = db.execute(select(e.id, e.model_version_id, e.state, e.error, e.created_at, e.finished_at,
                              Dataset.name, DatasetRevision.version, DatasetRevision.kind, ModelProfile.kind,
-                             TrainingRun.name)
+                             TrainingRun.name, e.policy['device'].as_string(), e.result['progress'])
         .outerjoin(DatasetRevision, DatasetRevision.id == e.dataset_revision_id)
         .outerjoin(Dataset, Dataset.id == DatasetRevision.dataset_id)
         .outerjoin(ModelVersion, ModelVersion.id == e.model_version_id)
@@ -109,9 +109,13 @@ def _evaluations(db, ids):
         .outerjoin(TrainingRun, TrainingRun.id == ModelVersion.training_run_id)
         .where(e.id.in_(ids))).all()
     identities = version_identities(db, (row[1] for row in rows))
-    for eid, vid, state, error, created, finished, dataset, version, kind, fallback, name in rows:
+    for eid, vid, state, error, created, finished, dataset, version, kind, fallback, name, device, progress in rows:
         identity = identities.get(vid) or {}
+        progress = progress or {}
+        total = (progress.get('test_samples') or 0) * (2 if progress.get('compare') else 1)
+        done = progress.get('current',0) + progress.get('baseline',0)
         yield dict(category='evaluation', id=eid, title=name, kind=kind or fallback,
+                   requested_device=device, phase=progress.get('phase'), total_units=total, done_units=done,
                    subtitle=dataset, dataset_version=version, model_identity={'number':identity.get('number')},
                    state=state, error_message=error, created_at=timestamp(created), finished_at=timestamp(finished))
 

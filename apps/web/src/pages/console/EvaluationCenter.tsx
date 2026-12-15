@@ -3,7 +3,7 @@ import { evaluationChoices, evaluationUrl } from '../../lib/evaluationSelection'
 import type { Edition } from './VersionHistory'
 import { clinicalTask, modelLabel } from '../../lib/clinicalPresentation'
 import { formatDateTime } from '../../components/console/data-format'
-import { Comparison } from '../../components/console/FineTuneReport'
+import EvaluationReport, { EvaluationStatus } from '../../components/console/EvaluationReport'
 import { lifecycleState } from '../../lib/lifecycleState'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -14,7 +14,8 @@ const input = 'w-full rounded-lg border border-sand-300 bg-white p-2 text-sm'
 type Version = Edition & { version_id: string }
 export default function EvaluationCenter() {
   const [search] = useSearchParams()
-  return <EvaluationWorkspace key={search.toString()} search={search} />
+  const { evaluationId } = useParams()
+  return <EvaluationWorkspace key={evaluationId || search.toString()} search={search} />
 }
 
 function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
@@ -44,6 +45,9 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
     min_class_support: 1,
     max_regression: 0.05,
   })
+  const [deviceChoice, setDeviceChoice] = useState('')
+  const [devices, setDevices] = useState<Record<string, {available:boolean}>>({})
+  const device = deviceChoice || (devices.cuda?.available ? 'cuda' : devices.cpu?.available ? 'cpu' : '')
   const load = async () => setRows((await api.get<any>('/lifecycle/evaluations')).items)
   const [creating, setCreating] = useState(false)
   const [loaded, setLoaded] = useState(false)
@@ -54,10 +58,11 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
     setEditions(items.filter((item): item is Version => !!item.version_id))
   }
   useEffect(() => {
-    void loadEditions().catch(setError)
+    if (!evaluationId) void loadEditions().catch(setError)
   }, [evaluationId])
   useEffect(() => {
     if (!form) return
+    void api.get<any>('/lifecycle/evaluation-devices').then(setDevices).catch(setError)
     void api
       .get<any>('/lifecycle/catalog')
       .then((r) => { setModels(r.items); setCatalogReady(true) })
@@ -71,12 +76,33 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
         .catch(setError)
   }, [form])
   useEffect(() => {
+    if (evaluationId) {
+      let stopped = false
+      let timer: number | undefined
+      const poll = async () => {
+        let retry = true
+        try {
+          const row = await api.get<any>('/lifecycle/evaluations/' + encodeURIComponent(evaluationId))
+          if (stopped) return
+          setRows([row])
+          setLoaded(true)
+          setError(null)
+          retry = ['queued','running'].includes(row.state)
+        } catch (e) {
+          if (!stopped) setError(e)
+          retry = ![401,403,404].includes((e as any)?.status)
+        }
+        if (!stopped && retry) timer = window.setTimeout(poll, 2500)
+      }
+      void poll()
+      return () => { stopped = true; window.clearTimeout(timer) }
+    }
     void load()
       .catch(setError)
       .finally(() => setLoaded(true))
   }, [evaluationId])
   useEffect(() => {
-    if (!rows.some((r) => ['running', 'queued'].includes(r.state))) return
+    if (evaluationId || !rows.some((r) => ['running', 'queued'].includes(r.state))) return
     const id = setTimeout(
       () =>
         void load().catch((e) => {
@@ -86,7 +112,7 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
       3000,
     )
     return () => clearTimeout(id)
-  }, [rows])
+  }, [rows,evaluationId])
   const latest = latestResults(rows)
   // A task name is a display label. Only the immutable version ID links it to an evaluation.
   const labels = new Map<string, string>()
@@ -149,26 +175,11 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
     accuracy: '最低准确率',
     macro_f1: '最低宏平均 F1',
   }
-  const gates: Record<string, string> = {
-    psnr: '峰值信噪比',
-    mae: '平均绝对误差',
-    dice: '前景 Dice',
-    iou: '前景 IoU',
-    typed_pixel_accuracy: '分型像素准确率',
-    class_support: '每类样本或像素数',
-    baseline_regression: '相对初始模型的退步幅度',
-    accuracy: '准确率',
-    macro_f1: '宏平均 F1',
-    mean_iou: '平均 IoU',
-    mean_dice: '平均 Dice',
-  }
-  const failed = Object.keys(detail?.result?.gates || {}).filter((key) => !detail.result.gates[key])
   const action = async (fn: () => Promise<unknown>) => {
     setBusy(true)
     setError(null)
     try {
       await fn()
-      await load()
     } catch (e) {
       setError(e)
     } finally {
@@ -184,9 +195,9 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
     a.click()
     URL.revokeObjectURL(url)
   }
-  const current = detail && latest.get(detail.model_version_id)?.id === detail.id
+  const current = detail && detail.latest_id === detail.id
   const nextStep = (row: any) => {
-    if (latest.get(row.model_version_id)?.id !== row.id) return null
+    if ((row.latest_id || latest.get(row.model_version_id)?.id) !== row.id) return null
     const passed = row.state === 'passed'
     if (!passed && !['failed', 'rejected'].includes(row.state)) return null
     return (
@@ -206,7 +217,7 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
   return (
     <div className="mx-auto max-w-6xl space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <SectionTitle title={t(evaluationId ? '评估结果' : form ? '新建评估' : '模型评估')} />
+        <SectionTitle title={t(evaluationId ? (detail && ['passed','rejected'].includes(detail.state) ? '评估结果' : '评估详情') : form ? '新建评估' : '模型评估')} />
         {evaluationId || form ? (
           <Link className="text-sm text-pine-700" onClick={() => setCreating(false)} to="/console/evaluations">
             ‹ {t('全部评估记录')}
@@ -295,23 +306,32 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
               </div>
             </details>
           )}
+          <label className="block">
+            {t('评估设备')}
+            <select aria-label={t('评估设备')} className={input} disabled={busy || !Object.keys(devices).length}
+              value={device} onChange={event => setDeviceChoice(event.target.value)}>
+              {!device && <option value="">{t(Object.keys(devices).length ? '暂无在线评估设备' : '正在读取设备…')}</option>}
+              <option value="cuda" disabled={!devices.cuda?.available}>GPU</option>
+              <option value="cpu" disabled={!devices.cpu?.available}>CPU</option>
+            </select>
+          </label>
           <p className="text-sm">{t('测试集不得参与训练；本次评估不构成临床有效性证明。')}</p>
           <Button
-            disabled={busy || evaluating || !target || !revisions.some((r) => r.id === revision)}
+            disabled={busy || !devices[device]?.available || evaluating || !target || !revisions.some((r) => r.id === revision)}
             onClick={() =>
               void action(async () => {
                 const row = await api.post<any>('/lifecycle/evaluations', {
                   ...policy,
                   model_version_id: version,
                   dataset_revision_id: revision,
-                  device: 'cpu',
+                  device,
                 })
                 setCreating(false)
                 navigate('/console/evaluations/' + row.id)
               })
             }
           >
-            {t('开始独立评估')}
+            {t(busy ? '正在校验并提交…' : '开始独立评估')}
           </Button>
         </Card>
       ) : null}
@@ -345,20 +365,24 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
                 to={'/console/evaluations/' + r.id}>
                 <span className="min-w-0 flex-1 basis-48 break-words" translate="no">{nameFor(r.model_version_id)}</span>
                 <span className="text-xs text-ink-500">{formatDateTime(r.created_at)}</span>
-                <span className="text-pine-700">{t(lifecycleState(r.state))} ›</span>
+                <span className="text-pine-700">{['running','queued'].includes(r.state) ? <EvaluationStatus row={r} /> : t(lifecycleState(r.state))} ›</span>
               </Link>
               {nextStep(r)}
             </div>
           ))}
         </Card>
       )}
-      {evaluationId && !detail && <p>{t(loaded ? '近期记录中未找到该评估。' : '加载中…')}</p>}
+      {evaluationId && !detail && !error && <p>{t('加载中…')}</p>}
       {detail ? (
         <Card className="space-y-3">
-          <h3 className="break-words font-semibold">
-            <span translate="no">{nameFor(detail.model_version_id)}</span> · {t(lifecycleState(detail.state))}
+          <h3 className="flex flex-wrap items-center gap-2 break-words font-semibold">
+            <span translate="no">{modelLabel(detail.kind || '',detail.model_identity,t)}</span>
+            <span className={'whitespace-nowrap rounded-full px-3 py-1 text-xs ' +
+              (['rejected','failed'].includes(detail.state) ? 'bg-amber-50 text-amber-800' : 'bg-pine-50 text-pine-700')}>
+              {t(detail.state === 'running' ? '评估中' : lifecycleState(detail.state))}
+            </span>
           </h3>
-          {detail.error ? <p role="alert">{detail.error}</p> : null}
+          <EvaluationReport row={detail} />
           <div className="flex flex-wrap items-center gap-3">
             {nextStep(detail)}
             {['passed', 'rejected'].includes(detail.state) && detail.result?.metrics && (
@@ -367,60 +391,14 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
               </Button>
             )}
           </div>
-          {!current && (
+          {!current && detail.latest_id && (
             <Link
               className="block text-sm text-pine-700"
-              to={'/console/evaluations/' + latest.get(detail.model_version_id)?.id}
+              to={'/console/evaluations/' + detail.latest_id}
             >
               {t('查看该版本最新评估')} →
             </Link>
           )}
-          {failed.length > 0 && (
-            <p className="text-coral-600">
-              {t('未通过项目')} · {failed.map((k) => t(gates[k] || k)).join('、')}
-            </p>
-          )}
-          {!detail.result?.metrics ? null : detail.result?.baseline ? (
-            <Comparison metrics={detail.result} />
-          ) : (
-            <div className="overflow-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr>
-                    <th>{t('指标')}</th>
-                    <th>{t('当前版本')}</th>
-                    <th>{t('基础权重对照')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[
-                    'accuracy',
-                    'macro_precision',
-                    'macro_recall',
-                    'macro_f1',
-                    'auc',
-                    'mean_iou',
-                    'mean_dice',
-                    'samples',
-                  ]
-                    .filter((k) => detail.result?.metrics?.[k] != null)
-                    .map((k) => (
-                      <tr key={k}>
-                        <td>{t(gates[k] || k)}</td>
-                        <td>{detail.result.metrics[k]}</td>
-                        <td>{detail.result.baseline?.[k] ?? '—'}</td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <details>
-            <summary>{t('评估详情')}</summary>
-            <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-all text-xs">
-              {JSON.stringify(detail, null, 2)}
-            </pre>
-          </details>
         </Card>
       ) : null}
     </div>
