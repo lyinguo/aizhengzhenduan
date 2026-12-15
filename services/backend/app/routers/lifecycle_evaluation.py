@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from fastapi import APIRouter,Response
 from pydantic import BaseModel,Field,ConfigDict
 from sqlalchemy import select
@@ -7,6 +8,8 @@ from app.core.errors import AppError
 from app.models.entities import Dataset,ModelVersion
 from app.models.lifecycle import DatasetRevision,ModelProfile,EvaluationRun
 from app.services.lifecycle_training import verified_revision
+from app.services.model_editions import version_identities
+from app.services.training_checks import selection_hash
 from app.services import preset_tuning as tune
 from app.services.execution_devices import training_device_status as device_status
 router=APIRouter(prefix='/lifecycle',tags=['independent-evaluation'])
@@ -35,12 +38,78 @@ def listing(db:DB,user:Admin):
 @router.get('/evaluation-devices')
 def devices(db:DB,user:Admin):
     return {device:device_status(db,device) for device in ('cuda','cpu')}
+
+
+@router.get('/evaluation-options')
+def evaluation_options(db: DB, user: Admin):
+    """One read-only form snapshot. No model loading, history indexing or file hashing."""
+    models = {}
+    v = ModelVersion
+    params = v.params_json
+    versions = db.execute(select(
+        v.id, v.model_id, v.version, v.source, v.status, v.weights_path, v.weights_sha256,
+        params['lifecycle_kind'].as_string().label('kind'),
+        params['dataset_revision_id'].as_string().label('revision_id'),
+        params['labels'].label('labels'),
+    ).order_by(v.created_at.desc(), v.id.desc())).all()
+    identities = version_identities(db, (row.id for row in versions))
+    for model in db.scalars(select(ModelProfile)):
+        contract = model.contract or {}
+        models[model.model_id] = dict(id=model.model_id, kind=model.kind, adapter=model.adapter,
+            contract=dict(training_modes=contract.get('training_modes') or [],
+                          input_size=contract.get('input_size'), normalization=contract.get('normalization')),
+            versions=[])
+    for row in versions:
+        model = models.get(row.model_id)
+        if not model:
+            continue
+        local = row.weights_path and row.weights_sha256 and Path(row.weights_path).is_file()
+        model['versions'].append(dict(id=row.id, version=row.version, source=row.source, status=row.status,
+            weights_state='registered-local' if local else 'missing',
+            params=dict(lifecycle_kind=row.kind, dataset_revision_id=row.revision_id, labels=row.labels),
+            **identities.get(row.id, {})))
+
+    rev = DatasetRevision
+    report = rev.manifest_json['validation']
+    prep = rev.manifest_json['preprocess']
+    query = select(rev.id, rev.version, rev.dataset_id, rev.kind, Dataset.name,
+        report['state'].as_string().label('validation_state'), report['task'].as_string().label('task'),
+        report['contains_wsi'].label('contains_wsi'), report['errors'].label('errors'),
+        report['labels'].label('labels'), report['split_labels']['test'].label('test_labels'),
+        prep['normalization'].as_string().label('normalization'),
+        prep['input_size'].as_integer().label('input_size'), rev.created_at
+    ).join(Dataset, Dataset.id == rev.dataset_id).where(
+        rev.state == 'ready', Dataset.state.notin_(['archived', 'deleted']))
+    datasets = {}
+    for row in sorted(db.execute(query), key=lambda r: (r.created_at, r.id), reverse=True):
+        if row.validation_state != 'ready' or row.contains_wsi or row.errors:
+            continue
+        data = datasets.setdefault(row.dataset_id, dict(name=row.name, revisions=[]))
+        data['revisions'].append(dict(id=row.id, version=row.version, kind=row.kind, state='ready',
+            validation=dict(state='ready', task=row.task, labels=row.labels,
+                            split_labels=dict(test=row.test_labels)),
+            preprocess=dict(input_size=row.input_size, normalization=row.normalization)))
+    active = db.scalars(select(EvaluationRun.model_version_id).where(
+        EvaluationRun.state.in_(['running', 'queued']))).all()
+    return dict(models=list(models.values()), datasets=list(datasets.values()),
+                devices=devices(db, user), active_versions=active)
+
+
 @router.post('/evaluations',status_code=202)
 def create(body:Evaluate,db:DB,user:Admin):
     version=db.scalar(select(ModelVersion).where(ModelVersion.id==body.model_version_id).with_for_update());revision=db.get(DatasetRevision,body.dataset_revision_id)
     profile=db.get(ModelProfile,version.model_id) if version else None
     if not version or not profile or profile.adapter not in tune.DENSE|{'resnet18','resnet34','mobilenet_v3_small','pathmnist_resnet18','lung_unet'}:raise AppError('EVALUATION_NOT_SUPPORTED','该模型尚无对应的独立评估适配',422)
     if version.status=='archived':raise AppError('MODEL_ARCHIVED','请先恢复模型版本',409)
+    dataset = db.get(Dataset, revision.dataset_id) if revision else None
+    if not dataset or dataset.state in ('archived','deleted') or revision.state != 'ready':
+        raise AppError('REVISION_NOT_READY','测试数据版本不可用，请重新选择',422)
+    try:
+        valid = version.weights_path and version.weights_sha256 and selection_hash(version.weights_path) == version.weights_sha256
+    except OSError:
+        valid = False
+    if not valid:
+        raise AppError('WEIGHTS_NOT_VERIFIED','所选权重缺失或哈希不匹配，请在模型库检查',422)
     manifest=verified_revision(revision)
     if profile.adapter in tune.DENSE and version.source!='trained':
         raise AppError('TRAINED_VERSION_REQUIRED','请选择微调后的版本，系统将自动对照原始权重',422)

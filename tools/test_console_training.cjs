@@ -115,7 +115,7 @@ const evaluationEditions=[
   {version_id:'other',task:'test-v1',kind:'tumor_heatmap',number:'V2',revision_id:'rev2',status:'pending_evaluation',created_at:'2026-12-13'},
   {version_id:'old',task:'archived-test',kind:preset.kind,number:'V5',revision_id:'oldrev',status:'archived'},
 ]
-const namedCatalog=[{...catalog[1],versions:[{...catalog[1].versions[0],params:{dataset_revision_id:'rev'},status:'pending_evaluation'}]}]
+const namedCatalog=[{...catalog[1],versions:[{...catalog[1].versions[0],number:'V6',training_name:'test-v1',weights_state:'registered-local',params:{dataset_revision_id:'rev'},status:'pending_evaluation'}]}]
 const evalPage=(suffix,records=[],params={})=>view('EvaluationCenter','/console/evaluations'+suffix,
   {0:true,1:true,2:namedCatalog,3:data,4:params.evaluationId ? records.map(r=>({
     ...r,kind:preset.kind,model_identity:evaluationEditions.find(v=>v.version_id===r.model_version_id)

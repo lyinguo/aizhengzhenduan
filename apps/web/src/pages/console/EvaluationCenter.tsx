@@ -11,6 +11,7 @@ import { api, apiFetch } from '../../lib/api'
 import { Button, Card, ErrorNotice, SectionTitle } from '../../components/ui'
 import { t, useI18n } from '../../lib/i18n'
 const input = 'w-full rounded-lg border border-sand-300 bg-white p-2 text-sm'
+const optionsUrl = '/lifecycle/evaluation-options'
 type Version = Edition & { version_id: string }
 export default function EvaluationCenter() {
   const [search] = useSearchParams()
@@ -52,30 +53,52 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
   const [creating, setCreating] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [editions, setEditions] = useState<Version[]>([])
+  const [activeVersions, setActiveVersions] = useState<string[]>([])
+  const [refreshing, setRefreshing] = useState(false)
+  const [retry, setRetry] = useState(0)
   const form = !evaluationId && (creating || !!search.get('version') || !!kind || !!modelId)
   const loadEditions = async () => {
     const { items } = await api.get<{ items: Edition[] }>('/lifecycle/version-history')
     setEditions(items.filter((item): item is Version => !!item.version_id))
   }
   useEffect(() => {
-    if (!evaluationId) void loadEditions().catch(setError)
-  }, [evaluationId])
+    if (!evaluationId && !form) void loadEditions().catch(setError)
+  }, [evaluationId, form])
   useEffect(() => {
     if (!form) return
-    void api.get<any>('/lifecycle/evaluation-devices').then(setDevices).catch(setError)
-    void api
-      .get<any>('/lifecycle/catalog')
-      .then((r) => { setModels(r.items); setCatalogReady(true) })
-      .catch(setError)
-  }, [form])
+    let live = true
+    let timer: number | undefined
+    const show = (data: any) => {
+      setModels(data.models)
+      setDatasets(data.datasets)
+      setDevices(data.devices)
+      setActiveVersions(data.active_versions)
+      setCatalogReady(true)
+      setDatasetsReady(true)
+    }
+    const cached = api.trainingSnapshot(optionsUrl)
+    if (cached) show(cached)
+    setError(null)
+    setRefreshing(true)
+    const refresh = async () => {
+      try {
+        const data = await api.trainingRead(optionsUrl)
+        if (!live) return
+        show(data)
+        setRefreshing(false)
+        if (data.active_versions.length) timer = window.setTimeout(refresh, 3000)
+      } catch (e) {
+        if (live) {
+          setError(e)
+          setRefreshing(true)
+        }
+      }
+    }
+    void refresh()
+    return () => { live = false; window.clearTimeout(timer) }
+  }, [form, retry])
   useEffect(() => {
-    if (form)
-      void api
-        .get<any>('/lifecycle/datasets')
-        .then((r) => { setDatasets(r.items); setDatasetsReady(true) })
-        .catch(setError)
-  }, [form])
-  useEffect(() => {
+    if (form) return
     if (evaluationId) {
       let stopped = false
       let timer: number | undefined
@@ -100,9 +123,9 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
     void load()
       .catch(setError)
       .finally(() => setLoaded(true))
-  }, [evaluationId])
+  }, [evaluationId, form])
   useEffect(() => {
-    if (evaluationId || !rows.some((r) => ['running', 'queued'].includes(r.state))) return
+    if (form || evaluationId || !rows.some((r) => ['running', 'queued'].includes(r.state))) return
     const id = setTimeout(
       () =>
         void load().catch((e) => {
@@ -112,14 +135,14 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
       3000,
     )
     return () => clearTimeout(id)
-  }, [rows,evaluationId])
+  }, [rows,evaluationId,form])
   const latest = latestResults(rows)
   // A task name is a display label. Only the immutable version ID links it to an evaluation.
   const labels = new Map<string, string>()
   for (const model of models) {
     for (const v of model.versions) labels.set(v.id, modelLabel(v.params?.lifecycle_kind || model.kind, v, t))
   }
-  for (const item of editions) {
+  for (const item of form ? [] : editions) {
     const taskKind = kind && item.preset_kinds?.includes(kind) ? kind : item.kind
     labels.set(item.version_id, modelLabel(taskKind || '', item, t))
   }
@@ -213,7 +236,7 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
       </Link>
     )
   }
-  const evaluating = ['queued', 'running'].includes(latest.get(version)?.state)
+  const evaluating = activeVersions.includes(version)
   return (
     <div className="mx-auto max-w-6xl space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -226,7 +249,7 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
           <Button onClick={() => { setSelected(undefined); setSelectedRevision(undefined); setCreating(true) }}>{t('新建评估')}</Button>
         )}
       </div>
-      {error ? <ErrorNotice error={error} /> : null}
+      {error ? <ErrorNotice error={error} onRetry={form && refreshing ? () => setRetry(n => n + 1) : undefined} /> : null}
       {form ? (
         <Card className="space-y-4">
           <label className="block">
@@ -261,7 +284,7 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
               value={revisions.some((r) => r.id === revision) ? revision : ''}
               onChange={(e) => setSelectedRevision(e.target.value)}
             >
-              <option value="">选择数据版本</option>
+              <option value="">{t(datasetsReady ? '选择数据版本' : '正在读取测试数据…')}</option>
               {revisions.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.dataset_name} · {r.version}
@@ -317,7 +340,7 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
           </label>
           <p className="text-sm">{t('测试集不得参与训练；本次评估不构成临床有效性证明。')}</p>
           <Button
-            disabled={busy || !devices[device]?.available || evaluating || !target || !revisions.some((r) => r.id === revision)}
+            disabled={busy || refreshing || !devices[device]?.available || evaluating || !target || !revisions.some((r) => r.id === revision)}
             onClick={() =>
               void action(async () => {
                 const row = await api.post<any>('/lifecycle/evaluations', {
@@ -326,7 +349,7 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
                   dataset_revision_id: revision,
                   device,
                 })
-                setCreating(false)
+                api.invalidateTraining()
                 navigate('/console/evaluations/' + row.id)
               })
             }

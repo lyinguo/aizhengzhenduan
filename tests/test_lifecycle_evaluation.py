@@ -64,7 +64,11 @@ def test_evaluation_api_contract_and_duplicate_guard(tmp_path,monkeypatch):
  monkeypatch.setattr(routes,'device_status',lambda db,d:{'available':True})
  with sessions() as db:
   run=db.get(TrainingRun,id)
-  version=ModelVersion(model_id=run.model_id,version='test',source='pretrained',status='ready');db.add(version);db.commit()
+  from app.services.dataset_versions import sha
+  checkpoint=tmp_path/'test-checkpoint'
+  checkpoint.write_bytes(b'check integrity only')
+  version=ModelVersion(model_id=run.model_id,version='test',source='pretrained',status='ready',
+                       weights_path=str(checkpoint),weights_sha256=sha(checkpoint));db.add(version);db.commit()
   body=routes.Evaluate(model_version_id=version.id,dataset_revision_id=revision_id,min_samples=2)
   row=routes.create(body,db,SimpleNamespace(id='admin'));assert row['state']=='queued'
   assert row['result']['progress']==dict(phase='queued',current=0,baseline=0,test_samples=4,compare=False)

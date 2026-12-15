@@ -14,7 +14,8 @@ function unavailable(model: any, version: any) {
   if (!model.contract.training_modes.length) return '这个模型暂不支持独立评估。'
   if (['shg_generator', 'bci_generator', 'hovernext'].includes(model.adapter) && version.source !== 'trained')
     return '请先完成微调。评估时会自动对比原始模型和微调版本。'
-  if (version.weights_state !== 'verified-local') return '请先在模型库检查本地权重。'
+  // Registration makes a version selectable. Submission verifies its actual digest.
+  if (!['verified-local', 'registered-local'].includes(version.weights_state)) return '请先在模型库检查本地权重。'
   if (version.source === 'trained' && !version.params?.dataset_revision_id)
     return '这个版本没有可追溯的训练数据版本，请选择完成微调的版本。'
   return ''
