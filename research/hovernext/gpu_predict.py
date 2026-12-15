@@ -22,7 +22,8 @@ if __name__ == "__main__":
                 if not w or not h or w*h > 32_000_000:
                     raise ValueError("Invalid RGB tile dimensions")
                 image = Image.frombytes("RGB", (w, h), sys.stdin.buffer.read(w*h*3))
-                result = infer(image, weights, params.get("mpp_x"), params.get("mpp_y"), profile, "cuda")
+                result = infer(image, weights, params.get("mpp_x"), params.get("mpp_y"), profile, "cuda",
+                               feature_downsample=params.get("feature_downsample", 1))
                 result["preset"] = Path(weights).parent.parent.name
                 payload = json.dumps(result, allow_nan=False, separators=(",", ":")).encode()
                 out.write(struct.pack(">I",len(payload)) + payload)

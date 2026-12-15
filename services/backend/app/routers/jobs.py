@@ -202,6 +202,10 @@ def create_job(
         if not payload.model_version_id:payload.model_version_id=version_id
 
     scope = _resolve_scope(db, slide, payload.scope)
+    adaptive_nuclei = payload.params.pop("nuclei_adaptive", False)
+    if type(adaptive_nuclei) is not bool or (adaptive_nuclei and (
+            payload.kind != "nuclei_segmentation" or "partition_count" not in payload.params)):
+        raise AppError("INVALID_PARAMETER", "细胞核特征下采样仅适用于自定义整片分片", 422)
     from app.services.wsi_streaming import lung_options
     if "partition_count" in payload.params:
         stream_kinds = {"virtual_shg", "virtual_her2", "nuclei_segmentation", "fine_tissue", "lung_segmentation"}
@@ -264,6 +268,11 @@ def create_job(
                 step = streaming_plan['chunk_size']
             cell = partition_grid.unit(payload.kind, step)
         recommended, maximum = partition_grid.limits(slide.width0, slide.height0, step, cell)
+        if adaptive_nuclei:
+            if payload.params["partition_count"] >= recommended:
+                raise AppError("INVALID_PARAMETER", "当前分片无需下采样，请使用原尺度", 422)
+            payload.params["nuclei_adaptive"] = True
+            streaming_plan.update(feature_downsample=2, feature_mode="hovernext-deep-v1")
         if payload.params["partition_count"] > maximum:
             raise AppError("INVALID_PARAMETER", f"当前图片最多可分为 {maximum} 片", 422)
         if payload.params["partition_count"] == recommended:

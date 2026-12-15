@@ -81,13 +81,20 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
   const layout = streamLayout || classifierGrid(slide, selected?.patch_size_level0)
   const [customCount, setCustomCount] = useState<string | null>(null)
   const [preview, setPreview] = useState<'closed' | 'open' | 'failed'>('closed')
-  useEffect(() => { setCustomCount(null) }, [kind, slide.id, selected?.model_version_id, result?.job_id])
+  const [wideField, setWideField] = useState<boolean | null>(null)
+  useEffect(() => { setCustomCount(null); setWideField(null) }, [kind, slide.id, selected?.model_version_id, result?.job_id])
   const savedCount = !differentResult && result?.kind === kind ? result.summary?.partition_count ?? savedPlan?.partition_count : undefined
   const live = pendingJob?.kind === kind && isAnalysisBusy(pendingJob)
   const countText = live ? pendingJob.input?.params?.partition_count ?? layout.recommended
     : customCount ?? (tileControl && tileEdge !== null ? undefined : savedCount) ?? layout.recommended
   const count = Number(countText)
   const invalid = partitioned && (!Number.isInteger(count) || count < 1 || count > layout.maximum)
+  const nuclei = kind === 'nuclei_segmentation' && !!streamLayout
+  const savedTiling = nuclei && !differentResult && result?.kind === kind ? result.summary?.tiling : undefined
+  const savedWide = savedTiling?.feature_downsample === 2
+  const largeNuclei = nuclei && !invalid && count < layout.recommended
+  const useWide = largeNuclei && (live ? runningPlan?.feature_downsample === 2
+    : wideField ?? (customCount === null && savedCount != null ? savedWide : true))
   const issue = invalid ? '请输入范围内的整数分片数量' : tileControl && !grid ? '分片边长须在 512 到 3072 像素之间，且为 16 的倍数'
     : analysisIssue(current, region, slide, scope)
   const wholeSlideBlocked = scope === 'whole_slide' && Boolean(current && issue)
@@ -99,6 +106,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
   const sameRegion = Boolean(region && saved && ['x', 'y', 'width', 'height'].every(key => region[key as keyof RoiRect] === saved[key as keyof RoiRect]))
   const sameVersion = selected && result?.model_version_id === selected.model_version_id && !unavailable
   const samePlan = (!partitioned || count === (savedCount ?? layout.recommended))
+    && (!nuclei || (Boolean(savedTiling) && useWide === savedWide))
     && (!grid || (grid.step === (savedPlan?.chunk_size ?? recommended) && adaptive === !!savedPlan?.feature_mode))
   const rerun = sameRegion && sameVersion && samePlan && result?.summary?.scope?.type !== 'polygon'
     && (scope === 'rect' || !coverage?.partial) && !pendingJob?.lease_expired
@@ -127,6 +135,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
     onCreateJob({...analysisBody(kind, scope, region), reuse_existing:reuse, model_version_id:version || (multiple ? defaultVersion?.model_version_id : undefined),
       params:{model_environment:environment,whole_slide_streaming:scope==='whole_slide'&&Boolean(current?.supports_whole_slide_streaming),
         ...(partitioned && count !== layout.recommended ? {partition_count:count} : {}),
+        ...(useWide ? {nuclei_adaptive:true} : {}),
         ...(grid ? {lung_tile_size:grid.step,lung_adaptive:adaptive} : {})}})
   }
   return <section id="model-analysis-controls" aria-label={t('模型识别控制栏')} className="space-y-3 border-b border-sand-300 bg-pine-50/60 p-3">
@@ -189,7 +198,17 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
           <path d={partitionLines(layout,count)} fill="none" stroke="currentColor" strokeWidth={1} vectorEffect="non-scaling-stroke"/>
         </svg>)}
       </details>}
-      {!invalid && count < layout.recommended && <p className="w-full">{t('大分片会分批读取，模型识别尺度不变。')}</p>}
+      {nuclei && !invalid ? <div className="w-full space-y-1" aria-live="polite">
+        {largeNuclei && <label className="flex items-center gap-2">
+          <input type="checkbox" checked={useWide} disabled={busy} onChange={e=>setWideField(e.target.checked)} />
+          {t('扩大识别视野 · 深层特征下采样 2×（实验性）')}
+        </label>}
+        <p>{t(live ? '当前任务' : '本次设置')} · {count} {t('片')} · {useWide
+          ? t('512 × 512 窗口，保留浅层细节') : t('256 × 256 窗口，原尺度')} · {t('重叠识别，按细胞中心合并')}</p>
+        {useWide && <p className="text-amber-800">{t('小细胞可能漏检，建议用推荐分片复核。')}</p>}
+        {!largeNuclei && layout.recommended > 1 && <p>{t('少于推荐片数时可扩大识别视野。')}</p>}
+        {savedTiling && <p>{t('已保存结果')} · {savedCount} {t('片')} · {savedTiling.chunks} {t('批次')} · {t(savedWide ? '深层特征下采样 2×' : '原尺度')}</p>}
+      </div> : !invalid && count < layout.recommended && <p className="w-full">{t('大分片会分批读取，模型识别尺度不变。')}</p>}
     </div>}
     {tileControl && <details className="rounded-lg border border-sand-300 bg-white px-3 py-2 text-xs text-ink-600">
       <summary className="cursor-pointer font-medium text-pine-700">
@@ -232,7 +251,9 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
     {pendingJob ? <div aria-label={t('当前任务进度')} className="rounded-lg border border-sand-300 bg-white p-2 text-xs">
       {pendingJob.state === 'cancel_requested' ? <p role="status" className="mb-2 text-amber-700">{t('已收到取消请求，后台正在结束任务。')}</p>
         : pendingJob.lease_expired ? <p role="status" className="mb-2 text-amber-700">{t('旧任务长时间未响应。重新识别将创建新任务，保留原记录。')}</p>
-        : !waitingDisk && isAnalysisBusy(pendingJob) ? <p className="mb-2 text-pine-700">{t('此模型在后台处理，可切换其他模型继续识别。')}</p> : null}
+        : !waitingDisk && isAnalysisBusy(pendingJob) ? <p className="mb-2 text-pine-700">{nuclei && live && pendingJob.state === 'running'
+          ? <>{count} {t('片')} · {t(useWide ? '深层特征下采样 2×' : '原尺度')} · {t('下方进度按实际处理批次计算')}</>
+          : t('此模型在后台处理，可切换其他模型继续识别。')}</p> : null}
       <div className="flex flex-wrap justify-between gap-2"><span>{modelLabel(pendingJob.kind, pendingJob.model_identity || alternatives.find(v => v.model_version_id === pendingJob.model_version_id), t)}</span><span>{t(analysisStatus(pendingJob, pendingJob.kind, null, false))}{progress !== null ? ` · ${progress}% (${pendingJob.done_units || 0}/${pendingJob.total_units})` : ''}</span></div>
       {progress !== null ? <div role="progressbar" aria-label={t('识别进度')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-2 h-1.5 overflow-hidden rounded-full bg-sand-200"><div className="h-full bg-pine-600 transition-all" style={{width: `${progress}%`}} /></div> : null}
       {waitingDisk ? <div role="status" aria-label={t('磁盘空间账目')} className="mt-2 space-y-2 text-ink-600">

@@ -179,9 +179,12 @@ def run(ctx):
     profile = settings.hovernext_profile
     mx,my = ctx.mpp_x,ctx.mpp_y
     count = ctx.params.get('partition_count')
+    scale = 2 if ctx.params.get('nuclei_adaptive') else 1
     work = list(windows(ctx.width0,ctx.height0,mx,my,profile,settings.hovernext_max_pixels,count))
     params = {"mpp_x":mx,"mpp_y":my,"preset":Path(ctx.local_weights).parent.parent.name
               if ctx.local_weights else "nuclei_segmentation"}
+    if scale > 1:
+        params["feature_downsample"] = scale
     start = time.monotonic()
     reader = get_reader(str(ctx.slide_path))
     if not ctx.assisting:
@@ -195,6 +198,8 @@ def run(ctx):
             if rgb.shape != (b-y,r-x,3):
                 raise RuntimeError("细胞核分块读取不完整")
             data = infer(rgb, i)
+            if data["model"].get("feature_downsample", 1) != scale:
+                raise RuntimeError("细胞核推理进程未按任务要求执行特征下采样")
             cells = project(data,core,rect,mx,my,profile,params["preset"])
             for j,row in enumerate(cells):
                 row["id"] = i*20000+j+1
@@ -214,12 +219,15 @@ def merge(ctx, work, start):
     head = cooperative.read_block(root,0)["data"]
     workers = Counter()
     tiles = []
+    scale = 2 if ctx.params.get('nuclei_adaptive') else 1
     def stream():
         for i,(core,_) in enumerate(work):
             if ctx.cancelled():
                 raise RuntimeError("CANCELLED")
             chunk = cooperative.read_block(root,i)
             data = chunk["data"]
+            if data["model"].get("feature_downsample", 1) != scale:
+                raise RuntimeError("细胞核分块特征尺度不一致")
             if chunk["index"] != i or data["core"] != list(core) or data["types"] != head["types"] or (
                     data["model"]["weights_sha256"] != head["model"]["weights_sha256"]):
                 raise RuntimeError("细胞核分块结果不完整或权重不一致")
@@ -242,6 +250,10 @@ def merge(ctx, work, start):
         gpu_blocks=dict(workers),tiling=dict(chunks=len(work),completed_chunks=sum(workers.values()),
         ownership="centroid_half_open",coverage=1,source_pixels=ctx.width0*ctx.height0),
         note="全片按中心点归属分块统计。轮廓按视野加载，跨块边缘可能有误差。跨器官效果尚未验收。")
+    summary["tiling"]["feature_downsample"] = scale
+    if scale > 1:
+        summary["algorithm_version"] = f"hovernext-{name}@cuda512-deep2-center448-v1"
+        summary["warnings"] = [*summary["warnings"], "特征下采样可能遗漏小细胞，建议用原尺度复核。"]
     write_json(ctx.artifact_dir/"nuclei.json",dict(types=head["types"],tiles=tiles,
                coordinate_space="level0_px",slide_id=ctx.slide_id))
     write_json(ctx.artifact_dir/"summary.json",summary)

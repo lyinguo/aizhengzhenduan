@@ -51,28 +51,52 @@ def resize_for_scale(image, mpp_x=None, mpp_y=None, profile=None):
     return image.resize(size, Image.Resampling.BILINEAR), size[0] / image.width, size[1] / image.height, True
 
 
-def probabilities(model, rgb, profile=None, device="cpu"):
+def window_logits(model, tensor, scale):
+    if scale == 1:
+        return model(tensor)
+    if scale != 2 or model.training or tensor.shape[-2:] != (512, 512):
+        raise ValueError("HOVERNEXT_INVALID_ADAPTIVE_WINDOW")
+    # The first three U-Net skips keep the native cell contours. Only the
+    # deepest ConvNeXt stage sees pooled features from the wider field.
+    encoder = model.encoder.model
+    x = encoder.stem_1(encoder.stem_0(tensor))
+    first = encoder.stages_0(x)
+    second = encoder.stages_1(first)
+    third = encoder.stages_2(second)
+    if third.shape[-2:] != (32, 32):
+        raise RuntimeError("HOVERNEXT_UNEXPECTED_ENCODER")
+    context = encoder.stages_3(torch.nn.functional.avg_pool2d(third, 2, 2))
+    context = torch.nn.functional.interpolate(context, scale_factor=2, mode="bilinear", align_corners=False)
+    features = (tensor, first, second, third, context)
+    return torch.cat([head(decoder(*features)) for head, decoder in zip(model.heads, model.decoders)], 1)
+
+
+def probabilities(model, rgb, profile=None, device="cpu", feature_downsample=1):
     profile = profile or PANNUKE
     count = len(profile["types"])
     height, width = rgb.shape[:2]
     result = np.zeros((count+3, height, width), np.float32)
-    padded = np.pad(rgb, ((16, 256), (16, 256), (0, 0)), constant_values=255)
+    scale = feature_downsample
+    if scale not in (1, 2):
+        raise ValueError("HOVERNEXT_INVALID_SCALE")
+    margin, window, step = 16 * scale, 256 * scale, 224 * scale
+    padded = np.pad(rgb, ((margin, window), (margin, window), (0, 0)), constant_values=255)
     with torch.inference_mode():
-        coords = [(y, x) for y in range(0, height, 224) for x in range(0, width, 224)]
-        batch = 8 if device == "cuda" else 1
+        coords = [(y, x) for y in range(0, height, step) for x in range(0, width, step)]
+        batch = 8 // (scale * scale) if device == "cuda" else 1
         for offset in range(0, len(coords), batch):
             positions = coords[offset:offset+batch]
-            patches = np.stack([padded[y:y+256, x:x+256] for y,x in positions])
+            patches = np.stack([padded[y:y+window, x:x+window] for y,x in positions])
             tensor = torch.from_numpy(patches).to(device).permute(0,3,1,2).float() / 255
-            logits = model(tensor)
+            logits = window_logits(model, tensor, scale)
             if logits.device.type != device:
                 raise RuntimeError("HOVERNEXT_DEVICE_MISMATCH")
-            if logits.shape != (len(positions), count+6, 256, 256) or not torch.isfinite(logits).all():
+            if logits.shape != (len(positions), count+6, window, window) or not torch.isfinite(logits).all():
                 raise RuntimeError("HOVERNEXT_INVALID_MODEL_OUTPUT")
-            predictions = torch.cat((logits[:,2:5].softmax(1)[:,:2],
-                                     logits[:,5:].softmax(1)), dim=1)[:,:,16:240,16:240].cpu().numpy()
+            scores = torch.cat((logits[:,2:5].softmax(1)[:,:2], logits[:,5:].softmax(1)), dim=1)
+            predictions = scores[:, :, margin:-margin, margin:-margin].cpu().numpy()
             for (y,x), tile in zip(positions, predictions):
-                h, w = min(224, height-y), min(224, width-x)
+                h, w = min(step, height-y), min(step, width-x)
                 result[:, y:y+h, x:x+w] = tile[:, :h, :w]
     return result
 
@@ -121,19 +145,21 @@ def instances_from_probabilities(values, sx=1., sy=1., calibrated=False, profile
     return instances
 
 
-def infer(image, path, mpp_x=None, mpp_y=None, profile_name="pannuke", device="cpu"):
+def infer(image, path, mpp_x=None, mpp_y=None, profile_name="pannuke", device="cpu", *, feature_downsample=1):
     profile = get_profile(profile_name)
     if image.width * image.height > profile["source_pixels"]:
         raise ValueError("HOVERNEXT_REGION_TOO_LARGE")
     working, sx, sy, calibrated = resize_for_scale(image, mpp_x, mpp_y, profile)
     if working.width * working.height > profile["inference_pixels"]:
         raise ValueError("HOVERNEXT_UNCALIBRATED_REGION_TOO_LARGE")
-    predictions = probabilities(load_model(path, profile_name, device), np.asarray(working.convert("RGB")), profile, device)
+    predictions = probabilities(load_model(path, profile_name, device), np.asarray(working.convert("RGB")),
+                                profile, device, feature_downsample)
     instances = instances_from_probabilities(predictions, sx, sy, calibrated, profile)
     return {"types": profile["types"], "instances": instances, "model": {"name": profile["model_name"], "profile": profile_name,
         "weights_sha256": profile["sha256"], "source": "https://zenodo.org/records/10635618", "weights_license": "CC BY-NC-SA 4.0",
         "code_license": "GPL-3.0-only", "input": "RGB / 255", "target_mpp": profile["mpp"], "threshold_source": profile["threshold_source"], "foreground_thresholds": profile["foreground"], "seed_thresholds": profile["seed"], "calibrated": calibrated,
         "input_mpp": [mpp_x, mpp_y], "actual_scale": [sx, sy], "inference_size": list(working.size),
-        "patch_size": 256, "retained_center": 224, "test_time_augmentation": False},
+        "patch_size": 256 * feature_downsample, "retained_center": 224 * feature_downsample,
+        "feature_downsample": feature_downsample, "test_time_augmentation": False},
         "warnings": ["真实细胞模型预测，准确率和跨设备泛化尚未验收，需人工复核。"] +
                     ([] if calibrated else ["缺少输入像素尺度，使用原生像素推理；细胞大小和分类效果待验证，不输出物理密度。"])}

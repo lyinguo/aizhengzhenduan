@@ -117,6 +117,34 @@ assert.equal(busy.find(row=>row.type===ui.Button).props.disabled,true)
 assert.ok(busy.some(row=>row.props.role==='progressbar'&&row.props['aria-valuenow']===20))
 assert.ok(busy.some(row=>row.type===ui.Button&&row.props.children==='取消当前任务'))
 const stopped=walk(render({pendingJob:{id:'old',kind:kind.kind,state:'canceled',done_units:2215,total_units:2240},onCancelJob:()=>{}}))
+{
+ const original=slots
+ slots=[]
+ const nuclei={...kind,kind:'nuclei_segmentation',target_mpp:.5,max_region_pixels:32000000,max_inference_pixels:8000000}
+ const sent=[]
+ const controls=(extra={})=>walk(render({kinds:[nuclei],defaultKind:nuclei.kind,
+   slide:{id:'qa',width:6001,height:4503,mpp_x:.25,mpp_y:.25},onCreateJob:b=>sent.push(b),...extra}))
+ const input=()=>controls().find(e=>e.props['aria-label']==='整片分片数量')
+ const start=()=>controls().find(e=>e.props.children==='开始整片识别').props.onClick()
+ assert.equal(input().props.value,6)
+ input().props.onChange({target:{value:'3'}})
+ const toggle=controls().find(e=>e.props.type==='checkbox')
+ assert.equal(toggle.props.checked,true)
+ start()
+ assert.equal(sent[0].params.nuclei_adaptive,true)
+ assert.equal(sent[0].params.partition_count,3)
+ toggle.props.onChange({target:{checked:false}})
+ start()
+ assert.equal(sent[1].params.nuclei_adaptive,undefined)
+ assert.equal(sent[1].params.partition_count,3)
+ const running=controls({pendingJob:{kind:nuclei.kind,state:'running',input:{params:{partition_count:2},streaming_plan:{feature_downsample:2}}}})
+ assert.equal(running.find(e=>e.props.type==='checkbox').props.checked,true)
+ input().props.onChange({target:{value:'6'}})
+ start()
+ assert.equal(sent[2].params.partition_count,undefined)
+ assert.equal(sent[2].params.nuclei_adaptive,undefined)
+ slots=original
+}
 assert.ok(stopped.some(row=>row.props.children==='识别已取消'))
 assert.ok(stopped.some(row=>row.type===ui.Button&&row.props.children==='重新识别'&&!row.props.disabled))
 assert.ok(!stopped.some(row=>row.props.role==='progressbar'||row.props.children==='取消当前任务'))
