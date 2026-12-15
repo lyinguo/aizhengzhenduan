@@ -46,17 +46,33 @@ for(const mode of ['demo','project']){
  }
 }
 
-// Quick actions must be separate buttons, never nested inside tab buttons.
-const starts=[]
-const cardProps={models:types.DEFAULT_MODELS,activeKey:'semantic',results:[],onSelect(){},
- actionFor:k=>k==='tissue_semantic'?{status:'GPU 识别中 · 11%'}:{start:()=>starts.push(k)}}
-const modelButtons=mode=>walk(ModelTabs({...cardProps,source:{mode}})).filter(e=>e.type==='button')
-const direct=modelButtons('project').filter(e=>e.props['aria-label']?.includes('整片识别'))
-assert.equal(direct.length,4)
-assert.equal(modelButtons('demo').length,5)
-assert.deepEqual(starts,[])
-direct.forEach(button=>button.props.onClick())
-assert.deepEqual(starts,Array.from(types.DEFAULT_MODELS.slice(1),m=>m.kind))
+// The five cards switch models and show status. Only the version-aware panel launches a job.
+const cardSwitches=[]
+for(const model of types.DEFAULT_MODELS){
+ const cardProps={models:types.ANALYSIS_MODELS,activeKey:model.key,source:{mode:'project'},
+  results:[{kind:model.kind}],onSelect:key=>cardSwitches.push(key),
+  statusFor:k=>k===model.kind?'GPU 识别中 · 11%':undefined}
+ const cards=walk(ModelTabs(cardProps))
+ const tabs=cards.filter(e=>e.type==='button')
+ assert.equal(tabs.length,5)
+ assert.equal(tabs.filter(e=>e.props['aria-selected']).length,1)
+ assert.ok(cards.some(e=>React.Children.toArray(e.props.children).includes('GPU 识别中 · 11%')))
+ tabs.forEach(e=>e.props.onClick())
+ const panel={kinds:[{...kind,kind:model.kind}],defaultKind:model.kind}
+ const primary=extra=>walk(render({...panel,...extra})).filter(e=>e.type===ui.Button).map(e=>e.props.children)
+ assert.deepEqual(primary({}),['开始整片识别'])
+ assert.deepEqual(primary({result:{kind:model.kind}}),['整片识别（优先复用）'])
+}
+for (const [kind,index,key] of [['lung_segmentation',4,'lung'],['fine_tissue',0,'fine']]) {
+ const selected=[]
+ const tabs=walk(ModelTabs({models:types.ANALYSIS_MODELS,activeKey:'shg',source:{mode:'project'},results:[],
+  onSelect:k=>selected.push(k),statusFor:k=>k===kind?'GPU 排队中':undefined})).filter(e=>e.type==='button')
+ assert.ok(walk(tabs[index]).some(e=>React.Children.toArray(e.props.children).includes('GPU 排队中')))
+ tabs[index].props.onClick()
+ assert.deepEqual(selected,[key])
+}
+assert.deepEqual(cardSwitches,Array(5).fill(Array.from(types.DEFAULT_MODELS,m=>m.key)).flat())
+assert.equal(submissions.length,0)
 visible.find(row=>row.type===ui.Select&&row.props['aria-label']==='模型版本').props.onChange({target:{value:'installed-1'}})
 tree=render();walk(tree).find(row=>row.type===ui.Button).props.onClick()
 assert.equal(submissions.length,1)

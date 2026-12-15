@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { PanelRightOpen } from 'lucide-react'
 import { api, ApiError } from '../../lib/api'
-import { analysisVersions, analysisIssue, analysisRegion, analysisStatus, isAnalysisBusy } from '../../viewer/analysisRequest'
+import { analysisRegion, analysisStatus, isAnalysisBusy } from '../../viewer/analysisRequest'
 import { useModelJobs } from '../../viewer/useModelJobs'
 import { useTaskFeed } from '../../components/TaskNotifications'
 import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
@@ -713,26 +713,15 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
         slide={slide}
         models={models}
         activeKey={activeModel?.key || ''}
-        actionFor={canAnalyze && !historicalOnly && slide ? kind => {
+        statusFor={canAnalyze && !historicalOnly && slide ? kind => {
           const { job, creating, unknown } = cardRun(kind)
-          if (unknown && !creating) return { status: t('正在核对任务状态') }
+          if (unknown && !creating) return t('正在核对任务状态')
           if (creating || isAnalysisBusy(job)) {
             const progress = job?.state === 'running' && job.total_units
               ? ' · ' + Math.min(100, Math.floor(100 * (job.done_units || 0) / job.total_units)) + '%' : ''
-            return { status: t(analysisStatus(job, kind, null, creating)) + progress }
+            return t(analysisStatus(job, kind, null, creating)) + progress
           }
-          const config = kinds.find(item => item.kind === kind)
-          // A one-click default would bypass the version picker for this card.
-          if (kinds.some(item => modelCategory(item.kind) === modelCategory(kind) &&
-              (item.kind !== kind || analysisVersions(item).alternatives.length))) return {}
-          const region = { x: 0, y: 0, width: slide.width, height: slide.height }
-          if (!config || roi || refreshingModels || analysisIssue(config, region, slide, 'whole_slide')) return {}
-          return { start: () => {
-            stopPlayback()
-            void submit({kind, device:'cuda', scope:{type:'whole_slide'}, params:{
-              model_environment: modelEnvironment, whole_slide_streaming: !!config.supports_whole_slide_streaming,
-            }}, true)
-          } }
+          return undefined
         } : undefined}
         results={results}
         source={source}

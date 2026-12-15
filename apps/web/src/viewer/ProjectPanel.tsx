@@ -91,6 +91,9 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
     </div>
   }
   const number = (n: number) => n.toLocaleString('en-US')
+  const startLabel = scope === 'whole_slide'
+    ? result?.kind === kind ? '整片识别（优先复用）' : '开始整片识别'
+    : result?.kind === kind ? '识别（优先复用）' : '开始识别'
   const submit = (reuse = true) => {
     if (busy || issue || unavailable || !region) return
     if (!reuse && !window.confirm(t('重新识别将新建任务，已有结果会保留。确认继续？'))) return
@@ -123,7 +126,7 @@ export default function ProjectPanel({ kinds, defaultKind, roi, slide, creating,
       </Field>
       <Button size="sm" variant="primary" onClick={() => submit()} loading={creating} disabled={busy || unavailable || Boolean(issue) || (scope === 'rect' && current?.supports_roi === false)}
         icon={result?.kind === kind ? <RefreshCw className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}>
-        {t(creating ? '正在提交' : checkingJob ? '正在查询任务' : pendingJob?.state === 'cancel_requested' ? '取消中' : waitingDisk ? '等待磁盘空间' : isAnalysisBusy(pendingJob) ? '任务处理中' : wholeSlideBlocked ? '整片暂不可运行' : result?.kind === kind ? '识别（优先复用）' : pendingJob?.lease_expired || pendingJob?.state === 'canceled' ? '重新识别' : '开始识别')}
+        {t(creating ? '正在提交' : checkingJob ? '正在查询任务' : pendingJob?.state === 'cancel_requested' ? '取消中' : waitingDisk ? '等待磁盘空间' : isAnalysisBusy(pendingJob) ? '任务处理中' : wholeSlideBlocked ? '整片暂不可运行' : !result && (pendingJob?.lease_expired || pendingJob?.state === 'canceled') ? '重新识别' : startLabel)}
       </Button>
     </div>
     {unavailable ? (

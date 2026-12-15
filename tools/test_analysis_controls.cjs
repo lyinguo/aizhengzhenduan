@@ -24,7 +24,7 @@ const small=page(shg,{id:'small',width:3000,height:2000})
 const range=small.match(/<select[^>]*aria-label="识别范围"[^>]*>([\s\S]*?)<\/select>/)[1]
 assert.match(range,/<option[^>]*value="whole_slide"[^>]*selected/)
 assert.ok(!small.includes('请先在组织上框选 ROI'))
-const start=[...small.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].find(b=>b[2].replace(/<[^>]*>/g,'')==='开始识别')
+const start=[...small.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].find(b=>b[2].replace(/<[^>]*>/g,'')==='开始整片识别')
 assert.ok(start);assert.doesNotMatch(start[1],/\sdisabled(?:=|\s|$)/)
 assert.doesNotMatch(small,/\/console\/(catalog|training|releases)|如何切换自己训练的模型/)
 const large=page(shg,{id:'actual-shape-fixture',width:95615,height:74462},{showManagement:true})
