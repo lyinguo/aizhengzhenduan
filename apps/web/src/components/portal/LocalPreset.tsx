@@ -58,7 +58,7 @@ export function LocalPreset({kind, title, close}: {kind: string, title: string, 
         <input required maxLength={512} disabled={loading} value={directory} onChange={e => {setDirectory(e.target.value); setError(undefined)}}
           className="mt-2 block w-full rounded-lg border border-sand-300 p-2.5 font-mono text-sm" />
       </label>
-      <p className="text-xs leading-5 text-ink-500">{t('仅使用服务器本地文件，测试通过后保存。')}<br/>{t('允许的根目录')} <code>{config.root}</code></p>
+      <p className="text-xs leading-5 text-ink-500">{t('校验本地权重并用测试图试运行，通过后保存路径。模型效果请在独立评估中查看。')}<br/>{t('允许的根目录')} <code>{config.root}</code></p>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" loading={loading} disabled={!directory.trim()}>{loading ? t('正在加载并测试') : t('加载并测试')}</Button>
         <details className="text-xs leading-6 text-ink-500"><summary className="cursor-pointer">{t('所需文件')}</summary>

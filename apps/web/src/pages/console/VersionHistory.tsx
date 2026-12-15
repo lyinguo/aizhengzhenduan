@@ -208,8 +208,11 @@ function Scores({ row }: { row: Edition }) {
   )
 }
 
-function VersionRow({ row, taskKind, base, same, tags, busy, checkedDigest, reload, check, archive }: {
+const modes: Record<string, string> = { head: '仅微调输出层', full: '全量微调', scratch: '从头训练' }
+
+function VersionRow({ row, taskKind, base, parent, same, tags, busy, checkedDigest, reload, check, archive }: {
   row: Edition
+  parent?: Edition
   taskKind: string
   base: boolean
   same?: string
@@ -249,7 +252,6 @@ function VersionRow({ row, taskKind, base, same, tags, busy, checkedDigest, relo
           </span>
         </summary>
         <div className="pb-3">
-          <Link className="text-pine-700" to={'/console/catalog/' + row.model_id}>{t('管理模型')}</Link>
           {(row.taggable || row.evaluation || row.revision_id || row.status === 'evaluated') && (
             <div className="mt-3 space-y-3 rounded-lg bg-sand-50 p-3">
               <Tags row={row} suggestions={tags} reload={reload} />
@@ -288,7 +290,12 @@ function VersionRow({ row, taskKind, base, same, tags, busy, checkedDigest, relo
           )}
           <div className="mt-3 space-y-2 break-all">
             {row.task && <p>{t('训练任务')} · <span translate="no">{row.task}</span></p>}
-            {row.dataset_id && (
+            {parent && <p>{t('基础权重版本')} · <span translate="no">
+              {modelLabel(editionKinds(parent).includes(taskKind) ? taskKind : parent.kind || taskKind, parent, t)}
+            </span></p>}
+            {modes[row.config?.mode] && <p>{t('训练方式')} · {t(modes[row.config.mode])}</p>}
+            {row.config?.epochs != null && <p>{t('设置轮数')} · {row.config.epochs}</p>}
+            {(row.dataset_name || row.dataset_id) && (
               <p>{t('数据集')} · {row.dataset_name || row.dataset_id} · {row.dataset_version || t('未记录版本')}</p>
             )}
             <p>{t('创建时间')} · {new Date(row.created_at).toLocaleString()}</p>
@@ -365,6 +372,7 @@ export default function VersionHistory() {
     return () => clearInterval(timer)
   }, [polling, load])
   const editions = rows ?? []
+  const byId = new Map(editions.filter(row => row.version_id).map(row => [row.version_id, row]))
   const inCategory = (key: string) => editions.filter(row =>
     editionKinds(row).some(task => category(task) === key))
   const selectedModel = model ? editions.filter(row => row.model_id === model) : []
@@ -423,6 +431,7 @@ export default function VersionHistory() {
     const history = primary && !expanded ? group.filter(r => r !== base && r.preset) : []
     const renderRow = (row: Edition) => (
       <VersionRow key={row.id} row={row} taskKind={task} base={row === base} same={sameWeights(family, row)}
+        parent={byId.get(row.base_version_id || row.config?.base_version_id)}
         tags={tags} busy={busy} checkedDigest={row.version_id ? verified[row.version_id] : undefined}
         reload={load} check={check} archive={archive} />
     )

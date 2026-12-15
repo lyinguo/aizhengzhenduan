@@ -36,7 +36,7 @@ function view(file,location,state,params={}){
  const component=compile('apps/web/src/pages/console/'+file+'.tsx',{
   ...helpers,react:{...React,useEffect:()=>{},useState:v=>[state[i++]??v,()=>{}]},'react-router-dom':{...router,useParams:()=>params},
   '../../lib/api':{api:{trainingSnapshot:()=>undefined}},'../../lib/i18n':i18n,'../../lib/releaseSteps':steps,
-  '../../components/portal/ModelShowcase': {},
+  '../../components/portal/ModelShowcase': {ModelShowcase:()=>React.createElement('div',null,'model-cards')},
   '../../components/ui':compile('apps/web/src/components/ui.tsx',{'../lib/i18n':i18n}),
   '../../lib/lifecycleState':compile('apps/web/src/lib/lifecycleState.ts'),
   '../../components/console/data-format':{formatDateTime:()=>''},
@@ -222,13 +222,14 @@ assert.match(all,/区分组织类型，查看分布和占比/)
 assert.match(all,/组织分析 · 结直肠九分类 · V1 · 原始权重/)
 assert.match(all,/组织分析 · 结直肠九分类 · 自定义模型 1/)
 assert.match(all,/training\?kind=fine_tissue&amp;model_id=fine/)
-assert.match(all,/catalog\/fine2/)
+assert.match(all,/training\?kind=fine_tissue&amp;model_id=fine2/)
+assert.doesNotMatch(all,/管理模型|href="\/console\/catalog\//)
 assert.equal((all.match(/相同权重/g)||[]).length,1)
 assert.match(all,/相同权重 · V2/)
 assert.doesNotMatch(history('?kind=fine_tissue'),/基础模型|相同权重|专项与自定义模型/)
-assert.doesNotMatch(history('?model_id=fine2'),/catalog\/fine"/)
+assert.doesNotMatch(history('?model_id=fine2'),/model_id=fine"/)
 assert.ok(all.indexOf('组织分析 · V1 · 基础模型') < all.indexOf('组织分析 · V2 · 训练版本') && all.indexOf('组织分析 · V2 · 训练版本') < all.indexOf('组织分析 · V10 · technical-job'))
-assert.match(history('?kind=fine_tissue'),/catalog\/fine/)
+assert.match(history('?kind=fine_tissue'),/model_id=fine/)
 const titles = ['组织分析','虚拟SHG成像','细胞核分析','HER2虚拟染色','肿瘤分析']
 let previous = -1
 for (const title of titles) {
@@ -249,7 +250,7 @@ assert.doesNotMatch(history('?kind=lung_segmentation'),/基础模型|专项与�
 assert.match(tumor,/肿瘤分析 · V1 · 基础模型/)
 assert.doesNotMatch(tumor,/ · V2 · | · V10 · /)
 assert.match(tumor,/training\?kind=tumor_heatmap/)
-assert.match(tumor,/catalog\/tissue_semantic-model/)
+assert.match(tumor,/training\?kind=tumor_heatmap&amp;model_id=tissue_semantic-model/)
 const shg = history('?model_id=virtual_shg-model')
 assert.match(shg,/虚拟SHG成像 · V1 · 基础模型/)
 assert.match(shg,/technical-virtual_shg/)
@@ -273,13 +274,23 @@ const traceRecords = new Map([
     config:{epochs:5,mode:'head'},base_version_id:'base-v1',created_at:'2026-01-01T00:00:00Z',
     evaluation:{id:'score-1',state:'passed'}}],
 ])
-const catalogView = view('ModelCatalogPage','/console/catalog/custom',{0:catalog,8:traceRecords},{modelId:'custom'})
-assert.match(catalogView,/版本与训练追溯/)
-assert.match(catalogView,/follow-up/)
-assert.match(catalogView,/用户数据 · v2/)
-assert.match(catalogView,/组织分析 · V1 · 预置模型/)
-assert.match(catalogView,/仅微调输出层/)
-assert.match(catalogView,/evaluations\/score-1/)
-assert.match(catalogView,/模型技术信息/)
-assert.doesNotMatch(catalogView,/catalog\/base"/)
-console.log('PASS: catalog provenance resolves the selected training record, dataset, base and evaluation')
+const traceRows = [...traceRecords].map(([id,row])=>({
+  id,version_id:id,disease_tags:[],metrics:{},config:{},kind:preset.kind,...row
+}))
+const trace = view('VersionHistory','/console/model-versions?model_id=custom',{1:traceRows})
+assert.match(trace,/follow-up/)
+assert.match(trace,/用户数据 · v2/)
+assert.match(trace,/组织分析 · V1 · 预置模型/)
+assert.match(trace,/仅微调输出层/)
+assert.match(trace,/设置轮数 · 5/)
+assert.match(trace,/evaluations\/score-1/)
+assert.match(trace,/模型技术信息/)
+assert.doesNotMatch(trace,/管理模型|\/console\/catalog\//)
+const library = view('ModelCatalogPage','/console/catalog',{})
+assert.match(library,/model-cards[\s\S]*模型登记与技术检查/)
+assert.doesNotMatch(library,/检查模型|全部模型与版本|版本与训练追溯/)
+const technical = view('ModelCatalogPage','/console/catalog/custom',{1:catalog},{modelId:'custom'})
+assert.match(technical,/检查模型/)
+assert.match(technical,/model-versions\?model_id=custom/)
+assert.doesNotMatch(technical,/版本与训练追溯|model_id=base/)
+console.log('PASS: one version view resolves cross-model lineage and keeps technical checks in the library')

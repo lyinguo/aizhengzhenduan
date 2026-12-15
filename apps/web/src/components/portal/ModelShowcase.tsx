@@ -80,8 +80,8 @@ export function ModelGrid({ items, manage = false }: { items: ModelCard[]; manag
       {items.map(card => {
         const { title, summary, icon: Icon, color } = presentation[card.kind]
         const first = card.examples[0]
-        const management = card.model_id ? '/console/catalog/' + encodeURIComponent(card.model_id)
-          : '/console/catalog?kind=' + encodeURIComponent(card.kind)
+        // Tissue and tumor can share a checkpoint. The clicked task determines the version tab.
+        const versions = '/console/model-versions?kind=' + encodeURIComponent(card.kind)
         const warning = card.status === 'error' || card.status === 'not_loaded'
         return <article key={card.kind} aria-label={t(title)}
           className="group relative flex min-w-0 flex-col rounded-2xl border border-sand-300 bg-white p-5 transition hover:border-pine-500 hover:shadow-card focus-within:border-pine-600">
@@ -108,7 +108,7 @@ export function ModelGrid({ items, manage = false }: { items: ModelCard[]; manag
             {manage ? <div className="relative z-10 flex flex-wrap gap-3">
               <button type="button" aria-label={t(title) + ' · ' + t('本地加载')} className="text-xs font-semibold text-pine-700" onClick={() => setLocal(card)}>{t('本地加载')}</button>
               <Link to={'/console/training?kind='+encodeURIComponent(card.kind)} className="text-xs font-semibold text-pine-700">{t('微调训练')}</Link>
-              <Link to={management} className="relative z-10 text-xs text-ink-500 hover:text-pine-700">{t('管理模型')}</Link></div>
+              <Link to={versions} className="relative z-10 text-xs text-ink-500 hover:text-pine-700">{t('模型版本')}</Link></div>
               : null}
           </div>
         </article>

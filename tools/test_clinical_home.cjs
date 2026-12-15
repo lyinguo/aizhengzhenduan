@@ -46,7 +46,12 @@ assert.doesNotMatch(html,/开始识别|重新识别|上传切片|管理模型|�
 const empty=renderCards([{...items[0],examples:[],status:'not_loaded',version:null}])
 assert.match(empty,/暂无演示结果/);assert.match(empty,/未加载/);assert.doesNotMatch(empty,/\/viewer\//)
 const consoleHtml=renderCards(items,true)
-assert.equal((consoleHtml.match(/href="\/console\/catalog\/id-/g)||[]).length,5)
+for(const kind of kinds)assert.ok(consoleHtml.includes('href="/console/model-versions?kind='+kind+'"'))
+assert.doesNotMatch(consoleHtml,/管理模型|href="\/console\/catalog\//)
+assert.doesNotMatch(html,/model-versions/)
+const sharedCards=renderCards(items.map(item=>({...item,model_id:'shared'})),true)
+assert.match(sharedCards,/model-versions\?kind=tumor_heatmap/)
+assert.match(sharedCards,/model-versions\?kind=tissue_semantic/)
 assert.equal((consoleHtml.match(/ · 本地加载/g)||[]).length,5)
 assert.doesNotMatch(html,/本地加载|模型本地路径/)
 const renderBar=mode=>renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},

@@ -222,6 +222,8 @@
   "全切片": "Whole slide",
   "带标注图片": "Annotated image",
   "本地加载": "Load locally",
+  "校验本地权重并用测试图试运行，通过后保存路径。模型效果请在独立评估中查看。": "Verify the local weights and run a test image. The path is saved on success. See the independent evaluation for model performance.",
+  "模型登记与技术检查": "Model registration and technical checks",
   "模型本地路径": "Local model directory",
   "仅使用服务器本地文件，测试通过后保存。": "Only local server files are used. Settings are saved after a successful test.",
   "允许的根目录": "Allowed root",
