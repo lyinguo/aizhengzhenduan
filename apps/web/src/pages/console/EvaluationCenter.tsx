@@ -185,6 +185,23 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
     URL.revokeObjectURL(url)
   }
   const current = detail && latest.get(detail.model_version_id)?.id === detail.id
+  const nextStep = (row: any) => {
+    if (latest.get(row.model_version_id)?.id !== row.id) return null
+    const passed = row.state === 'passed'
+    if (!passed && !['failed', 'rejected'].includes(row.state)) return null
+    return (
+      <Link
+        className={passed
+          ? 'shrink-0 rounded-lg bg-pine-600 px-3 py-2 text-sm text-white hover:bg-pine-700'
+          : 'shrink-0 text-sm text-pine-700'}
+        to={passed
+          ? '/console/releases?version=' + encodeURIComponent(row.model_version_id)
+          : evaluationUrl({ version: row.model_version_id, revision: row.dataset_revision_id })}
+      >
+        {t(passed ? '申请上架' : '重新评估')} →
+      </Link>
+    )
+  }
   const evaluating = ['queued', 'running'].includes(latest.get(version)?.state)
   return (
     <div className="mx-auto max-w-6xl space-y-4">
@@ -323,15 +340,15 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
           </div>
           {!rows.length && <p className="text-ink-500">{t(loaded ? '还没有评估记录。' : '加载中…')}</p>}
           {rows.map((r) => (
-            <Link
-              key={r.id}
-              className="flex flex-wrap items-center gap-3 border-b border-sand-200 py-3 hover:bg-sand-50"
-              to={'/console/evaluations/' + r.id}
-            >
-              <span className="min-w-0 flex-1 basis-64 break-words" translate="no">{nameFor(r.model_version_id)}</span>
-              <span className="text-xs text-ink-500">{formatDateTime(r.created_at)}</span>
-              <span className="text-pine-700">{t(lifecycleState(r.state))} ›</span>
-            </Link>
+            <div key={r.id} className="flex flex-wrap items-center gap-3 border-b border-sand-200 py-3">
+              <Link className="flex min-w-0 flex-1 basis-72 flex-wrap items-center gap-3 hover:text-pine-700"
+                to={'/console/evaluations/' + r.id}>
+                <span className="min-w-0 flex-1 basis-48 break-words" translate="no">{nameFor(r.model_version_id)}</span>
+                <span className="text-xs text-ink-500">{formatDateTime(r.created_at)}</span>
+                <span className="text-pine-700">{t(lifecycleState(r.state))} ›</span>
+              </Link>
+              {nextStep(r)}
+            </div>
           ))}
         </Card>
       )}
@@ -342,19 +359,12 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
             <span translate="no">{nameFor(detail.model_version_id)}</span> · {t(lifecycleState(detail.state))}
           </h3>
           {detail.error ? <p role="alert">{detail.error}</p> : null}
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {nextStep(detail)}
             {['passed', 'rejected'].includes(detail.state) && detail.result?.metrics && (
               <Button variant="secondary" onClick={() => void action(download)}>
                 {t('导出评估报告')}
               </Button>
-            )}
-            {detail.state === 'passed' && current && (
-              <Link
-                className="rounded-xl bg-pine-600 px-4 py-2 text-sm text-white"
-                to={'/console/releases?version=' + detail.model_version_id}
-              >
-                {t('申请上架')}
-              </Link>
             )}
           </div>
           {!current && (

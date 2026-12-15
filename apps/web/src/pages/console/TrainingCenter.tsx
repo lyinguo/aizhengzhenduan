@@ -167,6 +167,12 @@ export default function TrainingCenter() {
   }
   const preset = presets.find((p) => p.kind === kind)
   const simple = !!preset && !advanced && (!modelId || modelId === preset.model_id)
+  const evaluateRun = (run: any) => run.state === 'succeeded' && run.model_version_id ? (
+    <Link className="inline-block shrink-0 rounded-lg bg-pine-600 px-3 py-2 text-sm text-white hover:bg-pine-700"
+      to={evaluationUrl({ version: run.model_version_id, revision: run.config?.dataset_revision_id })}>
+      {t('前往模型评估')} →
+    </Link>
+  ) : null
   const activeId = simple ? preset.model_id : modelId
   const model = models.find((m) => m.id === activeId),
     detail = runs.find((r) => r.id === runId)
@@ -588,14 +594,13 @@ export default function TrainingCenter() {
                 </p>
               )}
               {runs.map((r) => (
-                <Link
-                  className="block w-full border-b border-sand-300 p-3 text-left text-sm"
-                  key={r.id}
-                  to={'/console/training/' + r.id}
-                >
-                  <strong translate="no">{modelLabel(r.kind || r.config?.task_kind || r.config?.lifecycle_kind, r, t)}</strong> · {r.config?.device === 'cuda' ? 'GPU' : 'CPU'} · {trainingState(r)} · 第 {r.epoch}/{r.total_epochs} 轮
-                  <progress className="ml-3" value={r.progress || 0} max={1} />
-                </Link>
+                <div key={r.id} className="flex flex-wrap items-center gap-3 border-b border-sand-300 py-3 text-sm">
+                  <Link className="min-w-0 flex-1 basis-64 break-words hover:text-pine-700" to={'/console/training/' + r.id}>
+                    <strong translate="no">{modelLabel(r.kind || r.config?.task_kind || r.config?.lifecycle_kind, r, t)}</strong> · {r.config?.device === 'cuda' ? 'GPU' : 'CPU'} · {trainingState(r)} · 第 {r.epoch}/{r.total_epochs} 轮
+                    <progress className="ml-3" value={r.progress || 0} max={1} />
+                  </Link>
+                  {evaluateRun(r)}
+                </div>
               ))}
             </div>
           </Card>
@@ -613,9 +618,12 @@ export default function TrainingCenter() {
           <p className="text-sm">
             {t(modes[detail.config.mode] || detail.config.mode)}
           </p>
-          <Link className="text-sm text-pine-700" to={'/console/model-versions?model_id=' + detail.model_id}>
-            {t('模型版本管理')}
-          </Link>
+          <div className="flex flex-wrap items-center gap-4">
+            {evaluateRun(detail)}
+            <Link className="text-sm text-pine-700" to={'/console/model-versions?model_id=' + detail.model_id}>
+              {t('模型版本管理')}
+            </Link>
+          </div>
           <FineTuneReport run={detail} />
           <div className="flex gap-3">
             {['pause', 'resume', 'cancel']
@@ -640,14 +648,6 @@ export default function TrainingCenter() {
                 </Button>
               ))}
           </div>
-          {detail.model_version_id ? (
-            <Link
-              className="inline-block rounded-xl bg-pine-600 px-4 py-2 text-sm text-white"
-              to={evaluationUrl({ version: detail.model_version_id, revision: detail.config.dataset_revision_id })}
-            >
-              {t('前往模型评估')}
-            </Link>
-          ) : null}
           {detail.error ? (
             <p role="alert" className="text-coral-600">
               {detail.error}
