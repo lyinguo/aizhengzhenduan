@@ -203,7 +203,24 @@ def summarize_job(job, slide, scope: dict | None = None) -> dict:
         summary["warnings"] = list(dict.fromkeys(warnings))
         return summary
     if overlay and job.artifact_dir:
-        hist, sampling = _histogram(job, overlay, scope, slide)
+        # Full lung masks can contain billions of pixels. The writer counts
+        # the exact level-zero tiles once. ROI statistics still read their tiles.
+        stream = summary.get("streaming") or {}
+        counts = stream.get("label_counts") if isinstance(stream, dict) else None
+        if (job.kind == "lung_segmentation" and scope["type"] == "whole_slide"
+                and not original_roi and isinstance(stream, dict) and stream.get("coverage") == 1
+                and overlay.get("type") == "classes" and overlay.get("downsample") == 1
+                and (overlay["width"], overlay["height"]) == (slide.width0, slide.height0)
+                and isinstance(counts, list) and len(counts) == 4
+                and all(type(n) is int and n >= 0 for n in counts)
+                and sum(counts) == slide.width0 * slide.height0):
+            hist = np.zeros(256, dtype=np.int64)
+            hist[1:5] = counts
+            sampling = {"basis": "native_analysis_label_pixels", "source": "saved_label_counts",
+                        "downsample": 1, "grid_bounds": [0, 0, slide.width0, slide.height0],
+                        "missing_pixels": 0, "transparent_pixels_excluded": 0}
+        else:
+            hist, sampling = _histogram(job, overlay, scope, slide)
         total = int(hist.sum())
         labeled = total - int(hist[0])
         summary["sampling"] = sampling

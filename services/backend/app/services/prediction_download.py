@@ -20,7 +20,7 @@ def verify(project,job,user,expires,grant):
 def prediction_path(job):
     streaming=(job.result_json or {}).get('streaming') or {}
     name=streaming.get('raw_file')
-    if job.state!='succeeded' or not job.artifact_dir or name not in {'virtual-shg-raw.tiff','virtual-her2.tiff'}:
+    if job.state!='succeeded' or not job.artifact_dir or name not in {'virtual-shg-raw.tiff','virtual-her2.tiff','lung-mask.tiff'}:
         raise AppError('RESULT_NOT_READY','尚无完整整片 TIFF 结果',409)
     path=Path(job.artifact_dir)/name
     if not path.is_file():raise AppError('NOT_FOUND','整片结果文件不存在',404)

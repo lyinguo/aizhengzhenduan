@@ -12,15 +12,15 @@ import tifffile
 _RECORD = struct.Struct("<Q32s")
 
 
-def _template(width, height, step, shg, count):
+def _template(width, height, step, shg, count, labels=False):
     """Let tifffile choose the correct tags and integer widths for this geometry."""
     header = io.BytesIO()
-    shape = (height, width) if shg else (height, width, 3)
+    shape = (height, width) if shg or labels else (height, width, 3)
     with tifffile.TiffWriter(header, bigtiff=True) as writer:
         writer.write((b"" for _ in range(count)), shape=shape, tile=(step, step),
                      dtype=np.float32 if shg else np.uint8, compression="deflate",
-                     photometric="minisblack" if shg else "rgb",
-                     metadata={"axes": "YX" if shg else "YXS"})
+                     photometric="minisblack" if shg or labels else "rgb",
+                     metadata={"axes": "YX" if shg or labels else "YXS"})
     return header
 
 
@@ -45,8 +45,9 @@ class TileStore:
         self.count = plan["chunks"]
         step = plan["chunk_size"]
         shg = plan["kind"] == "virtual_shg"
-        self.limit = int(step * step * (4 if shg else 3) * 1.01) + 16384
-        self.header = _template(plan["width"], plan["height"], step, shg, self.count)
+        labels = plan["kind"] == "lung_segmentation"
+        self.limit = int(step * step * (4 if shg else 1 if labels else 3) * 1.01) + 16384
+        self.header = _template(plan["width"], plan["height"], step, shg, self.count, labels)
         self.start = (self.header.tell() + 4095) // 4096 * 4096
         self.offset = self.start
         self.offsets, self.sizes, self.hashes = [], [], []

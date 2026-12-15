@@ -129,4 +129,27 @@ def test_job_api_checks_availability_scope_and_persists_real_queue(tmp_path, mon
     with sessions() as db:
         job = db.get(Job, response.json()["id"])
         assert job.state == "queued" and job.input_json["roi"]["geometry"]["min_x"] == 100
+    if kind == "lung_segmentation":
+        monkeypatch.setattr(jobs.settings, "wsi_streaming_enabled", True)
+        monkeypatch.setattr(jobs.settings, "data_root", tmp_path)
+        jobs.settings.results_path.mkdir(parents=True, exist_ok=True)
+        from types import SimpleNamespace
+        from app.services import wsi_storage
+        monkeypatch.setattr(wsi_storage.shutil, "disk_usage", lambda path: SimpleNamespace(free=42 * 1024**3))
+        with sessions() as db:
+            slide = db.get(Slide, "slide")
+            slide.width0, slide.height0 = 101184, 74432
+            db.commit()
+        item = next(k for k in client.get("/api/v1/projects/project/kinds").json()["items"] if k["kind"] == kind)
+        assert item["supports_whole_slide_streaming"]
+        reply = client.post(url, json={"kind": kind, "scope": {"type": "whole_slide"}})
+        assert reply.status_code == 202, reply.text
+        with sessions() as db:
+            job = db.get(Job, reply.json()["id"])
+            plan = job.input_json["streaming_plan"]
+            assert job.requested_device == "cuda" and not job.input_json["roi"]
+            assert plan["output_pixels"] == 7531327488 and plan["chunks"] == 1850
+            assert plan["estimated_disk_bytes"] < 32 * 1024**3
+        body["scope"]["geometry"].update(max_x=6000, max_y=6000)
+        assert client.post(url, json=body).status_code == 422
     engine.dispose()

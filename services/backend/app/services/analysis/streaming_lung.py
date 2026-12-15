@@ -1,0 +1,68 @@
+"""Native lung segmentation. Blend all windows that intersect a core before cropping."""
+import hashlib
+import json
+
+from app.services.analysis.base import write_json
+from app.services.analysis.lung import predict
+from app.services.analysis.stain_checkpoint import checkpoint
+from app.services.analysis.streaming_stain import (
+    build_pyramid, check_cancel, decode_chunk, encode_chunk, ensure_space, source_window,
+)
+from app.services.slide_io import get_reader
+from app.services.wsi_streaming import plan
+
+
+KIND = "lung_segmentation"
+
+
+def run_blocks(ctx, model, digest):
+    width, height = ctx.width0, ctx.height0
+    spec = plan(KIND, width, height)
+    step, total = spec["chunk_size"], spec["chunks"]
+    stat = ctx.slide_path.stat()
+    identity = dict(slide=ctx.slide_id, source=str(ctx.slide_path), size=stat.st_size,
+                    modified=stat.st_mtime_ns, weights=digest, width=width, height=height,
+                    step=step, algorithm="lung-native128-stride96-v1")
+    key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    cache = ctx.artifact_dir.parent / "stream-cache" / key
+    cache.mkdir(parents=True, exist_ok=True)
+    reader = get_reader(str(ctx.slide_path))
+    done = reused = 0
+    raw_name = "lung-mask.tiff"
+    with checkpoint(cache, spec) as store:
+        write_json(cache / "plan.json", identity)
+        for y in range(0, height, step):
+            for x in range(0, width, step):
+                check_cancel(ctx)
+                ensure_space(ctx, 2 * store.limit)
+                w, h = min(step, width - x), min(step, height - y)
+                labels = store.restore(lambda b: decode_chunk(b, KIND, step, h, w))
+                if labels is None:
+                    # Use global stride origins on both sides of every boundary.
+                    # Only the actual slide edges may have replicated padding.
+                    rgb, dx, dy = source_window(reader, KIND, x, y, w, h, width, height)
+                    if rgb.shape[0] < dy + h or rgb.shape[1] < dx + w:
+                        raise RuntimeError("肺分割原图分块读取不完整")
+                    labels = predict(model, rgb, ctx.device, cancelled=ctx.cancelled,
+                                     batch_size=16 if ctx.device == "cuda" else 1)
+                    check_cancel(ctx)
+                    store.append(encode_chunk(labels[dy:dy+h, dx:dx+w], step))
+                    del rgb
+                else:
+                    reused += 1
+                del labels
+                done += 1
+                ctx.report("compute", done, total)
+        raw_sha = store.seal(ctx)
+        raw = cache / "prediction.part"
+        overlay, hist = build_pyramid(cache, raw, width, height, KIND, ctx)
+        check_cancel(ctx)
+        if int(hist[1:5].sum()) != width * height or hist.sum() != width * height:
+            raise RuntimeError("肺分割整片覆盖或标签校验失败")
+        (ctx.artifact_dir / raw_name).hardlink_to(raw)
+        (cache / "overlay").rename(ctx.artifact_dir / "overlay")
+        (cache / "preview.png").replace(ctx.artifact_dir / "preview.png")
+    return overlay, hist, dict(**spec, completed_chunks=done, reused_chunks=reused,
+                               coverage=1.0, raw_file=raw_name, raw_sha256=raw_sha,
+                               storage="inline-bigtiff-v3", preview_file="preview.png",
+                               preview_only=True, label_counts=hist[1:5].tolist())

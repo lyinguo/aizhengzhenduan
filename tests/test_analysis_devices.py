@@ -31,8 +31,9 @@ def test_gpu_dispatch_is_per_task_scope_and_live_device(monkeypatch):
         assert choose_device("virtual_her2",True)=="cuda"
         assert choose_device("nuclei_segmentation",False)=="cuda"
         assert choose_device("nuclei_segmentation",True)=="cuda"
+        assert choose_device("lung_segmentation", True) == "cuda"
         with pytest.raises(AppError):
-            choose_device("lung_segmentation",True)
+            choose_device("unsupported", True)
         row.last_heartbeat_at=utcnow()-timedelta(minutes=2)
         db.commit()
         assert not gpu_routes(db)

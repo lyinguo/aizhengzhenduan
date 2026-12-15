@@ -215,7 +215,7 @@ def create_job(
                    "lung_segmentation": settings.lung_max_pixels, "virtual_shg": settings.shg_max_pixels,
                    "fine_tissue": settings.fine_tissue_max_pixels}[payload.kind]
         requested = _roi_pixel_area(scope) or slide.width0 * slide.height0
-        if settings.wsi_streaming_enabled and scope.get('type')=='whole_slide' and payload.kind in {'virtual_shg','virtual_her2','fine_tissue'} and (payload.kind=='fine_tissue' or requested > maximum or payload.params.get('whole_slide_streaming') is True):
+        if settings.wsi_streaming_enabled and scope.get('type')=='whole_slide' and payload.kind in {'virtual_shg','virtual_her2','fine_tissue','lung_segmentation'} and (payload.kind=='fine_tissue' or requested > maximum or payload.params.get('whole_slide_streaming') is True):
             from app.services.wsi_streaming import plan
             from app.services.wsi_storage import lock_storage
             try:patch=fine_tissue.patch_size(slide.mpp_x,slide.mpp_y)[0] if payload.kind=='fine_tissue' else None
@@ -766,7 +766,7 @@ def list_kinds(
                 "streaming_devices": ["cuda"] if (kind,True) in routes else [],
                 "scope_note": scope_notes.get(kind),
                 "supports_whole_slide_streaming": bool(settings.wsi_streaming_enabled and (
-                    kind in {'virtual_shg','virtual_her2','fine_tissue'} or (
+                    kind in {'virtual_shg','virtual_her2','fine_tissue','lung_segmentation'} or (
                         kind == 'nuclei_segmentation' and settings.research_models_enabled
                         and settings.hovernext_base_url and settings.hovernext_profile in hovernext.CONTRACTS))),
                 "max_region_pixels": {

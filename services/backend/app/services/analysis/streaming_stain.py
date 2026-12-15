@@ -21,7 +21,6 @@ from app.services.intensity import intensity_statistics
 from app.services.slide_io import get_reader,dzi_max_level
 from app.services.wsi_streaming import plan, stain_budget
 from app.services.analysis.stain_checkpoint import checkpoint
-from app.services.analysis.stain_peers import Exchange
 
 
 def check_cancel(ctx):
@@ -29,7 +28,7 @@ def check_cancel(ctx):
 
 
 def source_window(reader, kind, x, y, w, h, width, height):
-    if kind != 'virtual_shg':
+    if kind not in {'virtual_shg', 'lung_segmentation'}:
         return reader.read_region(x, y, w, h, 0)[..., :3], 0, 0
     # Global window origins are multiples of 96. Read the same halo on both GPUs.
     left = max(0, ((x - 128) // 96 + 1) * 96)
@@ -115,14 +114,17 @@ def encode_chunk(output, step):
 
 def decode_chunk(block, kind, step, h, w):
     shg = kind == 'virtual_shg'
-    nbytes = step * step * (4 if shg else 3)
+    labels = kind == 'lung_segmentation'
+    nbytes = step * step * (4 if shg else 1 if labels else 3)
     try:
         decoder = zlib.decompressobj()
         raw = decoder.decompress(block, nbytes + 1)
         if len(raw) != nbytes or not decoder.eof or decoder.unused_data:
             return None
-        shape = (step, step) if shg else (step, step, 3)
+        shape = (step, step) if shg or labels else (step, step, 3)
         tile = np.frombuffer(raw, np.float32 if shg else np.uint8).reshape(shape)[:h, :w]
+        if labels and (tile.min() < 1 or tile.max() > 4):
+            return None
         return None if shg and not np.isfinite(tile).all() else tile
     except (ValueError, zlib.error):
         return None
@@ -143,11 +145,14 @@ def legacy_chunk(path, limit, decode):
 
 def build_pyramid(root,raw_path,width,height,kind,ctx):
     """Read native pixels in bounded groups instead of inflating a TIFF block per PNG."""
-    from app.services.analysis.shg import display_image
+    if kind == 'virtual_shg':
+        from app.services.analysis.shg import display_image
     zmax=dzi_max_level(width,height);tile_size=254;hist=np.zeros(256,np.int64)
     total=sum(math.ceil(math.ceil(width/2**(zmax-z))/tile_size)*math.ceil(math.ceil(height/2**(zmax-z))/tile_size) for z in range(zmax+1))
     shg = kind == 'virtual_shg'
-    mode = 'L' if shg else 'RGB'
+    labels = kind == 'lung_segmentation'
+    mode = 'L' if shg or labels else 'RGB'
+    resample = Image.Resampling.NEAREST if labels else Image.Resampling.BOX
     done = 0
 
     def save(image, level, tx, ty):
@@ -175,7 +180,7 @@ def build_pyramid(root,raw_path,width,height,kind,ctx):
                         for dx in range(0, block.shape[1], tile_size):
                             arr = block[dy:dy+tile_size, dx:dx+tile_size]
                             image = display_image(arr, grayscale=True) if shg else Image.fromarray(arr)
-                            hist += (image if shg else image.convert('L')).histogram()
+                            hist += (image if shg or labels else image.convert('L')).histogram()
                             save(image, zmax, (bx+dx)//tile_size, (by+dy)//tile_size)
                     del block, arr
         finally:
@@ -193,7 +198,7 @@ def build_pyramid(root,raw_path,width,height,kind,ctx):
                     for dx in range(0,cw,tile_size):
                         with Image.open(child_dir/f'{(x+dx)//tile_size}_{(y+dy)//tile_size}.png') as im:
                             canvas.paste(im,(dx,dy))
-                image=canvas.resize(((cw+1)//2,(ch+1)//2),Image.Resampling.BOX)
+                image=canvas.resize(((cw+1)//2,(ch+1)//2),resample)
                 save(image, level, x//(tile_size*2), y//(tile_size*2))
     # A clearly identified overview for reports; all native pixels remain in TIFF + tiles.
     preview_level=min(zmax,10);pw=math.ceil(width/2**(zmax-preview_level));ph=math.ceil(height/2**(zmax-preview_level))
@@ -201,6 +206,14 @@ def build_pyramid(root,raw_path,width,height,kind,ctx):
     for y in range(0,ph,tile_size):
         for x in range(0,pw,tile_size):
             with Image.open(root/'overlay'/str(preview_level)/f'{x//tile_size}_{y//tile_size}.png') as im:preview.paste(im,(x,y))
+    if labels:
+        from app.services.analysis.lung import COLORS, overlay_metadata
+        from PIL import ImageColor
+        lut = np.array([(0, 0, 0)] + [ImageColor.getrgb(color) for color in COLORS], dtype=np.uint8)
+        Image.fromarray(lut[np.asarray(preview)[:, :, 0]]).save(root/'preview.png')
+        overlay = dict(width=width, height=height, max_level=zmax, tile_size=tile_size,
+                       tile_url_template='/overlay/{z}/{x}_{y}.png', **overlay_metadata((0, 0)))
+        return overlay, hist
     preview.save(root/'preview.png')
     return {'type':'rgb','width':width,'height':height,'origin_x':0,'origin_y':0,'max_level':zmax,'tile_size':tile_size,'downsample':1,'legend':[],'default_opacity':1,'tile_url_template':'/overlay/{z}/{x}_{y}.png'},intensity_statistics(hist)
 
@@ -220,6 +233,7 @@ def run(ctx,kind):
     identity.update(algorithm='native-inline-v3', plan={k:v for k,v in p.items() if k!='estimated_disk_bytes'})
     key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
     tiles = TileInference(ctx, p, reader, model, provider)
+    from app.services.analysis.stain_peers import Exchange
     peers = Exchange(ctx, key, p['chunks'], kind)
     # Do not multiply requests to the remote slide service.
     peers.disabled = tiles.remote or not (settings.wsi_shg_gpu_assist if kind == 'virtual_shg'

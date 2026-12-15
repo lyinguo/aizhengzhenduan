@@ -6,7 +6,7 @@ from sqlalchemy import select
 from app.core.errors import AppError
 from app.models.entities import Worker, Job, utcnow
 
-KINDS={'virtual_shg','virtual_her2','fine_tissue','nuclei_segmentation'}
+KINDS={'lung_segmentation','virtual_shg','virtual_her2','fine_tissue','nuclei_segmentation'}
 
 
 def worker_available(db,kind,device='cpu'):
@@ -23,14 +23,15 @@ def stain_budget(kind, width, height, chunk, *, legacy=False):
     """
     shg = kind == 'virtual_shg'
     blocks = math.ceil(width / chunk) * math.ceil(height / chunk)
-    block_bytes = chunk * chunk * (4 if shg else 3)
+    channels = 1 if shg or kind == 'lung_segmentation' else 3
+    block_bytes = chunk * chunk * (4 if shg else channels)
     # Conservative zlib bound including padding for edge tiles.
     encoded = blocks * (math.ceil(block_bytes * 1.01) + 16384)
     pyramid = 0
     w, h = width, height
     while True:
         cols, rows = math.ceil(w / 254), math.ceil(h / 254)
-        pixels = (w * (1 if shg else 3) + cols) * h
+        pixels = (w * channels + cols) * h
         pyramid += math.ceil(pixels * 1.01) + cols * rows * 8192
         if w == h == 1:
             break
@@ -53,7 +54,7 @@ def plan(kind,width,height,patch_size=None):
                 'block_cells':block,'chunks':math.ceil(cols/block)*math.ceil(rows/block),
                 'estimated_disk_bytes':math.ceil(width*height*3.2)+512*1024**2+cols*rows*20,
                 'mode':'native-streaming-v1','skips_background':False,'output_type':'classification_grid'}
-    chunk=2032 if kind=='virtual_shg' else 1024
+    chunk=2032 if kind in {'virtual_shg','lung_segmentation'} else 1024
     return {'schema_version':1,'kind':kind,'width':width,'height':height,'source_level':0,'downsample':1,
             'output_pixels':width*height,'chunk_size':chunk,'chunks':math.ceil(width/chunk)*math.ceil(height/chunk),
             'estimated_disk_bytes':stain_budget(kind,width,height,chunk),

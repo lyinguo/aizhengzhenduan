@@ -74,3 +74,72 @@ def test_real_source_is_not_described_as_synthetic():
     synthetic = SimpleNamespace(id="demo", name="Synthetic", width0=10, height0=10, tags=["合成示例"])
     assert not any("合成" in x for x in generate(slide_context(real), [])['limitations'])
     assert any("合成" in x for x in generate(slide_context(synthetic), [])['limitations'])
+
+
+def test_streamed_labels_match_global_overlap_and_resume_after_cancel(tmp_path, monkeypatch):
+    """A window-dependent test network checks stitching, not clinical performance."""
+    import math
+    import tifffile
+    from PIL import Image
+    from app.services.analysis import streaming_lung as stream
+    from app.services.analysis.base import AnalysisContext
+    from app.services.prediction_download import prediction_path
+    from app.services.wsi_streaming import plan
+    torch = pytest.importorskip("torch")
+
+    class WindowScores(torch.nn.Module):
+        def forward(self, x):
+            fourth = x[:, :1].mean((2, 3), keepdim=True).expand(-1, -1, 128, 128)
+            return torch.cat([x, fourth], dim=1)
+
+    # Neither the 256-pixel seams nor the last partial tile align with stride 96.
+    w, h = 537, 375
+    rgb = np.random.default_rng(7).integers(0, 256, (h, w, 3), dtype=np.uint8)
+    path = tmp_path / "source.tif"
+    tifffile.imwrite(path, rgb, photometric="rgb", tile=(128, 128), metadata=None)
+    settings = get_settings()
+    monkeypatch.setattr(settings, "wsi_streaming_disk_reserve_bytes", 0)
+    monkeypatch.setattr(lung, "available", lambda: True)
+    model = WindowScores().eval()
+    monkeypatch.setattr(lung, "load_network", lambda *args: (model, dict(steps=0, source="test", source_license="test")))
+
+    def small(kind, width, height):
+        return dict(plan(kind, width, height), chunk_size=256,
+                    chunks=math.ceil(width/256)*math.ceil(height/256))
+
+    monkeypatch.setattr(stream, "plan", small)
+    progress = []
+    ctx = AnalysisContext("task", "slide", path, w, h, 10, None, None, tmp_path/"attempt1",
+                          params={"_whole_slide_streaming": True},
+                          progress=lambda phase,n,total: progress.append((phase,n,total)),
+                          is_cancelled=lambda: ("compute", 2, 6) in progress)
+    ctx.artifact_dir.mkdir()
+    with pytest.raises(RuntimeError, match="CANCELLED"):
+        lung.run(ctx)
+    assert not (ctx.artifact_dir / "manifest.json").exists()
+    ctx.is_cancelled = None
+    ctx.artifact_dir = tmp_path / "attempt2"
+    ctx.artifact_dir.mkdir()
+    result = lung.run(ctx)
+    summary = result.summary
+    info = summary["streaming"]
+    assert (info["completed_chunks"], info["reused_chunks"]) == (6, 2)
+    job = SimpleNamespace(id="task", kind="lung_segmentation", state="succeeded",
+                          artifact_dir=str(ctx.artifact_dir), input_json={}, result_json=summary)
+    labels = tifffile.imread(prediction_path(job))
+    expected = lung.predict(model, rgb)
+    np.testing.assert_array_equal(labels, expected)
+    np.testing.assert_array_equal(labels, lung.predict(model, rgb, batch_size=8))
+    assert labels.dtype == np.uint8 and labels.shape == (h, w)
+    assert info["label_counts"] == np.bincount(labels.ravel(), minlength=5)[1:].tolist()
+    for tile in (ctx.artifact_dir / "overlay").glob("*/*.png"):
+        with Image.open(tile) as im:
+            assert im.mode == "L" and 1 <= np.asarray(im).min() <= np.asarray(im).max() <= 4
+    slide = SimpleNamespace(width0=w, height0=h)
+    whole = summarize_job(job, slide, {"type": "whole_slide"})
+    assert whole["sampling"]["source"] == "saved_label_counts" and whole["valid_pixels"] == w*h
+    roi = {"type":"roi","geometry":{"min_x":240,"min_y":225,"max_x":285,"max_y":298}}
+    crop = summarize_job(job, slide, roi)
+    assert crop["sampled_pixels"] == 45 * 73
+    for item in crop["distribution"]:
+        assert item["pixels"] == int((labels[225:298, 240:285] == int(item["key"])).sum())

@@ -88,3 +88,9 @@ assert.doesNotMatch(foreign,/<option[^>]*value="fixture-v1"[^>]*selected/)
 assert.match(foreign,/<option[^>]*value="unavailable"[^>]*selected/)
 assert.match(foreign,/所选版本不可用，请重新选择/)
 console.log('PASS: real React controls render whole-image defaults, truthful size blocks, persistent model versions and category-specific publication links')
+
+const lungWSI=page({kind:'lung_segmentation',label:'肺腺癌区域分割',max_region_pixels:16000000,
+ supports_whole_slide_streaming:true,streaming_devices:['cuda'],supports_roi:true},
+ {id:'large-lung',width:101184,height:74432})
+assert.match(lungWSI,/按原分辨率分块识别并拼接整片掩码/)
+assert.doesNotMatch(lungWSI,/整张切片超过当前模型单次处理上限|整片暂不可运行/)

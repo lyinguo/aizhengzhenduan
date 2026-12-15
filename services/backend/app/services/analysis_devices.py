@@ -9,7 +9,7 @@ from app.models.entities import Worker, utcnow
 GPU_KINDS = {"tissue_semantic", "tumor_heatmap", "virtual_shg", "virtual_her2",
              "fine_tissue", "lung_segmentation", "tissue_mask", "nuclei_segmentation",
              "patch_index", "similar_patches"}
-STREAM_KINDS = {"fine_tissue", "virtual_her2", "virtual_shg", "nuclei_segmentation"}
+STREAM_KINDS = {"lung_segmentation", "fine_tissue", "virtual_her2", "virtual_shg", "nuclei_segmentation"}
 
 
 def probe():
