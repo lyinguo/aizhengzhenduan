@@ -92,10 +92,38 @@ export interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown
   query?: Record<string, QueryValue>
   raw?: boolean
+  // Disable when the caller already schedules its own retries.
+  retryRead?: boolean
+}
+
+const retryDelays = [450, 1400]
+
+function waitForRetry(delay: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted()
+    const cancel = () => {
+      window.clearTimeout(timer)
+      reject(signal?.reason)
+    }
+    // Stagger the independent reads that populate a single screen.
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener('abort', cancel)
+      resolve()
+    }, delay + Math.floor(Math.random() * 250))
+    signal?.addEventListener('abort', cancel, { once: true })
+  })
+}
+
+function connectionError(status: number, read: boolean): ApiError {
+  const reason = status ? `服务暂时不可用（HTTP ${status}）` : '连接服务失败'
+  return new ApiError(status, {
+    code: status ? 'HTTP_ERROR' : 'NETWORK_ERROR',
+    message: reason + (read ? '，请稍后重试。' : '，请先核对操作结果，避免重复提交。'),
+  })
 }
 
 export async function apiFetch<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { body, query, raw, headers, ...rest } = options
+  const { body, query, raw, headers, retryRead = true, ...rest } = options
   const url = `${API_BASE}${path}${buildQuery(query)}`
   const isRawBody =
     body instanceof FormData ||
@@ -116,20 +144,44 @@ export async function apiFetch<T = unknown>(path: string, options: RequestOption
   if (body !== undefined) {
     init.body = isRawBody ? (body as BodyInit) : JSON.stringify(body)
   }
-  const response = await fetch(url, init)
-  if (response.status === 401 && token && tokenStore.get() === token) {
-    tokenStore.clear()
-  }
-  if (response.status === 403) clearPageCaches()
-  if (!response.ok) {
-    let payload: ApiErrorPayload = { code: 'HTTP_ERROR', message: response.statusText }
+  const read = (init.method || 'GET').toUpperCase() === 'GET'
+  const safeToRetry = read && body === undefined && !raw && retryRead
+  const showRetry = read || path === '/auth/login'
+  let response: Response
+  for (let attempt = 0; ; attempt++) {
+    const canRetry = safeToRetry && attempt < retryDelays.length
+    if (attempt) {
+      await waitForRetry(retryDelays[attempt - 1], init.signal)
+      init.signal?.throwIfAborted()
+      if (tokenStore.get() !== token) throw new DOMException('登录状态已改变', 'AbortError')
+    }
+    try {
+      response = await fetch(url, init)
+    } catch (err) {
+      // Caller-managed reads need the original network exception.
+      if (!(err instanceof TypeError) || init.signal?.aborted || !retryRead) throw err
+      if (canRetry) continue
+      throw connectionError(0, showRetry)
+    }
+    if (response.ok) break
+    if (response.status === 401 && token && tokenStore.get() === token) {
+      tokenStore.clear()
+    }
+    if (response.status === 403) clearPageCaches()
+    let payload: ApiErrorPayload | undefined
     try {
       const data = await response.json()
-      if (data?.error) payload = data.error as ApiErrorPayload
+      if (data?.error?.message) payload = data.error as ApiErrorPayload
     } catch {
-      /* 忽略非 JSON 响应 */
+      init.signal?.throwIfAborted()
     }
-    throw new ApiError(response.status, payload)
+    // Keep application errors, including a model-specific 503, intact.
+    if (payload) throw new ApiError(response.status, payload)
+    if ([502, 503, 504].includes(response.status)) {
+      if (canRetry) continue
+      throw connectionError(response.status, showRetry)
+    }
+    throw new ApiError(response.status, { code: 'HTTP_ERROR', message: response.statusText })
   }
   if (raw) return response as unknown as T
   if (response.status === 204) return undefined as T

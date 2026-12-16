@@ -12,7 +12,7 @@ export async function readCms(signal: AbortSignal, onRetry: () => void): Promise
     const timer = window.setTimeout(cancel, 12000)
     try {
       const data = await apiFetch<PortalPayload>('/admin/portal', {
-        method: 'GET', cache: 'no-store', signal: request.signal,
+        method: 'GET', cache: 'no-store', signal: request.signal, retryRead: false,
       })
       if (!data?.raw?.settings) throw new Error('门户数据不完整，请刷新重试。')
       return data
