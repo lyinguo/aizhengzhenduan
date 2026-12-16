@@ -13,6 +13,8 @@ interface ProjectPanelProps {
   defaultKind: string
   thumbnailUrl?: string
   roi: RoiRect | null
+  roiTool?: boolean
+  onScopeChange?: (scope: 'whole_slide' | 'rect') => void
   slide: ViewerSlide
   creating: boolean
   pendingJob: JobBrief | null
@@ -33,12 +35,12 @@ interface ProjectPanelProps {
   onChooseVersion?: (kind: string, id: string) => void
 }
 
-export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, slide, creating, pendingJob, onCreateJob,
+export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, roiTool, onScopeChange, slide, creating, pendingJob, onCreateJob,
   onExportJob, exporting, canExport, exportOnly = false, result = null, error, onUseSavedRegion, onViewResult, refreshingModels = false, onCancelJob, cancellingJob = false, checkingJob = false, requestedVersion, onChooseVersion }: ProjectPanelProps) {
   useI18n()
   const kind = defaultKind
-  const [scope, setScope] = useState<'whole_slide' | 'rect'>('whole_slide')
-  useEffect(() => { setScope(roi ? 'rect' : 'whole_slide') }, [roi])
+  // The panel remounts on model changes. The canvas owns the selection across models.
+  const scope = roi || roiTool ? 'rect' : 'whole_slide'
   const current = kinds.find(item => item.kind === kind)
   const { defaultVersion, alternatives } = analysisVersions(current)
   const [choice, setChoice] = useState<{kind: string; id: string} | null>(null)
@@ -147,12 +149,13 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, sl
         {onViewResult && <button type="button" onClick={onViewResult} className="font-medium text-pine-700 underline">{t('查看结果')}</button>}
         {coverage.partial && !sameRegion && onUseSavedRegion && current?.supports_roi !== false && result?.summary?.scope?.type !== 'polygon' &&
           <button type="button" className="font-medium text-pine-700 underline" disabled={busy}
-            onClick={() => { setScope('rect'); onUseSavedRegion(coverage.bounds) }}>{t('沿用上次范围')}</button>}
+            onClick={() => onUseSavedRegion(coverage.bounds)}>{t('沿用上次范围')}</button>}
       </div>}
       <span role="status" aria-label={t('识别状态')} className="rounded-full border border-pine-600/30 bg-white px-3 py-1 text-xs text-pine-700">{t(status)}</span>
     </div>
     <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto]">
-      <Field label={t('识别范围')}><Select aria-label={t('识别范围')} value={scope} disabled={busy} onChange={event => setScope(event.target.value as typeof scope)}>
+      <Field label={t('识别范围')}><Select aria-label={t('识别范围')} value={scope} disabled={busy}
+        onChange={event => onScopeChange?.(event.target.value === 'rect' ? 'rect' : 'whole_slide')}>
         <option value="whole_slide">{t('整张切片（默认）')}</option><option value="rect" disabled={current?.supports_roi === false}>{t('当前 ROI（局部）')}</option>
       </Select></Field>
       <Field label={t('模型版本')}>

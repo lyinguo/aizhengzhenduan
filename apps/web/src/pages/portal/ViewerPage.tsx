@@ -762,7 +762,12 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
       </p> : canAnalyze && slide ? kindsLoading ? <div className="p-3"><Spinner label={t('正在检查模型与分析权限…')} /></div> : kinds.length || pendingJob ? <ProjectPanel
         key={`${source?.mode}:${source?.slideId}:${activeModel?.kind}`}
         thumbnailUrl={source?.thumbnailUrl()}
-        kinds={kinds} defaultKind={activeModel?.kind || ''} roi={roi} slide={slide}
+        kinds={kinds} defaultKind={activeModel?.kind || ''} roi={roi} roiTool={roiTool} slide={slide}
+        onScopeChange={scope => {
+          stopPlayback()
+          if (scope === 'whole_slide') setRoi(null)
+          else setRoiTool(true)
+        }}
         creating={creatingJob} pendingJob={pendingJob} result={result} error={jobError || jobQueryError}
         onViewResult={handleViewResult} refreshingModels={refreshingModels}
         onCancelJob={pendingJob?.can_manage ? () => void handleCancelJob() : undefined} cancellingJob={cancellingJob}

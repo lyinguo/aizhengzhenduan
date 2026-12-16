@@ -243,11 +243,33 @@ for (const kindName of ['tissue_semantic','tumor_heatmap']){
  launch().props.onClick()
  assert.ok(!('partition_count' in submissions.at(-1).params))
  field().props.onChange({target:{value:'17'}})
- panel().find(e=>e.props['aria-label']==='识别范围').props.onChange({target:{value:'rect'}})
- const roi=panel({roi:{x:10,y:10,width:10,height:10}})
+ const scopeField=rows=>rows.find(e=>e.props['aria-label']==='识别范围')
+ let selection=null,drawing=false
+ const onScopeChange=scope=>{
+   drawing=scope==='rect'
+   if(!drawing)selection=null
+ }
+ const current=()=>panel({roi:selection,roiTool:drawing,onScopeChange})
+ scopeField(current()).props.onChange({target:{value:'rect'}})
+ assert.equal(scopeField(current()).props.value,'rect')
+ assert.ok(current().find(e=>e.type===ui.Button).props.disabled,'no submission while waiting for a box')
+ selection={x:10,y:10,width:10,height:10}
+ drawing=false
+ const roi=current()
  assert.ok(!roi.some(e=>e.props['aria-label']==='整片分片数量'))
  roi.find(e=>e.type===ui.Button).props.onClick()
  assert.ok(!('partition_count' in submissions.at(-1).params))
+ assert.equal(submissions.at(-1).scope.type,'rect')
+ slots=[] // Switch away and back. The canvas still owns the active box.
+ assert.equal(scopeField(current()).props.value,'rect')
+ scopeField(current()).props.onChange({target:{value:'whole_slide'}})
+ assert.equal(selection,null)
+ slots=[]
+ assert.equal(scopeField(current()).props.value,'whole_slide')
+ assert.ok(current().some(e=>e.props['aria-label']==='整片分片数量'))
+ current().find(e=>e.type===ui.Button).props.onClick()
+ assert.equal(submissions.at(-1).scope.type,'whole_slide')
+ assert.ok(!('geometry' in submissions.at(-1).scope))
 }
 
 // The preview belongs to the slide. A model allowlist in ViewerPage used to drop the image.
