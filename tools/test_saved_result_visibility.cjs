@@ -32,6 +32,14 @@ assert.equal(showSavedResult(result,slide,controls),true)
 assert.equal(JSON.stringify(calls),JSON.stringify(['stop','clear',['filters',55],'overlay',['fit',result.summary.region]]))
 assert.equal(JSON.stringify(result),original)
 calls.length=0;assert.equal(showSavedResult(null,slide,controls),false);assert.equal(calls.length,0)
+// An already visible full stain must still respond to each explicit click.
+const stainSlide={width:6001,height:4503}
+const stain={kind:'virtual_shg',job_id:'shg',overlay:{...stainSlide,type:'rgb',default_opacity:1}}
+for(let click=0;click<2;click++){
+ calls.length=0
+ assert.equal(showSavedResult(stain,stainSlide,controls),true)
+ assert.deepEqual(JSON.parse(JSON.stringify(calls)),['stop','clear',['filters',100],'overlay',['fit',{x:0,y:0,...stainSlide}]])
+}
 const i18n={t:v=>v,useI18n:()=>({locale:'zh'})}
 const Tabs=compile('viewer/ModelTabs.tsx',{'../lib/clinicalPresentation':compile('lib/clinicalPresentation.ts'),'../lib/i18n':i18n,'./modelSelection':selection,'./overlayGeometry':geometry}).default
 const catalog=compile('viewer/types.ts').ANALYSIS_MODELS

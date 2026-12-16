@@ -45,6 +45,7 @@ import { t, useI18n } from "../lib/i18n"
 
 
 interface RightPanelProps {
+  scrollRef?: React.Ref<HTMLDivElement>
   source: ViewerSource | null
   statsLoading: boolean
   statsError: unknown
@@ -681,6 +682,7 @@ function RoiTab({
 }
 
 export default function RightPanel({
+  scrollRef,
   source,
   statsLoading,
   statsError,
@@ -769,7 +771,7 @@ export default function RightPanel({
 
       <Tabs items={items} value={tab === 'stats' ? 'layers' : tab} onChange={(key) => onTabChange(key as PanelTab)} className="px-2 py-2 [&_button]:px-2 [&_button]:text-xs" />
 
-      <div className="lamina-scroll flex-1 overflow-y-auto px-3 pb-4">
+      <div ref={scrollRef} className="lamina-scroll flex-1 overflow-y-auto px-3 pb-4">
         {t((tab === 'layers' || tab === 'stats') && result ? (
           <details className="mb-3 rounded-lg border border-sand-300 p-2 text-xs">
           <summary className="cursor-pointer font-medium text-ink-500">{t('图层显示设置')}</summary>

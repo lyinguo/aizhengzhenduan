@@ -195,18 +195,41 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
   const [helpOpen, setHelpOpen] = useState(false)
 
   const apiRef = useRef<ViewerApi | null>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const panelScrollRef = useRef<HTMLDivElement>(null)
+  const [located, setLocated] = useState<{ jobId: string } | null>(null)
   const fullscreen = useViewerFullscreen()
   const coverage = savedResultCoverage(result, slide)
+  useEffect(() => {
+    if (!located) return
+    if (located.jobId !== result?.job_id || viewMode !== 'overlay') {
+      setLocated(null)
+      return
+    }
+    // Wait for the panel to reopen before measuring the available viewport.
+    const stage = stageRef.current
+    stage?.focus({ preventScroll: true })
+    if (!fullscreen.active) stage?.scrollIntoView({ block: 'center', inline: 'nearest' })
+    panelScrollRef.current?.scrollTo({ top: 0 })
+    const timer = window.setTimeout(() => setLocated(null), 2400)
+    return () => window.clearTimeout(timer)
+  }, [located, result?.job_id, viewMode, fullscreen.active])
   const handleViewModeChange = (mode: ViewMode) => {
     stopPlayback()
     setViewMode(mode)
   }
-  const handleLocateStainRegion = () => {
+  const handleViewResult = () => {
+    if (!result) return
     showSavedResult(result,slide,{
       stopPlayback,
       clearSelection:()=>{setRoi(null);setRoiTool(false)},
       resetFilters:nextOpacity=>{setVisibleClasses(resultClassKeys(result));setIntensityRange(null);setOpacity(nextOpacity)},
-      showOverlay:()=>setViewMode('overlay'),
+      showOverlay: () => {
+        setViewMode('overlay')
+        setPanelOpen(true)
+        setPanelTab('layers')
+        setLocated({ jobId: result.job_id })
+      },
       fitRect:bounds=>apiRef.current?.fitRect(bounds),
     })
   }
@@ -629,6 +652,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
 
   const panel = (
     <RightPanel
+      scrollRef={panelScrollRef}
       source={source}
       statsLoading={statistics.loading}
       statsError={statistics.error}
@@ -740,7 +764,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
         thumbnailUrl={source?.thumbnailUrl()}
         kinds={kinds} defaultKind={activeModel?.kind || ''} roi={roi} slide={slide}
         creating={creatingJob} pendingJob={pendingJob} result={result} error={jobError || jobQueryError}
-        onViewResult={handleLocateStainRegion} refreshingModels={refreshingModels}
+        onViewResult={handleViewResult} refreshingModels={refreshingModels}
         onCancelJob={pendingJob?.can_manage ? () => void handleCancelJob() : undefined} cancellingJob={cancellingJob}
         checkingJob={checkingJob}
         requestedVersion={searchParams.get('model_version_id') || (requestedJob && result?.model_version_id) || undefined}
@@ -783,10 +807,15 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
             <p><strong>{t(coverage.partial ? '局部结果已保存' : '整片结果已保存')}</strong> · {coverage.bounds.width} × {coverage.bounds.height} px · {t('覆盖全片')} {(coverage.fraction * 100).toFixed(4)}%</p>
             {coverage.partial ? <p>{t('未分析区域不代表阴性。')}</p> : null}
           </div>
-          <button type="button" onClick={handleLocateStainRegion} aria-label={t('查看已保存结果（定位并叠加）')} className="shrink-0 rounded-lg border border-pine-600 px-2 py-1">{t('定位结果')}</button>
+          <button type="button" onClick={handleViewResult} aria-label={t('查看已保存结果（定位并叠加）')} className="shrink-0 rounded-lg border border-pine-600 px-2 py-1">{t('定位结果')}</button>
         </div> : null}
-        <div className="viewer-stage relative h-[520px] min-h-[360px] min-w-0 bg-canvas lg:h-[560px]" onPointerDown={stopPlayback} onWheel={stopPlayback}>
+        <div ref={stageRef} tabIndex={-1} className="viewer-stage relative h-[520px] min-h-[360px] min-w-0 bg-canvas focus:outline-none lg:h-[560px]" onPointerDown={stopPlayback} onWheel={stopPlayback}>
           {t(canvas())}
+          {located && result && located.jobId === result.job_id && viewMode === 'overlay' && (
+            <div role="status" className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 whitespace-nowrap rounded-full bg-ink/90 px-4 py-2 text-xs font-medium text-white shadow-panel">
+              {t(analysisName(result.kind))} · {t('结果叠加')}
+            </div>
+          )}
           {t(!panelOpen ? (
             <button
               type="button"
