@@ -21,6 +21,10 @@ assert.equal(resolveModel(models, 'her2').kind, 'virtual_her2')
 assert.equal(resolveModel(models, 'unknown').kind, 'tissue_mask')
 assert.equal(resolveModel([], 'virtual-shg'), null)
 const catalog = types.ANALYSIS_MODELS.map(model => ({ ...model }))
+// Saved CMS links must also work while the catalog endpoint is unavailable.
+assert.equal(resolveModel(catalog, 'virtual-shg').kind, 'virtual_shg')
+assert.equal(resolveModel(catalog, 'virtual-her2').kind, 'virtual_her2')
+assert.equal(resolveModel(catalog, 'tumor-heatmap').kind, 'tumor_heatmap')
 catalog.find(model => model.kind === 'virtual_shg').key = 'virtual-shg'
 assert.deepEqual(Array.from(primaryModels(catalog), model => model.kind),
   ['tissue_semantic', 'virtual_shg', 'nuclei_segmentation', 'virtual_her2', 'tumor_heatmap'])

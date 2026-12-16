@@ -12,6 +12,8 @@ export function primaryModels(models: ShowcaseModel[]): ShowcaseModel[] {
 export function resolveModel(models: ShowcaseModel[], selection: string): ShowcaseModel | null {
   const direct = models.find(model => model.key === selection)
   if (direct) return direct
-  const kind = ANALYSIS_MODELS.find(model => model.key === selection)?.kind || selection
+  // CMS links can use a hyphenated task name even when only the built-in
+  // catalog is available. An explicit CMS key above always takes priority.
+  const kind = ANALYSIS_MODELS.find(model => model.key === selection)?.kind || selection.replace(/-/g, '_')
   return models.find(model => model.kind === kind) || models.find(model => model.kind === 'tissue_semantic') || models[0] || null
 }
