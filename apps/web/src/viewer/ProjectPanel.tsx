@@ -27,7 +27,6 @@ interface ProjectPanelProps {
   error?: string | null
   onUseSavedRegion?: (region: RoiRect) => void
   onViewResult?: () => void
-  refreshingModels?: boolean
   onCancelJob?: () => void
   cancellingJob?: boolean
   checkingJob?: boolean
@@ -36,7 +35,7 @@ interface ProjectPanelProps {
 }
 
 export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, roiTool, onScopeChange, slide, creating, pendingJob, onCreateJob,
-  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onUseSavedRegion, onViewResult, refreshingModels = false, onCancelJob, cancellingJob = false, checkingJob = false, requestedVersion, onChooseVersion }: ProjectPanelProps) {
+  onExportJob, exporting, canExport, exportOnly = false, result = null, error, onUseSavedRegion, onViewResult, onCancelJob, cancellingJob = false, checkingJob = false, requestedVersion, onChooseVersion }: ProjectPanelProps) {
   useI18n()
   const kind = defaultKind
   // The panel remounts on model changes. The canvas owns the selection across models.
@@ -100,7 +99,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
   const issue = invalid ? '请输入范围内的整数分片数量' : tileControl && !grid ? '分片边长须在 512 到 3072 像素之间，且为 16 的倍数'
     : analysisIssue(current, region, slide, scope)
   const wholeSlideBlocked = scope === 'whole_slide' && Boolean(current && issue)
-  const busy = creating || checkingJob || refreshingModels || isAnalysisBusy(pendingJob)
+  const busy = creating || checkingJob || isAnalysisBusy(pendingJob)
   const rawStatus = checkingJob ? '正在查找运行中的任务' : analysisStatus(pendingJob, kind, result, creating)
   const status = error ? '识别请求异常' : result?.kind === kind && ['已有保存结果','识别完成'].includes(rawStatus) ? savedResultLabel(result,slide) : rawStatus
   const coverage = savedResultCoverage(result?.kind === kind ? result : null, slide)

@@ -264,9 +264,12 @@ export function createProjectSource(projectId: string, slideId: string, selected
         }),
       )
     },
-    async getKinds() {
-      const data = await api.get<{ items: JobKindItem[] }>(`/projects/${projectId}/kinds`, {model_environment: environment})
-      return data.items || []
+    async getKinds(signal = AbortSignal.timeout(15000)) {
+      const data = await apiFetch<{ items: JobKindItem[] }>(`/projects/${projectId}/kinds`, {
+        method: 'GET', query: { model_environment: environment }, signal, cache: 'no-store',
+      })
+      if (!Array.isArray(data?.items)) throw new Error('模型版本列表格式异常')
+      return data.items
     },
     async createJob(body: JobCreate) {
       return api.post<JobBrief>(`${slideBase}/jobs`, {reuse_existing:true,...body,params:{model_environment:environment,...body.params}})

@@ -10,6 +10,7 @@ import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from '
 import { PanelRightOpen } from 'lucide-react'
 import { api, ApiError } from '../../lib/api'
 import { analysisRegion, analysisStatus, isAnalysisBusy } from '../../viewer/analysisRequest'
+import { useModelKinds } from '../../viewer/useModelKinds'
 import { useModelJobs } from '../../viewer/useModelJobs'
 import { useTaskFeed } from '../../components/TaskNotifications'
 import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
@@ -35,7 +36,6 @@ import { useViewerGuide } from '../../viewer/useViewerGuide'
 import type {
   Interpretation,
   JobCreate,
-  JobKindItem,
   IntensityRange,
   PanelTab,
   RoiRect,
@@ -267,7 +267,6 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
     setViewMode('overlay')
     setInterpretation(null)
     setInterpretationError(null)
-    setJobError(null)
   }, [source])
 
   // ---------------------------------------------------------------- AI 解读
@@ -330,55 +329,10 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
   }, [slide])
 
   // ---------------------------------------------------------------- 项目模式：发起分析与轮询
-  const [kinds, setKinds] = useState<JobKindItem[]>([])
-  const [kindsError, setKindsError] = useState<unknown>(null)
-  const [kindsLoading, setKindsLoading] = useState(false)
-  const [refreshingModels,setRefreshingModels]=useState(false)
-  const handleRefreshModels=async()=>{
-    if(!source?.getKinds||refreshingModels)return
-    setRefreshingModels(true)
-    try{
-      const items=await source.getKinds()
-      if(currentSource.current===source){setKinds(items);setKindsError(null);setJobError(null)}
-    }catch(err){if(currentSource.current===source)setJobError('刷新模型版本失败：'+errorMessage(err))}
-    finally{if(currentSource.current===source)setRefreshingModels(false)}
-  }
-  // Returning from the release center should not require a full page reload.
-  useEffect(() => {
-    if (!canAnalyze || !source?.getKinds || kindsLoading) return
-    const refresh = () => { if (!document.hidden) void handleRefreshModels() }
-    window.addEventListener('focus', refresh)
-    return () => window.removeEventListener('focus', refresh)
-  }, [source, canAnalyze, refreshingModels, kindsLoading])
-  const [jobError, setJobError] = useState<string | null>(null)
-  const currentSource = useRef(source)
-  currentSource.current = source
+  const { items: kinds, warning: modelWarning, refreshing, retry: retryModels } = useModelKinds(source, canAnalyze)
+  const kindsLoading = refreshing && !kinds.length && !modelWarning
   const [savingAnnotation, setSavingAnnotation] = useState(false)
   const [exporting, setExporting] = useState(false)
-
-  useEffect(() => {
-    if (!canAnalyze || !source?.getKinds) {
-      setKinds([])
-      return
-    }
-    let cancelled = false
-    setRefreshingModels(false)
-    setKinds([])
-    setKindsError(null)
-    setKindsLoading(true)
-    source
-      .getKinds()
-      .then((items) => {
-        if (!cancelled) setKinds(items)
-      })
-      .catch((err) => {
-        if (!cancelled) { setKinds([]); setKindsError(err) }
-      })
-      .finally(() => { if (!cancelled) setKindsLoading(false) })
-    return () => {
-      cancelled = true
-    }
-  }, [source, canAnalyze])
 
   const { job: pendingJob, activity, creating: creatingJob, cancelling: cancellingJob, checking: checkingJob,
     error: jobQueryError, submit, cardRun, cancel: handleCancelJob } = useModelJobs(
@@ -430,7 +384,6 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
   const handleSelectResult = (id: string) => {
     if (!records.some(row => row.item.job_id === id) || id === result?.job_id) return
     stopPlayback()
-    setJobError(null)
     setViewMode('overlay')
     source?.selectResult?.(id)
     const next = new URLSearchParams(searchParams)
@@ -441,7 +394,6 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
 
   const handleCreateJob = (body: JobCreate) => {
     if (!canAnalyze || !projectTask(body.kind) || body.kind !== activeModel?.kind) return
-    setJobError(null)
     stopPlayback()
     void submit(body)
   }
@@ -744,7 +696,6 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
         source={source}
         onSelect={(key) => {
           stopPlayback()
-          setJobError(null)
           const target = models.find(model => model.key === key)
           const live = target && cardRun(target.kind).job
           if (isProject && target && live && isAnalysisBusy(live)) {
@@ -757,6 +708,14 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
         }}
       />
 
+      {canAnalyze && !historicalOnly && modelWarning && (
+        <div role="status" aria-label={t('模型版本更新状态')} className="flex items-center justify-between gap-2 border-b border-sand-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          {t(modelWarning)}
+          <button type="button" disabled={refreshing} onClick={retryModels} className="shrink-0 font-medium text-pine-700 underline disabled:opacity-50">
+            {t(refreshing ? '正在重试' : '重试')}
+          </button>
+        </div>
+      )}
       {historicalOnly ? <p role="status" className="border-b border-sand-300 px-3 py-2 text-sm text-ink-600">
         {t('专项历史结果')} · {t(activeModel?.title || '')}
       </p> : canAnalyze && slide ? kindsLoading ? <div className="p-3"><Spinner label={t('正在检查模型与分析权限…')} /></div> : kinds.length || pendingJob ? <ProjectPanel
@@ -768,8 +727,8 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
           if (scope === 'whole_slide') setRoi(null)
           else setRoiTool(true)
         }}
-        creating={creatingJob} pendingJob={pendingJob} result={result} error={jobError || jobQueryError}
-        onViewResult={handleViewResult} refreshingModels={refreshingModels}
+        creating={creatingJob} pendingJob={pendingJob} result={result} error={jobQueryError}
+        onViewResult={handleViewResult}
         onCancelJob={pendingJob?.can_manage ? () => void handleCancelJob() : undefined} cancellingJob={cancellingJob}
         checkingJob={checkingJob}
         requestedVersion={searchParams.get('model_version_id') || (requestedJob && result?.model_version_id) || undefined}
@@ -777,7 +736,6 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
           const target = models.find(m => m.kind === kind)
           if (!target || modelCategory(kind) !== modelCategory(activeModel?.kind || '')) return
           stopPlayback()
-          setJobError(null)
           const next = new URLSearchParams(searchParams)
           next.set('model', target.key)
           if (id) next.set('model_version_id', id)
@@ -788,7 +746,7 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
         }}
         onCreateJob={handleCreateJob} onUseSavedRegion={region => { stopPlayback(); setRoi(region); setRoiTool(false) }}
         onExportJob={handleExportJob} exporting={exporting} canExport={Boolean(result)}
-      /> : kindsError ? <ErrorNotice error={kindsError} /> : <EmptyState title={t('暂无可用模型')} /> : null}
+      /> : modelWarning ? null : <EmptyState title={t('暂无可用模型')} /> : null}
       </div>
         <Toolbar
           viewMode={viewMode}

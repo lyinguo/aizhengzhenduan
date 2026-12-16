@@ -299,7 +299,7 @@ export interface ViewerSource {
   overlayUrl(jobId: string, z: number, x: number, y: number, classes: string[], intensityRange?: IntensityRange | null): string
 
   // ---- 仅后台工作台提供分析能力 ----
-  getKinds?(): Promise<JobKindItem[]>
+  getKinds?(signal?: AbortSignal): Promise<JobKindItem[]>
   createJob?(body: JobCreate): Promise<JobBrief>
   getJob?(jobId: string): Promise<JobBrief>
   getActiveJobs?(): Promise<JobBrief[]>
