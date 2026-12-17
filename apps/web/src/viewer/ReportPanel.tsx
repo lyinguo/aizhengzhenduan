@@ -7,7 +7,6 @@ import { scopeForRoi } from './useScopedStatistics'
 import { reportPrintUrl } from './reportPrint'
 import { loadReportLanguage } from './reportLoading'
 import InterpretationPanel, { type InterpretationPanelProps } from './InterpretationPanel'
-import { ANALYSIS_MODELS } from './types'
 import type { JobResult, RoiRect, ViewerSource } from './types'
 // localized-interface-v1
 import { t, useI18n } from "../lib/i18n"
@@ -76,15 +75,12 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence, qu
   const [context, setContext] = useState('')
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
-  const [engine, setEngine] = useState('rule-based-v1')
-  const [external, setExternal] = useState(false)
-  const [configured, setConfigured] = useState(false)
+  const [reportService, setReportService] = useState<{ configured: boolean; external_transmission: boolean }>()
   const [view, setView] = useState<'quick' | 'report'>(quick.loading ? 'quick' : 'report')
   const [submitting, setSubmitting] = useState(false)
   useEffect(() => { if (quick.loading) setView('quick') }, [quick.loading])
   const [nextOffset, setNextOffset] = useState<number | null>(null)
   const [confirmId, setConfirmId] = useState('')
-  const included = [...new Set(results.map(r => r.kind))].map(kind => t(ANALYSIS_MODELS.find(m => m.kind === kind)?.title || kind))
   const refresh = useCallback(async (offset = 0) => {
     setHistoryLoading(true)
     try {
@@ -97,9 +93,12 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence, qu
   useEffect(() => {
     setSelected(''); setDetail(null); setItems([]); setContext(''); setError(null); setTranslationFallback(false)
     void refresh().catch(setError)
-    api.get<{ report_service?: { engine: string; configured: boolean; external_transmission: boolean } }>('/capabilities')
-      .then((data) => { setEngine(data.report_service?.engine || 'rule-based-v1'); setExternal(!!data.report_service?.external_transmission); setConfigured(!!data.report_service?.configured) })
-      .catch(() => { setEngine('rule-based-v1'); setExternal(false); setConfigured(false) })
+    let active = true
+    setReportService(undefined)
+    api.get<{ report_service?: { configured: boolean; external_transmission: boolean } }>('/capabilities')
+      .then(data => { if (active) setReportService(data.report_service) })
+      .catch(() => { /* Keep the report controls available if capabilities cannot be read. */ })
+    return () => { active = false }
   }, [refresh])
   useEffect(() => {
     if (!selected) { setDetail(null); setLoadingReport(false); setReconnecting(false); return }
@@ -184,18 +183,15 @@ export default function ReportPanel({ source, roi, results, onLocateEvidence, qu
           {t(items.some(pending) ? (view === 'report' && pending(current) ? STATES[current!.state] : '查看生成进度') : '生成报告')}
         </Button>
       </div>
-      <details className="text-xs text-ink-500">
-        <summary className="cursor-pointer">{t(roi ? '当前 ROI' : '整张切片')} · {t('可用分析结果')} {included.length}</summary>
-        <p className="mt-1 leading-relaxed">{included.join('、') || t('暂无分析结果')}</p>
-        <p>{t('仅使用已保存的分析结果，不会启动新识别。')}</p>
-      </details>
-      <details className="text-xs text-ink-500"><summary className="cursor-pointer">{t('补充资料与生成设置')}</summary>
-      <p className="mt-2">{t('生成引擎')}：{engine}</p>
-      <label className="block text-xs">{t("补充资料（可选，未经核验）")}<textarea aria-label={t("补充临床资料")} maxLength={4000} value={context} onChange={(event) => setContext(event.target.value)}
-          className="mt-1 w-full rounded-lg border border-sand-300 bg-white p-2" rows={3} />
-      </label>
-      </details>
-      <p className="text-[11px] text-ink-400">{t(configured ? (external ? '生成报告时，当前统计与补充资料会发送至管理员配置的解读服务。' : '本机语言模型依据已有分析证据生成报告；资料不发送到外部模型服务，内容须人工复核。') : '当前使用本机规则引擎整理已有指标，未配置生成式模型；补充资料仅原样记录。')}</p>
+      <textarea aria-label={t("补充临床资料")} placeholder={t("补充资料（可选，未经核验）")}
+        maxLength={4000} value={context} onChange={event => setContext(event.target.value)}
+        className="block w-full rounded-lg border border-sand-300 bg-white p-2 text-xs focus:min-h-20" rows={context ? 3 : 1} />
+      {reportService?.configured && reportService.external_transmission && (
+        <p className="text-xs text-ink-500">{t('生成报告时，当前统计与补充资料会发送至管理员配置的解读服务。')}</p>
+      )}
+      {reportService?.configured === false && (
+        <p className="text-xs text-ink-500">{t('当前使用本机规则引擎整理已有指标，未配置生成式模型；补充资料仅原样记录。')}</p>
+      )}
       <details className="text-xs"><summary className="cursor-pointer text-ink-500">{t('历史报告')} · {items.length}{nextOffset !== null ? '+' : ''}</summary>
         <div className="mt-2 flex items-center justify-between text-xs"><span>{t('长期保存，可手动删除')}</span>
           <Button size="sm" variant="ghost" disabled={busy || historyLoading} onClick={() => void refresh().catch(setError)}>{t('刷新')}</Button>
