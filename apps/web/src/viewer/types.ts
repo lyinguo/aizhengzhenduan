@@ -73,6 +73,7 @@ export interface OverlayManifest {
 export type ResultSummary = Record<string, any>
 
 export interface JobResult {
+  can_manage?: boolean
   model_identity?: import('../lib/clinicalPresentation').ModelIdentity | null
   model_version_id?: string | null
   job_id: string

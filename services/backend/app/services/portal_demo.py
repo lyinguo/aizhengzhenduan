@@ -44,6 +44,6 @@ def validate(db, value):
     if not slide:
         raise AppError("INVALID_DEMO", "请选择可见且已就绪的演示切片", 422)
     for kind, jid in jobs.items():
-        job = db.get(Job, jid) if isinstance(jid, str) else None
+        job = db.get(Job, jid, with_for_update={"read": True}, populate_existing=True) if isinstance(jid, str) else None
         if not job or (job.kind, job.project_id, job.slide_id, job.state) != (kind, slide.project_id, sid, "succeeded"):
             raise AppError("INVALID_DEMO", "演示结果必须是所选切片上对应模型的已完成任务", 422)

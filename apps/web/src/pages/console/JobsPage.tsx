@@ -29,7 +29,7 @@ const statusOptions: Record<string, string> = {
 }
 const states: Record<string, string> = {
   waiting_resources: '等待磁盘空间', pending_queue: '等待入队', queued: '排队中', cancel_requested: '取消中',
-  succeeded: '已完成', failed: '失败', canceled: '已取消', paused: '已暂停', passed: '评估通过', rejected: '评估未通过',
+  result_deleted: '结果已删除', result_deleting: '清理中', succeeded: '已完成', failed: '失败', canceled: '已取消', paused: '已暂停', passed: '评估通过', rejected: '评估未通过',
 }
 const waiting: Record<string, string> = {
   cpu_busy: '等待 CPU 空闲', memory_busy: '等待可用内存', gpu_busy: '等待可用显存', worker_busy: '等待前序任务完成',
@@ -143,11 +143,16 @@ export default function JobsPage() {
     }
   }, [url, refresh])
 
-  const act = async (row: Task, action: 'cancel' | 'retry' | 'export') => {
+  const act = async (row: Task, action: 'cancel' | 'retry' | 'export' | 'cleanup') => {
     if (!row.project_id || busy) return
     const path = '/projects/' + encodeURIComponent(row.project_id) + '/jobs/' + encodeURIComponent(row.id) + '/' + action
     setBusy(row.id)
     try {
+      if (action === 'cleanup') {
+        await api.removeResult(row.project_id, row.id)
+        pushToast(t('结果已删除'), 'success')
+        return
+      }
       if (action === 'export') {
         await downloadWithAuth(path, 'lamina-job-' + row.id.slice(0, 8) + '.zip')
         return
@@ -252,6 +257,8 @@ export default function JobsPage() {
                     <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void act(row,'cancel')}>{t('取消')}</Button>}
                   {slide && row.can_manage && row.can_retry !== false && ['failed','canceled'].includes(row.state) &&
                     <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void act(row,'retry')}>{t('重试')}</Button>}
+                  {slide && row.can_manage && row.state === 'result_deleting' &&
+                    <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void act(row,'cleanup')}>{t('重试清理')}</Button>}
                   {slide && row.state === 'succeeded' && <>
                     <button onClick={() => setModal(row)} className="py-2 text-xs font-medium text-pine-700 hover:underline">{t('查看结果')}</button>
                     <button className="p-1 text-ink-500 hover:text-pine-700" title={t('导出')} aria-label={t('导出')}

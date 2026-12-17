@@ -5,6 +5,7 @@ import { Button, EmptyState, Input, Tabs, ErrorNotice, Spinner, type TabItem } f
 import { MAX_NUCLEI } from './nucleiSelection'
 import { taskNotices } from './analysisNotices'
 import ProjectPanel from './ProjectPanel'
+import ResultStorage from './ResultStorage'
 import ReportPanel from './ReportPanel'
 import IntensityDistribution from './IntensityDistribution'
 import type { HistoryEntry } from './resultSelection'
@@ -848,6 +849,8 @@ export default function RightPanel({
                   {t('结果序号')} {version.replace(/^V/, '')} · {created || t('时间未知')} · {scope && scope.type !== 'whole_slide' ? t('局部 ROI') : item.summary?.overview ? t('整片概览（旧版）') : t('整张切片')}
                 </span>
               </button>
+              {isProject && source?.projectId && item.can_manage && <ResultStorage
+                project={source.projectId} id={item.job_id} exporting={exporting}/>}
               {current && isProject ? <div className="px-3 pb-3">
                 <ProjectPanel exportOnly result={result} kinds={kinds} defaultKind={item.kind}
                   roi={roi} slide={slide} creating={creatingJob} pendingJob={pendingJob} onCreateJob={onCreateJob}

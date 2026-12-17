@@ -104,6 +104,7 @@ def create_report(payload: ReportCreate, request: Request, response: Response, d
     if count >= get_settings().report_max_per_hour:
         raise AppError("RATE_LIMITED", "报告生成次数已达本小时上限，请稍后重试", 429)
     query = select(Job).where(Job.slide_id == slide.id, Job.project_id == slide.project_id, Job.state == "succeeded")
+    query = query.with_for_update(read=True)
     if payload.job_ids:
         query = query.where(Job.id.in_(payload.job_ids))
     allowed = _public_ids(db, slide, user)

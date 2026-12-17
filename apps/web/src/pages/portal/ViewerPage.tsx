@@ -429,6 +429,27 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
     reload()
   }, [activity, feed, history, isProject, loading, error, slide, projectId, slideParam, reload])
 
+  useEffect(() => {
+    if (!isProject || !source) return
+    const onRemoved = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail
+      if (requestedJob !== id && !history.some(row => row.job_id === id)) return
+      refreshed.current.add(id)
+      if (requestedJob === id) {
+        source.selectResult?.(null)
+        const next = new URLSearchParams(searchParams)
+        next.delete('analysis_job')
+        navigate({search: '?' + next.toString(), hash: location.hash}, { replace: true })
+      } else reload()
+      if (result?.job_id === id) {
+        setViewMode('original')
+        setRoi(null)
+      }
+    }
+    window.addEventListener('lamina-result-removed', onRemoved)
+    return () => window.removeEventListener('lamina-result-removed', onRemoved)
+  }, [source, isProject, requestedJob, result, history, searchParams, navigate, location.hash, reload])
+
   const handleSelectResult = (id: string) => {
     if (!records.some(row => row.item.job_id === id) || id === result?.job_id) return
     stopPlayback()

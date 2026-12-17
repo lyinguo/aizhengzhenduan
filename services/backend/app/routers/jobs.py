@@ -452,15 +452,16 @@ def create_job(
             if job:
                 return {**_brief_with_storage(db, job, user, role), "idempotent": True}
 
+    # Pin any source selected for reuse until the dependent job is committed.
     if payload.reuse_existing and not idempotency_key:
         from app.services.analysis_reuse import reusable_job
         saved = reusable_job(db, project_id, slide_id, payload.kind, payload.model_version_id, input_json)
-        if saved:
+        if saved and _published_lock(db, saved.id):
             return {**_project_brief(saved, role, user), "kind_label": KIND_LABELS.get(saved.kind, saved.kind), "reused": True}
 
         if rect and settings.wsi_streaming_enabled and payload.kind in {"virtual_shg", "virtual_her2"}:
             source = reusable_job(db, project_id, slide_id, payload.kind, payload.model_version_id, input_json, covering=True)
-            if source:
+            if source and _published_lock(db, source.id):
                 from app.services.wsi_streaming import plan
                 input_json["stain_source_id"] = source.id
                 streaming_plan = input_json["streaming_plan"] = plan(payload.kind, width, height)
@@ -514,8 +515,13 @@ def create_job(
             **({'storage_status':public_status(storage_snapshot,project_id,user.is_superuser)} if job.state==WAITING else {})}
 
 
+def _published_lock(db, job_id):
+    return db.scalar(select(Job.id).where(Job.id == job_id, Job.state == "succeeded")
+                     .with_for_update(read=True))
+
+
 def _get_job(db: Session, project_id: str, job_id: str) -> Job:
-    job = db.get(Job, job_id)
+    job = db.get(Job, job_id, with_for_update={"read": True}, populate_existing=True)
     if not job or job.project_id != project_id:
         raise AppError("NOT_FOUND", "任务不存在", 404)
     return job
@@ -607,6 +613,9 @@ def retry_job(
                           lung_params=job.input_json.get("params") if job.kind == "lung_segmentation" else None)
         admission_state=checked.pop('_admission_state')
         checked.pop('_capacity')
+    source_id = (job.input_json or {}).get("stain_source_id")
+    if source_id and not _published_lock(db, source_id):
+        raise AppError("SOURCE_REMOVED", "原识别结果已删除，请重新发起识别", 409)
     retry = Job(
         project_id=project_id,
         slide_id=job.slide_id,
@@ -634,6 +643,35 @@ def retry_job(
     )
     db.commit()
     return {**_brief_with_storage(db, retry, user, role), "retry_of": job.id}
+
+
+@router.get("/jobs/{job_id}/result-storage")
+def result_storage(project_id: str, job_id: str, db: Annotated[Session, Depends(get_db)],
+                   user: Annotated[User, Depends(get_current_user)]) -> dict:
+    from app.services.result_removal import storage_info
+    _, role = require_project_access(project_id, db, user, min_role="researcher")
+    job = _get_job(db, project_id, job_id)
+    if not _can_manage(job, role, user):
+        raise AppError("FORBIDDEN", "只能管理自己的识别结果", 403)
+    return storage_info(db, job)
+
+
+@router.delete("/jobs/{job_id}/result")
+def delete_result(project_id: str, job_id: str, db: Annotated[Session, Depends(get_db)],
+                  user: Annotated[User, Depends(get_current_user)]) -> dict:
+    from app.services.result_removal import remove
+    # End the authentication read snapshot. Lock this one result before the
+    # first consistent read so newly committed dependencies cannot be missed.
+    if db.get_bind().dialect.name == "mysql":
+        db.rollback()
+    job = db.scalar(select(Job).where(Job.id == job_id, Job.project_id == project_id)
+                    .with_for_update().execution_options(populate_existing=True))
+    _, role = require_project_access(project_id, db, user, min_role="researcher")
+    if not job:
+        raise AppError("NOT_FOUND", "任务不存在", 404)
+    if not _can_manage(job, role, user):
+        raise AppError("FORBIDDEN", "只能删除自己的识别结果", 403)
+    return remove(db, job, user.id)
 
 
 @router.get("/jobs/{job_id}/result")
@@ -706,6 +744,8 @@ def get_vector(
     require_project_access(project_id, db, user)
     job = _get_job(db, project_id, job_id)
     from app.services.analysis.tiled_nuclei import viewport
+    if job.state != "succeeded":
+        raise AppError("NOT_FOUND", "识别结果不可用", 404)
     payload = viewport(job, read_vector(job), box)
     if payload is None:
         raise AppError("NOT_FOUND", "该结果没有矢量产物", 404)
@@ -837,7 +877,7 @@ def interpret_slide(
     stmt = select(Job).where(Job.slide_id == slide.id, Job.state == "succeeded")
     if payload.job_ids:
         stmt = stmt.where(Job.id.in_(payload.job_ids))
-    jobs = list(db.scalars(stmt.order_by(Job.created_at)))
+    jobs = list(db.scalars(stmt.order_by(Job.created_at).with_for_update(read=True)))
     scope = normalize_scope(payload.scope, slide.width0, slide.height0)
     return generate(
         slide_context(slide),
@@ -853,7 +893,7 @@ def slide_statistics(project_id: str, slide_id: str, payload: InterpretRequest,
     slide = db.get(Slide, slide_id)
     if not slide or slide.project_id != project_id:
         raise AppError("NOT_FOUND", "切片不存在", 404)
-    jobs = list(db.scalars(select(Job).where(Job.slide_id == slide_id, Job.state == "succeeded")))
+    jobs = list(db.scalars(select(Job).where(Job.slide_id == slide_id, Job.state == "succeeded").with_for_update(read=True)))
     if payload.job_ids:
         wanted = set(payload.job_ids)
         jobs = [job for job in jobs if job.id in wanted]

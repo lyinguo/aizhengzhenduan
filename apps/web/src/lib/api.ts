@@ -218,7 +218,26 @@ const listPaths = new Set(['/admin/portal','/admin/users','/projects','/lifecycl
   '/lifecycle/categories','/lifecycle/model-cards','/lifecycle/releases',
   '/lifecycle/version-history?compact=true','/lifecycle/evaluations?compact=true'])
 
+function removedResult(id: string) {
+  clearPageCaches()
+  window.dispatchEvent(new CustomEvent('lamina-result-removed', { detail: id }))
+  window.dispatchEvent(new Event('lamina-tasks-changed'))
+}
+
+const resultChanges = typeof window !== 'undefined' && typeof window.BroadcastChannel === 'function'
+  ? new window.BroadcastChannel('lamina-result-removal') : null
+if (resultChanges) resultChanges.onmessage = event => {
+  if (typeof event.data === 'string') removedResult(event.data)
+}
+
 export const api = {
+  async removeResult(project: string, id: string) {
+    const path = '/projects/' + encodeURIComponent(project) + '/jobs/' + encodeURIComponent(id) + '/result'
+    const result = await apiFetch<{bytes:number; already_deleted:boolean}>(path, { method: 'DELETE' })
+    removedResult(id)
+    resultChanges?.postMessage(id)
+    return result
+  },
   recent: <T = any,>(path: string, query?: Record<string, QueryValue>) =>
     consoleCache?.peek<T>(path + buildQuery(query)),
   trainingSnapshot: (path: string) => trainingCache.peek<any>(path),

@@ -78,6 +78,7 @@ function normalizeSlide(raw: Record<string, any>): ViewerSlide {
 function normalizeResult(raw: Record<string, any>): JobResult {
   return {
     job_id: String(raw.job_id ?? raw.id),
+    can_manage: raw.can_manage === true,
     created_at: raw.created_at,
     kind: String(raw.kind),
     state: typeof raw.state === 'string' ? raw.state : undefined,
