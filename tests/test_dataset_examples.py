@@ -31,6 +31,10 @@ def folder(content):
 def test_examples_round_trip(lifecycle_app,kind,mode):
     client,_,_=lifecycle_app
     data=example(client,kind)
+    if kind in ('tissue_semantic','tumor_heatmap'):
+        from collections import Counter
+        counts=Counter(path.rsplit('/',1)[0] for _,(path,_) in folder(data))
+        assert len(counts) >= 6 and set(counts.values()) == {3}
     files=folder(data) if mode=='folder' else [('file',('package.zip',data))]
     res=client.post(ROOT+'/dataset-packages',data=draft(client,kind,kind),files=files)
     assert res.status_code==201,res.text

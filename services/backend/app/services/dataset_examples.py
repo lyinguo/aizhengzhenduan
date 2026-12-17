@@ -105,11 +105,13 @@ def example_package(kind, classes):
             archive.writestr(path, data.getvalue())
 
         index = 0
+        # Repeat each class with distinct IDs to demonstrate multi-image folders.
+        categories = [label for label in classes for _ in range(3)] if classification else ['images']
         for split in SPLITS:
-            for category in (classes if classification else ['images']):
+            for category in categories:
                 index += 1
                 sid = f'case{index:03}'
-                image = Image.new('RGB', (256, 256), (240, 220, 244-index))
+                image = Image.new('RGB', (256, 256), (240-index//200, 220, 244-index%200))
                 target = Image.new('L', image.size) if kind == 'virtual_shg' else Image.new('RGB', image.size, 'white')
                 instances = []
                 for i in range(len(classes) if cells else 9):

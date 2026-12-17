@@ -7,6 +7,23 @@ function compile(file,imports={}){
  return scope.exports
 }
 const helper=compile('apps/web/src/lib/datasetInput.ts')
+const {previewEntries}=compile('apps/web/src/lib/datasetPreview.ts',{'./datasetInput':helper})
+const preview=previewEntries('tumor_heatmap',['input/train/tumor/a.PNG','input/train/other/b.jpg','input/test/tumor/c.tif'])
+assert.equal(preview.labels.join(','),'other,tumor')
+assert.equal(preview.counts.get('tumor').join(','),'1,0,1')
+assert.equal(preview.counts.get('other').join(','),'1,0,0')
+assert.throws(()=>previewEntries('tissue_semantic',['train/only.png']))
+assert.throws(()=>previewEntries('tissue_semantic',['train/ tumor/b.png']))
+assert.equal(previewEntries('nuclei_segmentation',['train/images/001.png']).labels,undefined)
+const spec={kind:'tissue_semantic',version:'V2',data_type:'image',classes:['tumor','stroma'],samples:[{split:'train',label:'stroma'}]}
+const readSpec=data=>previewEntries('tissue_semantic',[],JSON.stringify({...spec,...data}))
+assert.equal(readSpec({}).labels.join(','),'tumor,stroma')
+assert.equal(readSpec({}).version,'V2')
+assert.equal(readSpec({}).dataType,'image')
+assert.equal(readSpec({}).counts.get('stroma').join(','),'1,0,0')
+assert.throws(()=>readSpec({kind:'tumor_heatmap'}))
+assert.throws(()=>readSpec({classes:['tumor']}))
+assert.throws(()=>readSpec({data_type:'invalid'}))
 const draftInput={name:'Test',kind:'tissue_semantic',task:'classification',labels:'a\nb'}
 const checkDraft=fields=>helper.validateDatasetDraft({...draftInput,...fields})
 assert.equal(Object.keys(checkDraft({}).issues).length,0)

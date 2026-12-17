@@ -6,8 +6,8 @@ import { presetTitles } from '../../lib/clinicalPresentation'
 import { Button, ErrorNotice } from '../ui'
 
 export const packageRules: Record<string, string> = {
-  tissue_semantic:'按组织类别分文件夹，每张图片只放入一个类别。',
-  tumor_heatmap:'按类别分文件夹，须包含肿瘤和至少一种非肿瘤类别。',
+  tissue_semantic:'文件夹名就是组织标签。每张图只标一类，无需另传标注文件。',
+  tumor_heatmap:'文件夹名就是图片标签。肿瘤图放入 tumor，至少再放一类非肿瘤图。',
   virtual_shg:'每张 H&E 原图配一张同尺寸、已配准的单通道 SHG 强度图。',
   virtual_her2:'每张 H&E 原图配一张同尺寸、已配准的 RGB HER2 目标图。',
   nuclei_segmentation:'每张图配同名 JSON，填写细胞类别和轮廓坐标，sample_id 与原图文件名（不含扩展名）一致。',
@@ -21,7 +21,8 @@ export function DatasetFiles({kind, dataType, classes, files, onChange, disabled
   const simple = !!presetTitles[kind] && ['image','patch'].includes(dataType)
   const classify = ['tissue_semantic','tumor_heatmap'].includes(kind)
   const first = kind === 'tumor_heatmap' ? 'tumor' : classes[0] || 'normal'
-  const example = classify ? 'train/' + first + '/case001.png'
+  const second = classes.find(c => c !== first) || (first === 'tumor' ? 'other' : 'tumor')
+  const example = classify ? `train/${first}/case001.png → ${first}\ntrain/${second}/case004.png → ${second}`
     : 'train/images/case001.png + train/' + (kind==='nuclei_segmentation'?'annotations/case001.json':'targets/case001.png')
   async function download() {
     setLoading(true)
@@ -56,17 +57,17 @@ export function DatasetFiles({kind, dataType, classes, files, onChange, disabled
           loading={loading} onClick={download}>{t('下载示例 ZIP')}</Button>
       </div>
         <p>{t(packageRules[kind])}</p>
-      <p translate="no" className="break-all font-mono text-xs text-pine-700">{example}</p>
-      <p className="text-xs text-ink-500">{t('示例使用预置标签和合成图，能直接上传校验，仅供练习。')}</p>
+      <p translate="no" className="whitespace-pre-line break-all font-mono text-xs text-pine-700">{example}</p>
+      <p className="text-xs text-ink-500">{t('示例为合成图，只能校验格式。训练请换用自己的标注样本。')}</p>
         <details className="text-xs leading-5">
         <summary className="cursor-pointer text-pine-700">{t('如何换成自己的图片？')}</summary>
         <p>{t('保留 train（训练）、val（验证）、test（测试）三个目录，替换全部示例文件。使用 RGB 图片，按示例放置即可，无需写清单。')}</p>
         <p>{t('文件名用唯一匿名编号。同一来源的多张图用 case001__01、case001__02，必须放在同一划分。')}</p>
           <p>{t('每批最多 5000 个文件、512 MiB，请分批上传。')}</p>
-        {classify && <p>{t('每个划分都要包含以下类别')} <span translate="no">{classes.join('、')}</span></p>}
+        {classify && <p>{t('类别名可以自定义。每类可放多张图片，训练、验证、测试都要有该类的独立样本。')}</p>}
       </details>
     </div>}
-    {!simple && <p className="text-ink-500">{t('请上传包含 manifest.json 的数据包，也可先创建后下载清单模板。')}</p>}
+    {!simple && !files.length && <p className="text-ink-500">{t('请上传包含 manifest.json 的数据包，也可先创建后下载清单模板。')}</p>}
     <div className="flex flex-wrap items-center gap-2">
       {['folder','zip'].map(mode=>{
         const folder=mode==='folder'
@@ -80,7 +81,7 @@ export function DatasetFiles({kind, dataType, classes, files, onChange, disabled
       {files.length>0 && <button className="text-xs text-ink-500 underline" disabled={disabled} type="button" onClick={()=>onChange([])}>{t('移除')}</button>}
     </div>
     {files.length>0 && <p role="status" className="break-all text-xs text-pine-700">
-      {files[0].webkitRelativePath?.split('/')[0] || files[0].name} · {files.length} {t('个文件')}
+      {files[0].webkitRelativePath ? <>{files[0].webkitRelativePath.split('/')[0]} · {files.length} {t('个文件')}</> : files[0].name}
     </p>}
     {error?<ErrorNotice error={error}/>:null}
   </div>
