@@ -341,6 +341,8 @@ function StatsTab({ result, visibleClasses, onSelectClass, intensityRange, onSel
         <div className="rounded-xl border border-sand-300/70 bg-white px-3 py-2">
           <p className="lamina-label">{modelLabel(kind, result.model_identity, t)}</p>
           {summary.direct_inputs && <StatRow label={t('整片推理分片数')} value={formatInt(summary.direct_inputs.model_inputs)} />}
+          {summary.direct_inputs && (kind === 'tumor_heatmap' || kind === 'tissue_semantic') &&
+            <p className="mt-1 text-xs text-ink-600">{t('每片只判断一次。图层像素用于显示，增加片数或框选局部可查看更细的分布。')}</p>}
           {kind !== 'tumor_heatmap' && <StatRow label={t(summary.direct_inputs ? '已分类图层像素' : kind === 'lung_segmentation' ? '已分类标签像素' : kind === 'fine_tissue' ? '已分类图块' : '组织网格')} value={formatInt(summary.tissue_cells)} />}
           <StatRow label={t(summary.direct_inputs ? (kind === 'tumor_heatmap' ? '热图像素（含零值）' : '图层像素') : kind === 'tumor_heatmap' ? '已保存热图网格（含零值）' : kind === 'lung_segmentation' ? '有效标签像素' : kind === 'fine_tissue' ? '有效图块' : '有效网格')} value={formatInt(summary.valid_cells)} />
           {t(kind === 'tumor_heatmap' ? (
