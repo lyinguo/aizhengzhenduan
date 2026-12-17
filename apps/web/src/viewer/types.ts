@@ -212,6 +212,7 @@ export interface JobBrief {
   reused?: boolean
   lease_expired?: boolean
   requested_device?: string
+  memory_wait?: { available_bytes: number; required_bytes: number }
   id: string
   slide_id?: string
   created_at?: string

@@ -6,6 +6,7 @@ from bisect import bisect_right
 from functools import lru_cache
 from copy import deepcopy
 from app.services.job_cancellation import LEASE_GRACE
+from app.services.gpu_admission import queue_details
 from app.services.classifier_provenance import annotate_summary
 from pathlib import Path
 
@@ -107,6 +108,7 @@ def job_brief(job: Job) -> dict:
                               and job.lease_until and job.lease_until + LEASE_GRACE <= utcnow()),
         "phase": job.phase,
         "attempt": job.attempt,
+        **queue_details(job),
         **progress_fields(job),
         "requested_device": job.requested_device,
         "actual_device": job.actual_device_json,

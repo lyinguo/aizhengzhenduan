@@ -6,6 +6,7 @@ from app.models.entities import Job, Worker, utcnow
 from app.services.job_cancellation import LEASE_GRACE
 
 GIB = 1024**3
+MIN_HOST_AVAILABLE = 2 * GIB
 
 
 def host_limit():
@@ -15,7 +16,16 @@ def host_limit():
 
 
 def memory_low():
-    return psutil.virtual_memory().available < 2 * GIB
+    return psutil.virtual_memory().available < MIN_HOST_AVAILABLE
+
+
+def queue_details(job):
+    """Live host admission check, independent of the GPU's free VRAM."""
+    if job.state == "queued" and job.requested_device == "cuda":
+        available = psutil.virtual_memory().available
+        if available < MIN_HOST_AVAILABLE:
+            return {"memory_wait": {"available_bytes": available, "required_bytes": MIN_HOST_AVAILABLE}}
+    return {}
 
 
 def can_claim(db):

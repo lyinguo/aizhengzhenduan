@@ -5,6 +5,8 @@ const source=ts.transpileModule(fs.readFileSync(path.join(root,'apps/web/src/lib
 vm.runInNewContext(source,scope)
 const {notificationDelta,startTaskPolling,taskDestination}=scope.exports
 const {formatRemaining}=scope.exports
+assert.equal(scope.exports.taskStateLabel('queued','cuda',{}),'等待主机内存')
+assert.equal(scope.exports.taskStateLabel('running','cuda',{}),'GPU 识别中')
 assert.equal(formatRemaining(45,'zh'),'不到 1 分钟')
 assert.equal(formatRemaining(61,'zh'),'2 分钟')
 assert.equal(formatRemaining(3599,'zh'),'1 小时')

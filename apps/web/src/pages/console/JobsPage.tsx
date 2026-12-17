@@ -14,6 +14,7 @@ import { refreshTaskNotifications, TASKS_CHANGED } from '../../lib/taskNotificat
 const groups = { slide: '切片分析', training: '模型训练', evaluation: '模型评估' }
 type Group = keyof typeof groups
 type Task = {
+  memory_wait?: { available_bytes: number; required_bytes: number }
   id: string; category: Group; kind: string; title?: string; subtitle?: string; tags?: string[]
   model_identity?: ModelIdentity; dataset_version?: string; viewer_url?: string; project_id?: string
   state: string; phase?: string; error_message?: string; can_manage?: boolean; can_retry?: boolean; lease_expired?: boolean
@@ -41,7 +42,7 @@ function TaskStatus({ row }: { row: Task }) {
   const active = row.state === 'running' && !row.lease_expired
   const stage = row.category === 'slide' && (row.phase === 'pyramid' ? '正在生成图层' : row.phase === 'assemble' ? '正在拼接结果' : null)
   const label = row.lease_expired ? '任务心跳已过期' : active ? stage || running[row.category]
-    : (row.state === 'queued' && waiting[row.phase || '']) || states[row.state] || row.state
+    : (row.state === 'queued' && (row.memory_wait ? '等待主机内存' : waiting[row.phase || ''])) || states[row.state] || row.state
   const total = row.total_units || 0
   const finished = row.done_units || 0
   const value = row.category === 'training' ? row.progress : total ? finished / total : undefined

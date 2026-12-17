@@ -28,7 +28,7 @@ function notificationTitle(item: TaskNotice) {
 }
 
 function announce(item: TaskNotice) {
-  const state = t(taskStateLabel(item.state, item.requested_device))
+  const state = t(taskStateLabel(item.state, item.requested_device, item.memory_wait))
   const name = notificationTitle(item)
   const message = `${state} · ${name}`
   pushToast(message, item.state === 'succeeded' ? 'success' : item.state === 'failed' ? 'error' : 'info')
@@ -166,7 +166,7 @@ export default function TaskNotifications() {
         {!error && (feed?.active || []).map(item => <Link key={item.id} to={taskDestination(item)} onClick={openTask} className="mb-2 block rounded-xl bg-pine-50 p-3 text-xs">
           <div className="flex items-start justify-between gap-2">
             <span className="font-medium">{notificationTitle(item)}</span>
-            <span className="shrink-0">{finishingStage(item) || t(taskStateLabel(item.state, item.state === 'running' ? item.actual_device ?? undefined : item.requested_device))}</span>
+            <span className="shrink-0">{finishingStage(item) || t(taskStateLabel(item.state, item.state === 'running' ? item.actual_device ?? undefined : item.requested_device, item.memory_wait))}</span>
           </div>
           {item.total_units > 0 ? <p className="mt-1 tabular-nums">{progressText(item, t)}</p> : null}
           {item.created_at && <p className="mt-1 text-ink-400">{t('提交时间')} · {new Date(item.created_at).toLocaleString()}</p>}

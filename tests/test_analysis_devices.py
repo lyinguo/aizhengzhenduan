@@ -95,3 +95,23 @@ def test_vram_gate_rechecks_after_releasing_unused_cache(monkeypatch):
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda: (1024, 32 * 1024**3))
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: calls.append(True))
     assert not gpu_ready() and calls == [True]
+
+
+def test_queue_hint_matches_host_memory_admission(monkeypatch):
+    from app.models.entities import Job
+    from types import SimpleNamespace
+    from app.services import gpu_admission as gate
+    from app.services.jobview import job_brief
+    from app.routers.notifications import payload
+    ram = SimpleNamespace(available=1700 * 1024**2)
+    monkeypatch.setattr(gate.psutil, "virtual_memory", lambda: ram)
+    job = Job(id="j", kind="nuclei_segmentation", state="queued", requested_device="cuda",
+              input_json={}, done_units=0, total_units=0, project_id="p")
+    assert gate.memory_low()
+    for result in (job_brief(job), payload(job, None, {})):
+        assert result["memory_wait"] == {"available_bytes": ram.available, "required_bytes": 2 * gate.GIB}
+    job.state = "running"
+    assert not gate.queue_details(job)
+    job.state = "queued"
+    ram.available = 2 * gate.GIB
+    assert not gate.memory_low() and "memory_wait" not in job_brief(job)

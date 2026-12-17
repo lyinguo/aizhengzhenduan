@@ -316,9 +316,14 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
             ))}
           </details>
         </> : <p>{t(disk ? '空间已满足，等待调度。' : '正在核对磁盘空间，无需重复提交。')}</p>}
-      </div> : isAnalysisBusy(pendingJob) && pendingJob.state !== 'cancel_requested' ? (
+      </div> : pendingJob.state === 'queued' && pendingJob.memory_wait ? (
+        <p role="status" className="text-xs leading-relaxed text-amber-700">
+          {t('主机可用内存')} {Math.floor(pendingJob.memory_wait.available_bytes / 1024 ** 2)} MiB · {t('启动至少需要')} {gib(pendingJob.memory_wait.required_bytes)}。
+          {t('内存释放后自动开始，无需重复提交。')}
+        </p>
+      ) : isAnalysisBusy(pendingJob) && pendingJob.state !== 'cancel_requested' ? (
         <Spinner label={t(pendingJob.state === 'queued' && pendingJob.requested_device === 'cuda'
-          ? '正在等待可用 GPU，空闲后自动开始，可离开本页。' : '正在处理，请勿重复提交；可继续浏览切片。')} />
+          ? '任务已排队，资源就绪后自动开始。' : '正在处理，请勿重复提交；可继续浏览切片。')} />
       ) : null}
       {canCancelAnalysis(pendingJob) && onCancelJob ? <Button size="sm" variant="secondary" onClick={onCancelJob} loading={cancellingJob}>{t('取消当前任务')}</Button> : null}
       {pendingJob.error_message ? <p role="alert" className="mt-2 text-coral-600">{t(pendingJob.error_message)}</p> : null}

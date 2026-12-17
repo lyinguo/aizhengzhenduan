@@ -18,7 +18,7 @@ from app.core.db import get_db
 from app.core.deps import get_current_user
 from app.core.errors import AppError
 from app.services.analysis_devices import live_analysis_gpus
-from app.services.gpu_admission import reported_limit
+from app.services.gpu_admission import queue_details, reported_limit
 from app.services.job_cancellation import LEASE_GRACE
 from app.services.jobview import analysis_error_message, progress_fields
 from app.models.entities import Job, JobAttempt, JobInterruptionRead, JobNotificationRead, Membership, Project, ShowcaseModel, User, utcnow
@@ -68,7 +68,7 @@ def payload(job, read_at, models):
     tasks_url = "/console/jobs?" + urlencode({"project": job.project_id, "job_id": job.id})
     return {"id": job.id, "project_id": job.project_id, "slide_id": job.slide_id,
             "kind": job.kind, "state": job.state,
-            "requested_device": job.requested_device, **progress_fields(job),
+            "requested_device": job.requested_device, **progress_fields(job), **queue_details(job),
             "error_code": job.error_code,
             "error_message": re.sub(r"(?i)\bTCGA-[\w.-]+\.svs\b", "切片", analysis_error_message(job)) if job.error_message else None,
             "created_at": timestamp(job.created_at), "finished_at": timestamp(job.finished_at),

@@ -63,6 +63,7 @@ export function requestedAnalysisVersion(kind: JobKindItem | undefined, requeste
 
 export function analysisStatus(job: JobBrief | null, kind: string, result: JobResult | null, creating: boolean): string {
   if (creating) return '正在提交识别任务'
+  if (job?.kind === kind && job.state === 'queued' && job.memory_wait) return '等待主机内存'
   if (job?.kind === kind && job.state === 'running' && job.lease_expired) return '任务心跳已过期'
   if (job?.kind === kind && job.state === 'running') {
     if (job.phase === 'assemble') return '正在拼接结果'

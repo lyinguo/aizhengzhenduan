@@ -110,7 +110,11 @@ assert.equal(submissions[1].device,'cuda')
 }
 const queued=walk(render({pendingJob:{id:'waiting',kind:kind.kind,state:'queued',requested_device:'cuda'},onCancelJob:()=>{}}))
 assert.ok(queued.some(row=>row.props.children==='GPU 排队中'))
-assert.ok(queued.some(row=>row.props.label?.includes?.('等待可用 GPU')))
+assert.ok(queued.some(row=>row.props.label?.includes?.('资源就绪')))
+const lowRam=walk(render({pendingJob:{id:'waiting',kind:kind.kind,state:'queued',requested_device:'cuda',
+ memory_wait:{available_bytes:1700*1024**2,required_bytes:2*1024**3}}}))
+assert.ok(lowRam.some(row=>row.props.children==='等待主机内存'))
+assert.ok(lowRam.some(row=>row.props.role==='status' && row.props.children.includes(1700)))
 assert.ok(queued.some(row=>row.type===ui.Button&&row.props.children==='取消当前任务'))
 const busy=walk(render({pendingJob:{id:'busy',kind:kind.kind,state:'running',done_units:2,total_units:10},onCancelJob:()=>{}}))
 assert.equal(busy.find(row=>row.type===ui.Button).props.disabled,true)

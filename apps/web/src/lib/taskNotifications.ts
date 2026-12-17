@@ -6,6 +6,7 @@ export interface TaskNotice {
   kind: string
   state: string
   requested_device?: string
+  memory_wait?: { available_bytes: number; required_bytes: number }
   actual_device?: string | null
   phase?: string | null
   remaining_seconds?: number | null
@@ -60,7 +61,8 @@ export function formatRemaining(seconds: number, locale: string) {
   return [hours && `${hours} ${en ? 'h' : '小时'}`, rest && `${rest} ${en ? 'min' : '分钟'}`].filter(Boolean).join(' ')
 }
 
-export function taskStateLabel(state: string, device?: string) {
+export function taskStateLabel(state: string, device?: string, memoryWait?: TaskNotice['memory_wait']) {
+  if (state === 'queued' && memoryWait) return '等待主机内存'
   if (device === 'cuda' && state === 'queued') return 'GPU 排队中'
   if (device === 'cpu' && state === 'running') return 'CPU 识别中'
   if (device === 'cuda' && state === 'running') return 'GPU 识别中'
