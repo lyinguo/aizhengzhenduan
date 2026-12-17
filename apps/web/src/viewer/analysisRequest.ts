@@ -155,6 +155,32 @@ export function streamingGrid(slide: Pick<ViewerSlide, 'width'|'height'|'mpp_x'|
   return { cols, rows, ds, step, width, height, recommended, maximum: Math.min(cols * rows, Math.max(65536, recommended)) }
 }
 
+// Same padded TIFF tiles, PNG pyramid and scratch allowance as stain_budget.
+export function shgOutput(slide: Pick<ViewerSlide,'width'|'height'>, model: JobKindItem, count: number, fixed?: number) {
+  const at = (scale: number) => streamingGrid({
+    width:Math.ceil(slide.width/scale), height:Math.ceil(slide.height/scale),mpp_x:null,mpp_y:null
+  },model)!
+  let scale = fixed || 1
+  let grid = at(scale)
+  while (!fixed && grid.recommended > count && scale < 128) {
+    const smaller = at(scale*2)
+    if (smaller.maximum < count) break
+    scale *= 2
+    grid = smaller
+  }
+  let bytes = grid.recommended*(Math.ceil(grid.step**2*4*1.01)+16384)+512*1024**2
+  let {width:w,height:h} = grid
+  while (Number.isFinite(w) && Number.isFinite(h) && w>0 && h>0) {
+    const cols=Math.ceil(w/254), rows=Math.ceil(h/254)
+    bytes += Math.ceil((w+cols)*h*1.01)+cols*rows*8192
+    if (w===1 && h===1) break
+    w=Math.ceil(w/2)
+    h=Math.ceil(h/2)
+  }
+  const preview = {...grid,width:slide.width,height:slide.height,ds:grid.ds*scale,step:grid.step*scale}
+  return {scale,grid,preview,bytes}
+}
+
 export function partitionLines(grid: ReturnType<typeof classifierGrid> | NonNullable<ReturnType<typeof streamingGrid>>, count: number) {
   const { cols, rows, ds, recommended } = grid
   if ('step' in grid && count === recommended) {

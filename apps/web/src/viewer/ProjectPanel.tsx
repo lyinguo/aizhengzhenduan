@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { Play, Package, RefreshCw } from 'lucide-react'
 import { Button, Field, Select, Spinner } from '../components/ui'
-import { streamingGrid, sampledGrid, classifierGrid, partitionLines, lungGrid, analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
+import { streamingGrid, shgOutput, sampledGrid, classifierGrid, partitionLines, lungGrid, analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
 import { savedResultCoverage, savedResultLabel } from './overlayGeometry'
 import type { JobBrief, JobCreate, JobKindItem, JobResult, RoiRect, ViewerSlide } from './types'
 import { clinicalTask, modelCategory, modelLabel, phasePercent, progressText } from '../lib/clinicalPresentation'
@@ -87,7 +87,8 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
   const [nativeClassifier, setNativeClassifier] = useState(false)
   const classifier = kind === 'tissue_semantic' || kind === 'tumor_heatmap'
   const [wideField, setWideField] = useState<boolean | null>(null)
-  useEffect(() => { setCustomCount(null); setWideField(null); setNativeClassifier(false); setPreview('closed') }, [kind, slide.id, selected?.model_version_id, result?.job_id])
+  const [fixedScale,setFixedScale] = useState<number>()
+  useEffect(() => { setCustomCount(null); setFixedScale(undefined); setWideField(null); setNativeClassifier(false); setPreview('closed') }, [kind, slide.id, selected?.model_version_id, result?.job_id])
   const savedCount = !result?.summary?.overview && !differentResult && result?.kind === kind ? result.summary?.partition_count ?? savedPlan?.partition_count : undefined
   const live = pendingJob?.kind === kind && isAnalysisBusy(pendingJob)
   const usesImageTiles = ['virtual_shg', 'virtual_her2', 'lung_segmentation'].includes(kind)
@@ -97,6 +98,11 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
   const count = Number(countText)
   const maxCount = layout.maximum
   const invalid = partitioned && (!Number.isInteger(count) || count < 1 || count > maxCount)
+  const savedScale = kind === 'virtual_shg' ? savedPlan?.downsample || 1 : 1
+  const shg = partitioned && kind === 'virtual_shg' && current && !invalid
+    ? shgOutput(slide, current, count, live ? runningPlan?.downsample || 1
+      : customCount === null ? (savedCount ? savedScale : 1) : fixedScale)
+    : null
   const nativeStep = 'step' in layout ? layout.step : layout.block * layout.ds
   const savedSampled = !!result?.summary?.sampling && !differentResult && result.kind === kind
   const canSample = classifier && partitioned && !invalid && count < layout.recommended
@@ -120,6 +126,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
   const sameRegion = Boolean(region && saved && ['x', 'y', 'width', 'height'].every(key => region[key as keyof RoiRect] === saved[key as keyof RoiRect]))
   const sameVersion = selected && result?.model_version_id === selected.model_version_id && !unavailable
   const samePlan = (!partitioned || (!result?.summary?.overview && sampled === savedSampled && count === (savedCount ?? layout.recommended)))
+    && (!shg || shg.scale === savedScale)
     && (!nuclei || (Boolean(savedTiling) && useWide === savedWide))
     && (!grid || (grid.step === (savedPlan?.chunk_size ?? recommended) && adaptive === !!savedPlan?.feature_mode))
   const rerun = sameRegion && sameVersion && samePlan && result?.summary?.scope?.type !== 'polygon'
@@ -137,6 +144,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
         disabled={!canExport} icon={<Package className="h-3.5 w-3.5" />}>{label}</Button>
       <p className="text-[11px] leading-relaxed text-ink-500">{t(result?.summary?.overview ? '历史结果经过降采样，请用原尺度或 ROI 复核细节。' : result?.summary?.streaming?.feature_downsample > 1
         ? '完整 TIFF 按原图尺寸保存，来自下采样特征，细小结构可能丢失。'
+        : savedScale > 1 ? 'TIFF 为下采样结果，覆盖全片，细节少于原尺度。'
         : raw ? '完整 TIFF 包含所有原分辨率预测像素，由浏览器直接下载；预览图仅供快速查看。'
         : kind === 'nuclei_segmentation' ? '包含细胞核标注和统计数据，不含原始切片。' : '包含分析摘要和统计数据，不含原始切片。')}</p>
     </div>
@@ -151,6 +159,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
         ...(sampled ? {partition_count:count, partition_mode:'sampled-grid-v1'} :
           partitioned && count !== layout.recommended ? {partition_count:count} : {}),
         ...(useWide ? {nuclei_adaptive:true} : {}),
+        ...(shg && shg.scale > 1 ? {shg_downsample:shg.scale} : {}),
         ...(grid ? {lung_tile_size:grid.step,lung_adaptive:adaptive} : {})}})
   }
   return <section id="model-analysis-controls" aria-label={t('模型识别控制栏')} className="space-y-3 border-b border-sand-300 bg-pine-50/60 p-3">
@@ -158,6 +167,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
       <h2 className="text-sm font-semibold text-pine-700">{t('模型识别')}</h2>
       {coverage && <div className="flex flex-wrap items-center gap-2 text-xs text-ink-600">
         <span>{t('覆盖全片')} {coverage.partial ? (coverage.fraction * 100).toFixed(4) : '100'}%</span>
+        {savedScale > 1 && <span>{t('已保存结果')} · {t('下采样')} {savedScale}×</span>}
         {usesImageTiles && !live && !coverage.partial && savedCount > 0 && savedPlan?.completed_chunks === savedPlan?.chunks && savedPlan?.chunks > 0 &&
           <span>{t('已保存结果')} · {savedCount}/{savedCount} {t('片')}</span>}
         {result?.summary?.model?.training_data?.demo_only && <span className="rounded bg-amber-50 px-2 py-1 text-amber-800">{t('演示权重')}</span>}
@@ -196,12 +206,12 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
       <label className="flex items-center gap-2 font-medium text-pine-700">
         {t('整片分片数量')}
         <input aria-label={t('整片分片数量')} aria-invalid={invalid} type="number" min={1} max={maxCount} step={1}
-          value={countText} disabled={busy} onChange={event=>{ setCustomCount(event.target.value); setNativeClassifier(false); setWideField(null); setPreview('open') }}
+          value={countText} disabled={busy} onChange={event=>{ setCustomCount(event.target.value); setFixedScale(undefined); setNativeClassifier(false); setWideField(null); setPreview('open') }}
           className="w-24 rounded-md border border-sand-300 px-2 py-1.5" />
         {t('片')}
       </label>
       <button type="button" className="text-pine-700 underline" disabled={busy}
-        onClick={()=>{ setCustomCount(String(layout.recommended)); setNativeClassifier(false); setWideField(null); setDynamic(false) }}>{t('使用推荐值')} · {number(layout.recommended)} {t('片')}</button>
+        onClick={()=>{ setCustomCount(String(layout.recommended)); setFixedScale(undefined); setNativeClassifier(false); setWideField(null); setDynamic(false) }}>{t('使用推荐值')} · {number(layout.recommended)} {t('片')}</button>
       <span className={invalid ? 'text-coral-600' : 'text-ink-500'}>1 – {number(maxCount)} {t('片')}</span>
       {canSample && !live && <label className="flex items-center gap-2">
         {t('识别方式')}
@@ -225,10 +235,27 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
           viewBox={`0 0 ${slide.width} ${slide.height}`}>
           <image href={thumbnailUrl} width={slide.width} height={slide.height} preserveAspectRatio="none"
             onError={() => setPreview('failed')} />
-          <path d={partitionLines(localGrid || layout,count)} fill="none" stroke="currentColor" strokeWidth={1} vectorEffect="non-scaling-stroke"/>
+          <path d={partitionLines(localGrid || shg?.preview || layout,count)} fill="none" stroke="currentColor" strokeWidth={1} vectorEffect="non-scaling-stroke"/>
         </svg>)}
       </details>}
-      {localGrid ? <div aria-live="polite" className="w-full space-y-1">
+      {shg && current ? <div className="w-full space-y-2" aria-live="polite">
+        <label className="flex items-center gap-2">{t('输入与输出尺度')}
+          <select aria-label={t('输入与输出尺度')} disabled={busy} value={shg.scale}
+            className="rounded-md border border-sand-300 px-2 py-1 text-xs"
+            onChange={event=>{
+              const scale = Number(event.target.value)
+              setFixedScale(scale)
+              setCustomCount(String(shgOutput(slide,current,count,scale).grid.recommended))
+            }}>
+            {[1,2,4,8,16,32,64,128].filter(n=>n===shg.scale || n===1 || Math.min(slide.width,slide.height)>=128*n)
+              .map(n=><option key={n} value={n}>{n===1 ? t('原尺度') : t('下采样')+' '+n+'×'}</option>)}
+          </select>
+        </label>
+        <p>{t('整片输出')} {shg.grid.width} × {shg.grid.height} px · {t('预计占用')} {(shg.bytes/1024**3).toFixed(1)} GiB</p>
+        {shg.scale > 1 && <p className="text-amber-800">{t('降采样可能遗漏细节，请用原尺度或 ROI 复核。')}</p>}
+        {!live && <p>{t('修改片数会自动调整尺度，选择尺度会重算片数。')}</p>}
+        {waitingDisk && shg.scale===1 && <p>{t('可取消等待，改选下采样后重新提交。')}</p>}
+      </div> : localGrid ? <div aria-live="polite" className="w-full space-y-1">
         <p>{t('多点采样')} · {count} {t('片')} · {t('全片采样网格')} {localGrid.cols} × {localGrid.rows}
           {' · '}{t('相邻区域重叠识别，空白不着色。')}</p>
         <p className="text-amber-800">{t('降采样可能遗漏细节，请用原尺度或 ROI 复核。')}</p>
@@ -245,7 +272,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
       </div> : !invalid && <p className="w-full">{t('原尺度分批识别')} · {slide.width} × {slide.height} px · {t('读取边长')} {nativeStep} px
         {'block' in layout && <> · {t('分类图块')} {layout.ds} px</>}
       </p>}
-      {!invalid && !live && count === layout.recommended && <p className="w-full text-ink-500">{t('推荐分片')} {Math.ceil(slide.width / nativeStep)} × {Math.ceil(slide.height / nativeStep)} = {number(layout.recommended)} {t('片')} · {t('按原尺度保留细节')}</p>}
+      {!invalid && !live && count === layout.recommended && (!shg || shg.scale===1) && <p className="w-full text-ink-500">{t('推荐分片')} {Math.ceil(slide.width / nativeStep)} × {Math.ceil(slide.height / nativeStep)} = {number(layout.recommended)} {t('片')} · {t('按原尺度保留细节')}</p>}
     </div>}
     {tileControl && <details className="rounded-lg border border-sand-300 bg-white px-3 py-2 text-xs text-ink-600">
       <summary className="cursor-pointer font-medium text-pine-700">
