@@ -39,6 +39,32 @@ def _tiles(width, height, maximum, size):
                 yield z, x, y
 
 
+def compact_nuclei(vector):
+    """Columnar public contours. Fall back to the original file for unknown precision."""
+    rows = vector.get("instances")
+    if vector.get("tiled") or not isinstance(rows, list) or not rows:
+        return None
+    def milli(value):
+        n = round(value * 1000)
+        if n / 1000 != value or abs(n) >= 2**50:
+            raise ValueError("unsupported coordinate")
+        return n
+    try:
+        keys = set(rows[0])
+        if not {"points", "centroid", "type", "score"} <= keys or any(set(r) != keys for r in rows):
+            return None
+        columns = {k: [row[k] for row in rows] for k in sorted(keys - {"points", "centroid"})}
+        centers, offsets = [], []
+        for row in rows:
+            cx, cy = map(milli, row["centroid"])
+            centers.extend((cx, cy))
+            offsets.append([v for x, y in row["points"] for v in (milli(x)-cx, milli(y)-cy)])
+        return dict(format="nuclei-delta-v1", meta={k:v for k,v in vector.items() if k != "instances"},
+                    columns=columns, centers=centers, offsets=offsets)
+    except (TypeError, ValueError, KeyError, OverflowError):
+        return None
+
+
 def build(db, digest, folder):
     from app.routers.portal import demo_slide_detail, demo_statistics, demo_vector, InterpretRequest
     from app.services.portal import portal_payload
@@ -56,7 +82,7 @@ def build(db, digest, folder):
     levels = detail["slide"]["levels"]
     generation = uuid.uuid4().hex
     levels.pop("source", None)
-    assets, vectors, stats = {}, {}, {}
+    assets, vectors, stats, compact = {}, {}, {}, {}
     def media(key, data, ext, inline):
         if inline:
             content = base64.b64encode(data).decode('ascii')
@@ -82,12 +108,19 @@ def build(db, digest, folder):
             name = f"{generation}-vector-{len(vectors)}.json"
             (folder / name).write_text(json.dumps(vector, separators=(',', ':')), encoding="utf-8")
             vectors[jid] = "/demo-static/" + name
+            if result.get("kind") == "nuclei_segmentation":
+                packed = compact_nuclei(vector)
+                if packed:
+                    # Separate URL keeps already-open clients and legacy snapshots compatible.
+                    filename = f"{generation}-vector-{len(detail['results']) + len(compact)}.json"
+                    (folder / filename).write_text(json.dumps(packed, separators=(',', ':')), encoding="utf-8")
+                    compact[jid] = "/demo-static/" + filename
         try:
             stats[jid] = demo_statistics(sid, InterpretRequest(job_ids=[jid]), db)
         except Exception:
             # Older results may lack enough data for whole-slide statistics.
             log.exception("Demo statistics unavailable for %s", jid)
-    return dict(detail=detail, assets=assets, vectors=vectors, stats=stats,
+    return dict(detail=detail, assets=assets, vectors=vectors, compact_vectors=compact, stats=stats,
                 models=portal.get("analysis_models") or portal["showcase_models"])
 
 

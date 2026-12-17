@@ -1,5 +1,5 @@
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom'
-import { ToastHost } from './components/ui'
+import { ToastHost, Spinner } from './components/ui'
 import { TaskNotificationProvider } from './components/TaskNotifications'
 import PortalLayout from './layouts/PortalLayout'
 import ConsoleLayout from './layouts/ConsoleLayout'
@@ -7,19 +7,23 @@ import HomePage from './pages/portal/HomePage'
 import ViewerPage from './pages/portal/ViewerPage'
 import ReportPrintPage from './pages/portal/ReportPrintPage'
 import SessionGate from './components/SessionGate'
-import DashboardPage from './pages/console/DashboardPage'
-import CmsPage from './pages/console/CmsPage'
-import SlidesPage from './pages/console/SlidesPage'
-import DatasetCenter from './pages/console/DatasetCenter'
-import ModelCatalogPage from './pages/console/ModelCatalogPage'
-import VersionHistory from './pages/console/VersionHistory'
-import TrainingCenter from './pages/console/TrainingCenter'
-import EvaluationCenter from './pages/console/EvaluationCenter'
-import ReleaseCenter from './pages/console/ReleaseCenter'
-import JobsPage from './pages/console/JobsPage'
-import UsersPage from './pages/console/UsersPage'
+import { lazy, Suspense } from 'react'
 import { I18nProvider } from './lib/i18n'
 
+
+// Keep administration forms and their dependencies off the public viewer's critical path.
+const consolePages = () => import('./pages/console/consolePages')
+const DashboardPage = lazy(() => consolePages().then(pages => ({ default: pages.DashboardPage })))
+const CmsPage = lazy(() => consolePages().then(pages => ({ default: pages.CmsPage })))
+const SlidesPage = lazy(() => consolePages().then(pages => ({ default: pages.SlidesPage })))
+const DatasetCenter = lazy(() => consolePages().then(pages => ({ default: pages.DatasetCenter })))
+const ModelCatalogPage = lazy(() => consolePages().then(pages => ({ default: pages.ModelCatalogPage })))
+const VersionHistory = lazy(() => consolePages().then(pages => ({ default: pages.VersionHistory })))
+const TrainingCenter = lazy(() => consolePages().then(pages => ({ default: pages.TrainingCenter })))
+const EvaluationCenter = lazy(() => consolePages().then(pages => ({ default: pages.EvaluationCenter })))
+const ReleaseCenter = lazy(() => consolePages().then(pages => ({ default: pages.ReleaseCenter })))
+const JobsPage = lazy(() => consolePages().then(pages => ({ default: pages.JobsPage })))
+const UsersPage = lazy(() => consolePages().then(pages => ({ default: pages.UsersPage })))
 
 export default function App() {
   return (
@@ -35,7 +39,7 @@ export default function App() {
             <Route path="/login" element={<Navigate to="/console" replace />} />
             <Route path="/console/login" element={<Navigate to="/console" replace />} />
             <Route path="/report-print/:reportId" element={<ReportPrintPage />} />
-            <Route path="/console" element={<ConsoleLayout />}>
+            <Route path="/console" element={<Suspense fallback={<Spinner />}><ConsoleLayout /></Suspense>}>
               <Route index element={<DashboardPage />} />
               <Route path="cms" element={<CmsPage />} />
               <Route path="viewer" element={<ViewerPage workbench />} />

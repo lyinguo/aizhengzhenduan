@@ -100,7 +100,38 @@ export interface DemoSnapshot {
   models: ShowcaseModel[]
   assets: Record<string, string>
   vectors: Record<string, string>
+  compact_vectors?: Record<string, string>
   stats: Record<string, {scope: unknown; items: Record<string, any>[]}>
+}
+
+type PackedNuclei = {
+  format: string
+  meta: { types: unknown[] }
+  columns: Record<string, unknown[]>
+  centers: number[]
+  offsets: number[][]
+}
+
+export function unpackNuclei(data: PackedNuclei): VectorPayload {
+  const { columns, centers, offsets, meta } = data
+  const length = offsets.length
+  const keys = Object.keys(columns)
+  if (data.format !== 'nuclei-delta-v1' || !Array.isArray(meta.types) || !length ||
+      centers.length !== length*2 || !centers.every(Number.isSafeInteger) ||
+      !keys.includes('type') || !keys.includes('score') ||
+      keys.some(k => !Array.isArray(columns[k]) || columns[k].length !== length)) {
+    throw new Error('Invalid nucleus data')
+  }
+  const instances = offsets.map((values, i) => {
+    const x = centers[i*2], y = centers[i*2+1]
+    if (values.length % 2 || !values.every(Number.isSafeInteger)) throw new Error('Invalid contour')
+    const points: number[][] = []
+    for (let j = 0; j < values.length; j += 2) points.push([(x+values[j])/1000, (y+values[j+1])/1000])
+    const cell: Record<string, unknown> = { centroid:[x/1000, y/1000], points }
+    for (const key of keys) cell[key] = columns[key][i]
+    return cell
+  })
+  return { ...meta, instances } as unknown as VectorPayload
 }
 
 function showcaseModels(rows: ShowcaseModel[]) {
@@ -122,6 +153,7 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null,
   const base = `/portal/demo/slides/${slideId}`
   let detail: Promise<SlideDetailPayload> | null = snapshot ? Promise.resolve(snapshot.detail) : null
   let preferredId = selectedJobId
+  const vectors = new Map<string, Promise<VectorPayload>>()
   const history = async () => ((await loadDetail()).results || [])
     .filter(item => SHOWCASE_KINDS.includes(String(item.kind))).map(normalizeResult)
   const loadDetail = () => {
@@ -134,6 +166,7 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null,
     slideId,
     invalidate() {
       detail = null
+      vectors.clear()
       snapshot = undefined
     },
     async getModels() {
@@ -150,10 +183,27 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null,
     selectResult(jobId) { preferredId = jobId },
     async getVector(jobId, box) {
       if (!box && snapshot?.vectors[jobId]) {
-        try {
-          const response = await fetch(snapshot.vectors[jobId], { credentials: 'omit' })
-          if (response.ok) return await response.json() as VectorPayload
-        } catch { /* A new publication may have replaced the static generation. */ }
+        const packed = snapshot.compact_vectors?.[jobId]
+        const original = snapshot.vectors[jobId]
+        const cached = vectors.get(jobId)
+        if (cached) return cached
+        const load = async () => {
+          if (packed) {
+            try {
+              const response = await fetch(packed, { credentials: 'omit' })
+              if (response.ok) return unpackNuclei(await response.json())
+            } catch { /* Fall back to the same generation's original contours. */ }
+          }
+          const response = await fetch(original, { credentials: 'omit' })
+          if (!response.ok) throw new Error('Snapshot changed')
+          return await response.json() as VectorPayload
+        }
+        const pending = load().catch(() => {
+          vectors.delete(jobId)
+          return api.artifact<VectorPayload>(`/portal/demo/jobs/${jobId}/vector`)
+        })
+        vectors.set(jobId, pending)
+        return pending
       }
       return api.artifact<VectorPayload>(`/portal/demo/jobs/${jobId}/vector` + (box ? `?box=${encodeURIComponent(box)}` : ''))
     },
