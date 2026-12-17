@@ -616,30 +616,25 @@ export default function TrainingCenter() {
         </fieldset>
       )}
       {!runId && !configuring && (
-        <>
-          <Card>
-            <h3>{t('训练任务')}</h3>
-            <div className="max-h-[65vh] overflow-auto">
-              {!rows.length && !error && (
-                <p className="py-5 text-sm text-ink-500">
-                  {t(loaded && shown === source ? '还没有训练任务。先准备数据集，再新建训练。' : '加载中…')}
-                </p>
-              )}
-              {rows.map((r: any) => (
-                <div key={r.id} className="flex flex-wrap items-center gap-3 border-b border-sand-300 py-3 text-sm">
-                  <Link className="min-w-0 flex-1 basis-64 break-words hover:text-pine-700" to={'/console/training/' + r.id}>
-                    <strong translate="no">{modelLabel(r.kind || r.config?.task_kind || r.config?.lifecycle_kind, r, t)}</strong> · {r.config?.device === 'cuda' ? 'GPU' : 'CPU'} · {trainingState(r)} · 第 {r.epoch}/{r.total_epochs} 轮
-                    <progress className="ml-3" value={r.progress || 0} max={1} />
-                  </Link>
-                  {evaluateRun(r)}
-                </div>
-              ))}
-            </div>
-          </Card>
-          <Link className="inline-block text-sm text-pine-700" to="/console/data-center">
-            {t('管理训练数据')} →
-          </Link>
-        </>
+        <Card>
+          <h3>{t('训练任务')}</h3>
+          <div className="max-h-[65vh] overflow-auto">
+            {!rows.length && !error && (
+              <p className="py-5 text-sm text-ink-500">
+                {t(loaded && shown === source ? '还没有训练任务。先准备数据集，再新建训练。' : '加载中…')}
+              </p>
+            )}
+            {rows.map((r: any) => (
+              <div key={r.id} className="flex flex-wrap items-center gap-3 border-b border-sand-300 py-3 text-sm">
+                <Link className="min-w-0 flex-1 basis-64 break-words hover:text-pine-700" to={'/console/training/' + r.id}>
+                  <strong translate="no">{modelLabel(r.kind || r.config?.task_kind || r.config?.lifecycle_kind, r, t)}</strong> · {r.config?.device === 'cuda' ? 'GPU' : 'CPU'} · {trainingState(r)} · 第 {r.epoch}/{r.total_epochs} 轮
+                  <progress className="ml-3" value={r.progress || 0} max={1} />
+                </Link>
+                {evaluateRun(r)}
+              </div>
+            ))}
+          </div>
+        </Card>
       )}
       {runId && !detail && !error && <p>{t(loaded && shown === source ? '未找到此训练任务' : '加载中…')}</p>}
       {detail ? (

@@ -46,7 +46,8 @@ function view(file,location,state,params={}){
  return renderToStaticMarkup(React.createElement(StaticRouter,{location},React.createElement(component)))
 }
 const train=(query='')=>view('TrainingCenter','/console/training'+query,{0:[preset],2:catalog,3:options,5:{cpu:{available:true}}})
-assert.doesNotMatch(train(),/学习率|训练任务名称/)
+assert.doesNotMatch(train(),/学习率|训练任务名称|管理训练数据|href="\/console\/data-center"/)
+assert.match(train(),/训练任务/)
 assert.match(train('/new'),/训练任务名称/)
 const finished={id:'done',state:'succeeded',model_version_id:'custom-v1',config:{dataset_revision_id:'rev',task_kind:preset.kind}}
 const runPage=(run)=>view('TrainingCenter','/console/training',{4:[run]})
