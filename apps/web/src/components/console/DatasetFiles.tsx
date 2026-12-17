@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { customClasses, previewPackage, type PackagePreview } from '../../lib/datasetPreview'
-import { Download, FolderOpen, FileArchive } from 'lucide-react'
+import { Download, ExternalLink, FolderOpen, FileArchive } from 'lucide-react'
 import { apiFetch } from '../../lib/api'
 import { t } from '../../lib/i18n'
 import { presetTitles } from '../../lib/clinicalPresentation'
@@ -105,14 +105,24 @@ export function DatasetFiles({kind, dataType, classes, files, onChange, disabled
       return setError(new Error(t('请选择 ZIP 压缩包或使用文件夹上传。')))
     onChange(batch)
   }
+  const annotationTool = <a href="https://qupath.github.io/" target="_blank" rel="noopener noreferrer"
+    className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-sand-300 bg-white px-3 text-xs font-medium text-pine-700 hover:border-pine-600">
+    {t('下载标注工具 QuPath')}<ExternalLink size={14} aria-hidden="true"/>
+  </a>
   return <div className="space-y-3 text-sm">
     {simple && <div className="space-y-2 rounded-xl bg-sand-100 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <b>{t('样本格式')}</b>
-        <Button type="button" size="sm" variant="secondary" icon={<Download size={15}/>} disabled={disabled}
-          loading={loading} onClick={download}>{t('下载示例 ZIP')}</Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {annotationTool}
+          <Button type="button" size="sm" variant="secondary" icon={<Download size={15}/>} disabled={disabled}
+            loading={loading} onClick={download}>{t('下载示例 ZIP')}</Button>
+        </div>
       </div>
-        <p>{t(packageRules[kind])}</p>
+      <p>{t(packageRules[kind])}</p>
+      {kind === 'nuclei_segmentation' && <p className="text-xs text-ink-500">
+        {t('QuPath 导出的 GeoJSON 需按示例转换为细胞核 JSON，不能直接上传。')}
+      </p>}
       <p translate="no" className="whitespace-pre-line break-all font-mono text-xs text-pine-700">{example}</p>
       <p className="text-xs text-ink-500">{t('示例为合成图，只能校验格式。训练请换用自己的标注样本。')}</p>
         <details className="text-xs leading-5">
@@ -121,8 +131,11 @@ export function DatasetFiles({kind, dataType, classes, files, onChange, disabled
         <p>{t('文件名用唯一匿名编号。同一来源的多张图用 case001__01、case001__02，必须放在同一划分。')}</p>
           <p>{t('每批最多 5000 个文件、512 MiB，请分批上传。')}</p>
         {classify && <p>{t('类别名可以自定义。每类可放多张图片，训练、验证、测试都要有该类的独立样本。')}</p>}
+        <a href="https://qupath.readthedocs.io/en/stable/docs/starting/annotating.html"
+          target="_blank" rel="noopener noreferrer" className="text-pine-700 underline">{t('QuPath 标注教程（英文）')}</a>
       </details>
     </div>}
+    {!simple && annotationTool}
     {!simple && !files.length && <p className="text-ink-500">{t('请上传包含 manifest.json 的数据包，也可先创建后下载清单模板。')}</p>}
     <div className="flex flex-wrap items-center gap-2">
       {['folder','zip'].map(mode=>{

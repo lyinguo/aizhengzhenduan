@@ -71,6 +71,16 @@ for(const [kind,task,key] of [['tissue_semantic','classification','label'],['tum
 const display=compile('apps/web/src/lib/clinicalPresentation.ts')
 const deps={'../../lib/datasetPreview':datasetPreview,'../../lib/clinicalPresentation':display,'../../lib/api':{},'../../lib/i18n':i18n,'../ui':ui,'../../lib/datasetUpload':uploader}
 const files=compile('apps/web/src/components/console/DatasetFiles.tsx',deps)
+for(const kind of ['tissue_semantic','tumor_heatmap','virtual_her2','virtual_shg','nuclei_segmentation','lung_segmentation']){
+ const form=renderToStaticMarkup(React.createElement(files.DatasetFiles,{kind,classes:[],files:[],dataType:'patch'}))
+ assert.equal(form.split('https://qupath.github.io/').length,2)
+ assert.match(form,/href="https:\/\/qupath\.github\.io\/" target="_blank" rel="noopener noreferrer"/)
+ assert.equal(form.includes('GeoJSON'),kind==='nuclei_segmentation')
+ if(kind!=='lung_segmentation'){
+  assert.match(form,/下载示例 ZIP/)
+  assert.match(form,/qupath\.readthedocs\.io\/en\/stable\/docs\/starting\/annotating\.html/)
+ }
+}
 const labelPanel=renderToStaticMarkup(React.createElement(files.PackageFeedback,{info:preview,inspecting:false}))
 assert.match(labelPanel,/验证集.*缺少类别.*tumor、other/)
 assert.doesNotMatch(labelPanel,/adipose|necrosis/)
