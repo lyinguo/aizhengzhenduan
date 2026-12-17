@@ -369,14 +369,20 @@ def run(ctx,kind):
     reader = None if source else get_reader(str(ctx.slide_path))
     ox, oy, right, bottom = roi_bounds(ctx.roi, ctx.width0, ctx.height0)
     width,height=right-ox,bottom-oy
+    direct = bool(ctx.params.get('shg_direct'))
+    if direct and (kind != 'virtual_shg' or ctx.roi):
+        raise ValueError("整块推理只适用于 SHG 整片")
+    if direct and ctx.assisting:
+        return
     scale = shg_scale(kind, not ctx.roi, ctx.params)
+    if direct:
+        p = plan(kind,width,height,shg_downsample=scale,shg_count=ctx.params['partition_count'])
+    else:
+        p = plan(kind,width,height,shg_downsample=scale) if scale>1 else plan(kind,width,height)
     if scale > 1:
-        p = plan(kind, width, height, shg_downsample=scale)
         reader = ScaledReader(reader, scale, ctx)
         p['source_level'] = reader.level
         width, height = p['width'], p['height']
-    else:
-        p = plan(kind, width, height)
     step=p['chunk_size']
     if ctx.roi:
         p['origin'] = [ox, oy]
@@ -391,11 +397,12 @@ def run(ctx,kind):
     legacy_key = hashlib.sha256(json.dumps({**identity, 'plan': legacy_plan}, sort_keys=True).encode()).hexdigest()
     identity.update(algorithm='native-inline-v3', plan={k:v for k,v in p.items() if k!='estimated_disk_bytes'})
     key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
-    tiles = TileInference(ctx, p, reader, model, provider)
+    from app.services.analysis.shg_direct import DirectInputs
+    tiles = DirectInputs(ctx,p,reader,model) if direct else TileInference(ctx, p, reader, model, provider)
     from app.services.analysis.stain_peers import Exchange
     peers = Exchange(ctx, key, p['chunks'], kind)
     # Do not multiply requests to the remote slide service.
-    peers.disabled = bool(source) or tiles.remote or not (settings.wsi_shg_gpu_assist if kind == 'virtual_shg'
+    peers.disabled = direct or bool(source) or tiles.remote or not (settings.wsi_shg_gpu_assist if kind == 'virtual_shg'
                                           else settings.wsi_her2_gpu_assist)
     if ctx.assisting:
         if peers.disabled:
@@ -427,6 +434,8 @@ def run(ctx,kind):
                     output = store.restore(decode)
                     if output is not None:
                         reused += 1
+                        if direct:
+                            tiles.restored(done)
                     else:
                         ready = None
                         output = legacy_chunk(base/legacy_key/f'{x}_{y}.deflate', store.limit, decode)
@@ -462,11 +471,15 @@ def run(ctx,kind):
                         raw_sum+=float(output.sum(dtype=np.float64))
                         raw_min=min(raw_min,float(output.min()))
                         raw_max=max(raw_max,float(output.max()))
-                    done+=1;ctx.report('compute',done*1000,p['chunks']*1000)
+                    done+=1
+                    if not direct:
+                        ctx.report('compute',done*1000,p['chunks']*1000)
                     del output
             if pending is not None:
                 store.append(pending.result())
             check_cancel(ctx)
+        if direct and len(tiles.trace) != count:
+            raise RuntimeError("SHG 分片处理数量不一致")
         raw_sha = store.seal(ctx)
         # The cache and the published TIFF reference the same inode. Retry
         # interrupted pyramids in place rather than accumulating partial PNGs.
@@ -488,6 +501,14 @@ def run(ctx,kind):
         summary['region'].update(width=ctx.width0, height=ctx.height0)
         summary['algorithm_version'] = f'uw-loci-shg@input{scale}x-linear96-v1'
         summary['warnings'].append(f'整片输入和输出均按 {scale} 倍下采样，细微结构可能丢失。')
+    if direct:
+        summary['algorithm_version'] = f'uw-loci-shg@direct-{scale}x-v1'
+        if ctx.device == 'cuda':
+            gpu_blocks = {ctx.worker_name: tiles.calls}
+        summary['model'].pop('patch_size')
+        summary['model'].update(model_inputs=count, forward_calls=tiles.calls, restored_inputs=count-tiles.calls)
+        summary['warnings'].append("每片独立推理，分片边缘可能不连续。")
+        write_json(ctx.artifact_dir/'partitions.json',[tiles.trace[i] for i in range(count)])
     if gpu_blocks:
         summary['gpu_blocks'] = gpu_blocks
     if kind=='virtual_shg':summary['predicted_intensity']={'min':raw_min,'max':raw_max,'mean':raw_sum/(width*height),'unit':'unitless model output in [0,1]; not collagen fraction'}

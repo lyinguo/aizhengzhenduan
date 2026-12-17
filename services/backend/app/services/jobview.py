@@ -70,6 +70,8 @@ def progress_fields(job: Job) -> dict:
     # seal() verifies all blocks before any assembly or pyramid work starts.
     if job.state == "succeeded" or job.phase in {"assemble", "pyramid"}:
         completed = parts
+    elif job.phase == "compute" and plan.get("inference_mode") == "shg-direct-v1":
+        completed = min(done, parts)
     elif job.phase == "compute" and total in (chunks, chunks * 1000):
         completed = done // (total // chunks)
         if parts != chunks:

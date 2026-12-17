@@ -163,17 +163,25 @@ def test_api_queues_full_native_scope_offline_with_disk_checks(tmp_path,monkeypa
             db.commit()
             for bad in [0, False, 3, 2.5, 256, "4"]:
                 assert client.post(endpoint,json={**body,'params':{'shg_downsample':bad}}).status_code==422
-            scaled = {**body,'params':{'shg_downsample':4, 'partition_count':100}}
+            scaled = {**body,'params':{'shg_downsample':4, 'partition_count':110}}
             response = client.post(endpoint,json=scaled)
             assert response.status_code==202, response.text
             job = db.get(Job,response.json()['id'])
             plan = job.input_json['streaming_plan']
             assert (plan['width'],plan['height'],plan['chunks']) == (21912,18697,110)
-            assert job.input_json['params']['partition_count']==100 and job.input_json['slide']['width']==87647
+            assert job.input_json['params']['partition_count']==110 and job.input_json['slide']['width']==87647
+            assert job.input_json['params']['shg_direct'] is True
+            assert plan['inference_mode']=='shg-direct-v1'
             job.state = "canceled"
             db.commit()
             retried = client.post(f'/projects/{project.id}/jobs/{job.id}/retry')
             assert retried.status_code==202 and db.get(Job,retried.json()['id']).input_json['streaming_plan']==plan
+            bad=client.post(endpoint,json={**body,'params':dict(partition_count=8,shg_downsample=2)})
+            assert bad.status_code==422
+            eight=client.post(endpoint,json={**body,'params':dict(partition_count=8)})
+            assert eight.status_code==202,eight.text
+            inputs=db.get(Job,eight.json()['id']).input_json
+            assert inputs['params']['shg_downsample']==32 and inputs['streaming_plan']['partition_count']==8
             slide.width0=768;slide.height0=768;db.commit()
             response=client.post(endpoint,json={**body,'params':{'whole_slide_streaming':True}})
             assert response.status_code==202 and db.get(Job,response.json()['id']).input_json['streaming_plan']['output_pixels']==768*768
@@ -258,6 +266,67 @@ def test_scaled_shg_tiff_matches_reduced_input(tmp_path,monkeypatch,real):
         hist,metadata=_saved_stain_histogram(s,result.overlay,ctx)
         assert hist.sum()==expected.size and metadata['downsample']==2
         np.testing.assert_allclose(tifffile.imread(out/spec['raw_file']),expected,atol=2e-6)
+
+
+@pytest.mark.parametrize('count',[1,3,7,8,13])
+def test_shg_single_forward_per_selected_image(tmp_path, monkeypatch, count):
+    torch = pytest.importorskip('torch')
+    from app.services.analysis import shg
+    from app.services.jobview import progress_fields
+    torch.set_num_threads(1)
+    calls=[]
+    class Identity(torch.nn.Module):
+        def forward(self,x):
+            calls.append(tuple(x.shape))
+            assert x.shape[:2]==(1,3) and all(n%64==0 and n<=2048 for n in x.shape[2:])
+            return x[:,:1]
+    monkeypatch.setattr(shg,'available',lambda:True)
+    monkeypatch.setattr(shg,'load_generator',lambda *args:Identity())
+    monkeypatch.setattr(shg,'predict',lambda *args,**kwargs:pytest.fail('unexpected nested sliding window'))
+    monkeypatch.setattr(stream.get_settings(),'wsi_streaming_disk_reserve_bytes',0)
+    width,height=2741,2339
+    source=tmp_path/'source.tiff'
+    rgb=np.random.default_rng(42).integers(0,256,(height,width,3),dtype=np.uint8)
+    tifffile.imwrite(source,rgb,photometric='rgb')
+    plan=queue.direct_shg_plan(width,height,count)
+    ds=plan['downsample']
+    expected=np.asarray(Image.fromarray(rgb).reduce(ds))[...,0].astype(np.float32)/255
+    params=dict(shg_direct=True,partition_count=count,shg_downsample=ds,_whole_slide_streaming=True)
+    for attempt in [1,2]:
+        out=tmp_path/str(attempt)
+        out.mkdir()
+        events=[]
+        ctx=AnalysisContext('direct','slide',source,width,height,12,None,None,out,params=params,
+                            progress=lambda phase,n,total:events.append((phase,n,total)))
+        result=shg.run(ctx)
+        summary=result.summary
+        trace=json.loads((out/'partitions.json').read_text())
+        assert len(calls)==len(trace)==summary['model']['model_inputs']==count
+        assert summary['model']['forward_calls']==(count if attempt==1 else 0)
+        assert [e[1:] for e in events if e[0]=='compute']==[(i,count) for i in range(count+1)]
+        assert sum((r-l)*(b-t) for l,t,r,b in (row['source_xyxy'] for row in trace))==width*height
+        raw=tifffile.imread(out/summary['streaming']['raw_file'])
+        assert np.array_equal(raw,expected)
+    job=SimpleNamespace(kind='virtual_shg',phase='compute',state='running',done_units=count-1,total_units=count,
+                        input_json=dict(params=params,streaming_plan=plan))
+    assert progress_fields(job)['done_units']==count-1 and progress_fields(job)['total_units']==count
+
+
+def test_direct_shg_cancels_before_next_model_call(tmp_path,monkeypatch):
+    from app.services.analysis import shg_direct
+    calls=[]
+    def predict(model,image,device):
+        calls.append(image.shape)
+        return np.zeros(image.shape[:2],dtype=np.float32),[128,128]
+    monkeypatch.setattr(shg_direct,'predict_one',predict)
+    reader=SimpleNamespace(read_region=lambda x,y,w,h,level:np.zeros((h,w,3),np.uint8))
+    ctx=AnalysisContext('cancel','slide',tmp_path,1200,1200,11,None,None,tmp_path,
+                        is_cancelled=lambda:bool(calls))
+    plan=queue.direct_shg_plan(1200,1200,8)
+    with shg_direct.DirectInputs(ctx,plan,reader,None) as inputs:
+        with pytest.raises(RuntimeError, match='CANCELLED'):
+            inputs.predict(0)
+    assert len(calls)==1 and not list(tmp_path.iterdir())
 
 
 def test_bigtiff_and_every_pyramid_tile_preserve_odd_native_edges(tmp_path):

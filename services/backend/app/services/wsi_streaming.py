@@ -70,7 +70,38 @@ def shg_scale(kind, whole_slide, params):
     return scale
 
 
-def plan(kind,width,height,patch_size=None,*,lung_params=None,shg_downsample=1):
+def direct_shg_plan(width, height, count, scale=None):
+    """One full forward per rectangle. TIFF tile count only determines storage."""
+    from app.services.analysis.partition_grid import limits
+    from app.services.analysis.semantic_grid import partitions
+    if type(count) is not int or not 1 <= count <= limits(width, height, 2032, 254)[1]:
+        raise AppError("INVALID_PARAMETER", "SHG 分片数量超出切片范围", 422)
+    for factor in SHG_SCALES:
+        w,h = math.ceil(width/factor),math.ceil(height/factor)
+        recommended, maximum = limits(w,h,2032,254)
+        if count > maximum:
+            break
+        if scale and factor != scale:
+            continue
+        if count < recommended:
+            continue
+        if count != recommended and any(max(bw,bh)>2032 for _,_,bw,bh in partitions(w,h,count)):
+            continue
+        p = plan("virtual_shg",width,height,shg_downsample=factor)
+        p.update(inference_mode="shg-direct-v1", partition_count=count)
+        # Only predictions crossing a TIFF boundary need temporary storage.
+        # Tiles are written in row order, so at most three tile rows are live.
+        if recommended > 1 and recommended != count:
+            p['estimated_disk_bytes'] += 4*w*min(h,3*2032) + count*8192
+        return p
+    raise AppError("INVALID_PARAMETER", "当前分片无法整块送入模型，请增加片数或选择更大的下采样倍率", 422)
+
+
+def plan(kind,width,height,patch_size=None,*,lung_params=None,shg_downsample=1,shg_count=None):
+    if shg_count is not None:
+        if kind != 'virtual_shg':
+            raise AppError('INVALID_PARAMETER','分片整块推理仅适用于 SHG',422)
+        return direct_shg_plan(width,height,shg_count,shg_downsample)
     if shg_downsample != 1:
         scale = shg_scale(kind, True, {"shg_downsample": shg_downsample})
         # All storage and inference coordinates below this point are output pixels.
@@ -109,12 +140,12 @@ def plan(kind,width,height,patch_size=None,*,lung_params=None,shg_downsample=1):
             'mode':'native-streaming-v1','skips_background':False}
 
 
-def preflight(db,settings,kind,width,height,device='cpu',exclude_job=None,patch_size=None,allow_wait=False,lung_params=None,overview=None,shg_downsample=1):
+def preflight(db,settings,kind,width,height,device='cpu',exclude_job=None,patch_size=None,allow_wait=False,lung_params=None,overview=None,shg_downsample=1,shg_count=None):
     if not settings.wsi_streaming_enabled or kind not in KINDS or (not (allow_wait and device == "cuda") and not worker_available(db,kind,device)):
         raise AppError('WSI_WORKER_UNAVAILABLE','整片分块工作进程尚未就绪，请稍后重试；没有截取局部代替整片。',503)
     if width*height>settings.wsi_streaming_max_pixels:
         raise AppError('WSI_TOO_LARGE','切片超过已配置的整片处理容量',422)
-    output=dict(overview) if overview else plan(kind,width,height,patch_size,lung_params=lung_params,shg_downsample=shg_downsample)
+    output=dict(overview) if overview else plan(kind,width,height,patch_size,lung_params=lung_params,shg_downsample=shg_downsample,shg_count=shg_count)
     if not overview and kind=='fine_tissue' and output['total_patches']>settings.fine_tissue_max_grid_cells:
         raise AppError('WSI_GRID_CAPACITY','整片分类图块数量超过当前处理容量',422,{'requested_cells':output['total_patches'],'max_grid_cells':settings.fine_tissue_max_grid_cells})
     from app.services.wsi_storage import capacity,WAITING

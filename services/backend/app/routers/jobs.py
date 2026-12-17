@@ -218,10 +218,10 @@ def create_job(
     if type(adaptive_nuclei) is not bool or (adaptive_nuclei and (
             payload.kind != "nuclei_segmentation" or "partition_count" not in payload.params)):
         raise AppError("INVALID_PARAMETER", "细胞核特征下采样仅适用于自定义整片分片", 422)
-    from app.services.wsi_streaming import lung_options, shg_scale
+    from app.services.wsi_streaming import lung_options, shg_scale, direct_shg_plan
+    payload.params.pop("shg_direct", None)
+    shg_count = None
     scale = shg_scale(payload.kind, settings.wsi_streaming_enabled and scope["type"] == "whole_slide", payload.params)
-    if scale == 1:
-        payload.params.pop("shg_downsample", None)
     if "partition_count" in payload.params:
         stream_kinds = {"virtual_shg", "virtual_her2", "nuclei_segmentation", "fine_tissue", "lung_segmentation"}
         if ((payload.kind not in NEEDS_CLASSIFIER and
@@ -231,6 +231,14 @@ def create_job(
             raise AppError("INVALID_PARAMETER", "仅支持整片识别时设置分片数量，不能同时更改分类尺度", 422)
         if type(payload.params["partition_count"]) is not int or payload.params["partition_count"] < 1:
             raise AppError("INVALID_PARAMETER", "分片数量须为正整数", 422)
+        if payload.kind == "virtual_shg":
+            shg_count = payload.params["partition_count"]
+            scale = direct_shg_plan(slide.width0,slide.height0,shg_count,payload.params.get("shg_downsample"))["downsample"]
+            payload.params["shg_direct"] = True
+            if scale > 1:
+                payload.params["shg_downsample"] = scale
+    if scale == 1:
+        payload.params.pop("shg_downsample", None)
     lung_params = lung_options(payload.kind, settings.wsi_streaming_enabled and scope["type"] == "whole_slide", payload.params)
     for key in ("lung_tile_size", "lung_adaptive"):
         payload.params.pop(key, None)
@@ -266,7 +274,7 @@ def create_job(
             try:patch=fine_tissue.patch_size(slide.mpp_x,slide.mpp_y)[0] if payload.kind=='fine_tissue' else None
             except RuntimeError as exc:raise AppError('INVALID_CALIBRATION',str(exc),422) from exc
             lock_storage(db)
-            streaming_plan=plan(payload.kind,width,height,patch_size=patch,lung_params=lung_params,shg_downsample=scale)
+            streaming_plan=plan(payload.kind,width,height,patch_size=patch,lung_params=lung_params,shg_downsample=scale,shg_count=shg_count)
         elif requested > maximum:
             raise AppError("SCOPE_TOO_LARGE", f"模型分析区域 {requested:,} 像素，超过单次上限 {maximum:,} 像素；请缩小 ROI。没有启动新任务，也没有截取部分区域代替分析。", 422,
                            {"requested_pixels": requested, "max_region_pixels": maximum})
@@ -309,7 +317,7 @@ def create_job(
             streaming_plan.update(feature_downsample=2, feature_mode="hovernext-deep-v1")
         if payload.params["partition_count"] > maximum:
             raise AppError("INVALID_PARAMETER", f"当前图片最多可分为 {maximum} 片", 422)
-        if payload.params["partition_count"] == recommended:
+        if payload.params["partition_count"] == recommended and shg_count is None:
             payload.params.pop("partition_count")
     device = choose_device(payload.kind, bool(streaming_plan))
     input_json = {
@@ -447,7 +455,7 @@ def create_job(
         from app.services.wsi_streaming import preflight
         checked=preflight(db,settings,payload.kind,width,height,device,
                           patch_size=streaming_plan.get('patch_size'),allow_wait=True,lung_params=lung_params,
-                          shg_downsample=scale)
+                          shg_downsample=scale,shg_count=shg_count)
         admission_state=checked.pop('_admission_state')
         storage_snapshot=checked.pop('_capacity')
     job = Job(
@@ -577,6 +585,7 @@ def retry_job(
         size=job.input_json['streaming_plan']
         checked=preflight(db,settings,job.kind,size.get('source_width',size['width']),size.get('source_height',size['height']),device,
                           shg_downsample=job.input_json.get("params", {}).get("shg_downsample", 1),
+                          shg_count=size.get("partition_count") if size.get("inference_mode") == "shg-direct-v1" else None,
                           patch_size=size.get('patch_size'),allow_wait=True,
                           lung_params=job.input_json.get("params") if job.kind == "lung_segmentation" else None)
         admission_state=checked.pop('_admission_state')
