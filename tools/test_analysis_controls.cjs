@@ -121,7 +121,7 @@ assert.match(lungWSI,/50 × 37 = 1,850 块/)
 assert.doesNotMatch(small,/分片边长/)
 const lungShape={width:101184,height:74432}
 const tumor={...fine,kind:'tumor_heatmap',scope_note:'TCGACancerMaps',available_devices:['cuda']}
-const full={kind:tumor.kind,model_version_id:'fixture-v1',summary:{scope:{type:'whole_slide'},model:{training_data:{demo_only:true}}}}
+const full={kind:tumor.kind,model_version_id:'fixture-v1',summary:{direct_inputs:{mode:'direct-input-v1'},scope:{type:'whole_slide'},model:{training_data:{demo_only:true}}}}
 const compact=page(tumor,{id:'whole',width:848,height:560},{result:full,onUseSavedRegion:()=>{}})
 assert.match(compact,/整片结果已保存/)
 assert.match(compact,/覆盖全片 100%/)
@@ -146,7 +146,7 @@ for(const n of [1,7,100,1850,2001])assert.equal((logic.partitionLines(tissueGrid
 for(const key of ['tissue_semantic','tumor_heatmap']){
  const item={...fine,kind:key,model_versions:[{...fine.model_versions[0],patch_size_level0:64}]}
  const html=page(item,{id:'whole',...lungShape})
- assert.match(html,/aria-label="整片分片数量"[^>]*value="1850"/)
- assert.match(html,/使用推荐值 · 1,850 片/)
+ assert.match(html,/aria-label="整片分片数量"[^>]*value="65536"/)
+ assert.match(html,/使用推荐值 · 65,536 片/)
  assert.doesNotMatch(html,/动态特征下采样/)
 }

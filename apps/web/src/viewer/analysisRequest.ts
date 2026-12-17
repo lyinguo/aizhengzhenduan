@@ -155,6 +155,16 @@ export function streamingGrid(slide: Pick<ViewerSlide, 'width'|'height'|'mpp_x'|
   return { cols, rows, ds, step, width, height, recommended, maximum: Math.min(cols * rows, Math.max(65536, recommended)) }
 }
 
+/** Same output lattice as overview.layout. It only defines boundaries, never extra model inputs. */
+export function directGrid(slide: Pick<ViewerSlide,'width'|'height'>, count: number, nuclei: boolean) {
+  const {width,height}=slide
+  const bands=Math.max(Math.ceil(count/width), Math.min(count,height,Math.round(Math.sqrt(count*height/width))))
+  const span=Math.max(Math.ceil(width/Math.floor(count/bands)),Math.ceil(height/bands))
+  let ds=Math.max(1, Math.ceil(Math.max(width,height)/4096), nuclei ? Math.ceil(span/224) : 1)
+  while (Math.ceil(width/ds)*Math.ceil(height/ds)<count) ds--
+  return {cols:Math.ceil(width/ds),rows:Math.ceil(height/ds),ds,block:1,recommended:0,maximum:65536}
+}
+
 // Same padded TIFF tiles, PNG pyramid and scratch allowance as stain_budget.
 export function shgOutput(slide: Pick<ViewerSlide,'width'|'height'>, model: JobKindItem, count: number, fixed?: number, legacy=false) {
   const at = (scale: number) => streamingGrid({
@@ -175,17 +185,19 @@ export function shgOutput(slide: Pick<ViewerSlide,'width'|'height'>, model: JobK
     scale *= 2
     grid = smaller
   }
-  let bytes = grid.recommended*(Math.ceil(grid.step**2*4*1.01)+16384)+512*1024**2
+  const her2 = model.kind === 'virtual_her2'
+  const pixelBytes = her2 ? 3 : 4
+  let bytes = grid.recommended*(Math.ceil(grid.step**2*pixelBytes*1.01)+16384)+512*1024**2
   let {width:w,height:h} = grid
   while (Number.isFinite(w) && Number.isFinite(h) && w>0 && h>0) {
     const cols=Math.ceil(w/254), rows=Math.ceil(h/254)
-    bytes += Math.ceil((w+cols)*h*1.01)+cols*rows*8192
+    bytes += Math.ceil((w*(her2 ? 3 : 1)+cols)*h*1.01)+cols*rows*8192
     if (w===1 && h===1) break
     w=Math.ceil(w/2)
     h=Math.ceil(h/2)
   }
   if (!legacy && grid.recommended>1 && grid.recommended!==count) {
-    bytes += 4*grid.width*Math.min(grid.height,3*grid.step)+count*8192
+    bytes += pixelBytes*grid.width*Math.min(grid.height,3*grid.step)+count*8192
   }
   const preview = {...grid,width:slide.width,height:slide.height,step:grid.step*scale,
     cols:legacy ? grid.cols : grid.width,rows:legacy ? grid.rows : grid.height,ds:legacy ? grid.ds*scale : scale}

@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { Play, Package, RefreshCw } from 'lucide-react'
 import { Button, Field, Select, Spinner } from '../components/ui'
-import { streamingGrid, shgOutput, sampledGrid, classifierGrid, partitionLines, lungGrid, analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
+import { streamingGrid, shgOutput, directGrid, classifierGrid, partitionLines, lungGrid, analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
 import { savedResultCoverage, savedResultLabel } from './overlayGeometry'
 import type { JobBrief, JobCreate, JobKindItem, JobResult, RoiRect, ViewerSlide } from './types'
 import { clinicalTask, modelCategory, modelLabel, phasePercent, progressText } from '../lib/clinicalPresentation'
@@ -81,15 +81,20 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
   const grid = tileControl ? lungGrid(slide, Number(edge), adaptive) : null
   const streamLayout = streaming && current ? streamingGrid(slide, current, grid?.step) : null
   const partitioned = scope === 'whole_slide' && (kind === 'tissue_semantic' || kind === 'tumor_heatmap' || !!streamLayout)
-  const layout = streamLayout || classifierGrid(slide, selected?.patch_size_level0)
+  const classifier = kind === 'tissue_semantic' || kind === 'tumor_heatmap'
+  const nuclei = kind === 'nuclei_segmentation' && !!streamLayout
+  const her2 = kind === 'virtual_her2'
+  const singleInput = partitioned && (classifier || nuclei || her2)
+  const base = streamLayout || classifierGrid(slide, selected?.patch_size_level0)
+  const layout = classifier || nuclei
+    ? {...base, recommended: Math.min(65536, base.maximum, base.cols*base.rows), maximum: Math.min(65536,base.maximum)}
+    : base
   const [customCount, setCustomCount] = useState<string | null>(null)
   const [preview, setPreview] = useState<'closed' | 'open' | 'failed'>('closed')
-  const [nativeClassifier, setNativeClassifier] = useState(false)
-  const classifier = kind === 'tissue_semantic' || kind === 'tumor_heatmap'
-  const [wideField, setWideField] = useState<boolean | null>(null)
   const [fixedScale,setFixedScale] = useState<number>()
-  useEffect(() => { setCustomCount(null); setFixedScale(undefined); setWideField(null); setNativeClassifier(false); setPreview('closed') }, [kind, slide.id, selected?.model_version_id, result?.job_id])
-  const savedCount = !result?.summary?.overview && !differentResult && result?.kind === kind ? result.summary?.partition_count ?? savedPlan?.partition_count : undefined
+  useEffect(() => { setCustomCount(null); setFixedScale(undefined); setPreview('closed') }, [kind, slide.id, selected?.model_version_id, result?.job_id])
+  const priorDirect = !!result?.summary?.direct_inputs || savedPlan?.inference_mode === 'her2-direct-v1'
+  const savedCount = (!singleInput || priorDirect) && !result?.summary?.overview && !differentResult && result?.kind === kind ? result.summary?.partition_count ?? savedPlan?.partition_count : undefined
   const live = pendingJob?.kind === kind && isAnalysisBusy(pendingJob)
   const usesImageTiles = ['virtual_shg', 'virtual_her2', 'lung_segmentation'].includes(kind)
   const plannedCount = usesImageTiles && !pendingJob?.input?.roi ? runningPlan?.chunks : undefined
@@ -98,25 +103,17 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
   const count = Number(countText)
   const maxCount = layout.maximum
   const invalid = partitioned && (!Number.isInteger(count) || count < 1 || count > maxCount)
-  const savedScale = kind === 'virtual_shg' ? savedPlan?.downsample || 1 : 1
-  const legacyShg = live && runningPlan?.inference_mode !== 'shg-direct-v1'
-  const savedDirect = savedPlan?.inference_mode === 'shg-direct-v1'
-  const shg = partitioned && kind === 'virtual_shg' && current && !invalid
+  const savedScale = kind === 'virtual_shg' || her2 ? savedPlan?.downsample || 1 : 1
+  const stainMode = her2 ? 'her2-direct-v1' : 'shg-direct-v1'
+  const legacyShg = live && runningPlan?.inference_mode !== stainMode
+  const savedDirect = savedPlan?.inference_mode === stainMode
+  const shg = partitioned && (kind === 'virtual_shg' || her2) && current && !invalid
     ? shgOutput(slide, current, count, live ? runningPlan?.downsample || 1
-      : customCount === null && savedCount && savedDirect ? savedScale : fixedScale,legacyShg)
+      : !her2 && customCount === null && savedCount && savedDirect ? savedScale : fixedScale,legacyShg)
     : null
   const nativeStep = 'step' in layout ? layout.step : layout.block * layout.ds
   const savedSampled = !!result?.summary?.sampling && !differentResult && result.kind === kind
-  const canSample = classifier && partitioned && !invalid && count < layout.recommended
-  const sampled = canSample && (live ? pendingJob.input?.params?.partition_mode === 'sampled-grid-v1'
-    : !nativeClassifier && (customCount !== null || savedSampled))
-  const localGrid = sampled ? sampledGrid(slide, layout.ds, count, selected?.input_size) : null
-  const nuclei = kind === 'nuclei_segmentation' && !!streamLayout
-  const savedTiling = nuclei && !differentResult && result?.kind === kind ? result.summary?.tiling : undefined
-  const savedWide = savedTiling?.feature_downsample === 2
-  const largeNuclei = nuclei && !invalid && count < layout.recommended
-  const useWide = largeNuclei && (live ? runningPlan?.feature_downsample === 2
-    : wideField ?? (customCount === null && savedCount != null ? savedWide : true))
+  const localGrid = partitioned && (classifier || nuclei) && !invalid ? directGrid(slide, count, nuclei) : null
   const issue = invalid ? '请输入范围内的整数分片数量' : shg && !shg.fits ? '当前分片无法整块送入模型，请增加片数。' : tileControl && !grid ? '分片边长须在 512 到 3072 像素之间，且为 16 的倍数'
     : analysisIssue(current, region, slide, scope)
   const wholeSlideBlocked = scope === 'whole_slide' && Boolean(current && issue)
@@ -127,9 +124,9 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
   const saved = coverage?.bounds
   const sameRegion = Boolean(region && saved && ['x', 'y', 'width', 'height'].every(key => region[key as keyof RoiRect] === saved[key as keyof RoiRect]))
   const sameVersion = selected && result?.model_version_id === selected.model_version_id && !unavailable
-  const samePlan = (!partitioned || (!result?.summary?.overview && sampled === savedSampled && count === (savedCount ?? layout.recommended)))
+  const samePlan = (!partitioned || (!result?.summary?.overview && (!singleInput || priorDirect) && count === (savedCount ?? layout.recommended)))
     && (!shg || shg.scale === savedScale)
-    && (!nuclei || (Boolean(savedTiling) && useWide === savedWide))
+    && (!shg || savedDirect)
     && (!grid || (grid.step === (savedPlan?.chunk_size ?? recommended) && adaptive === !!savedPlan?.feature_mode))
   const rerun = sameRegion && sameVersion && samePlan && result?.summary?.scope?.type !== 'polygon'
     && (scope === 'rect' || !coverage?.partial) && !pendingJob?.lease_expired
@@ -158,10 +155,9 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
     if (!reuse && !window.confirm(t('重新识别将新建任务，已有结果会保留。确认继续？'))) return
     onCreateJob({...analysisBody(kind, scope, region), reuse_existing:reuse, model_version_id:version || (multiple ? defaultVersion?.model_version_id : undefined),
       params:{model_environment:environment,whole_slide_streaming:scope==='whole_slide'&&Boolean(current?.supports_whole_slide_streaming),
-        ...(sampled ? {partition_count:count, partition_mode:'sampled-grid-v1'} :
+        ...(singleInput ? {partition_count:count, partition_mode:'direct-input-v1'} :
           partitioned && (shg || count !== layout.recommended) ? {partition_count:count} : {}),
-        ...(useWide ? {nuclei_adaptive:true} : {}),
-        ...(shg && shg.scale > 1 ? {shg_downsample:shg.scale} : {}),
+        ...(shg && !her2 && shg.scale > 1 ? {shg_downsample:shg.scale} : {}),
         ...(grid ? {lung_tile_size:grid.step,lung_adaptive:adaptive} : {})}})
   }
   return <section id="model-analysis-controls" aria-label={t('模型识别控制栏')} className="space-y-3 border-b border-sand-300 bg-pine-50/60 p-3">
@@ -170,9 +166,11 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
       {coverage && <div className="flex flex-wrap items-center gap-2 text-xs text-ink-600">
         <span>{coverage.partial && t('历史局部结果') + ' · '}{t('覆盖全片')} {coverage.partial ? (coverage.fraction * 100).toFixed(4) : '100'}%</span>
         {savedScale > 1 && <span>{t('已保存结果')} · {t('下采样')} {savedScale}×</span>}
-        {savedDirect && result?.summary?.model?.forward_calls != null &&
+        {!live && !differentResult && (savedDirect || priorDirect) && result?.summary?.model?.forward_calls != null &&
           <span>{t('实际推理')} {result.summary.model.forward_calls} {t('次')}</span>}
-        {usesImageTiles && !live && !coverage.partial && savedCount > 0 && savedPlan?.completed_chunks === savedPlan?.chunks && savedPlan?.chunks > 0 &&
+        {!live && !coverage.partial && savedCount > 0 &&
+          ((usesImageTiles && savedPlan?.completed_chunks === savedPlan?.chunks && savedPlan?.chunks > 0)
+            || result?.summary?.direct_inputs?.model_inputs === savedCount) &&
           <span>{t('已保存结果')} · {savedCount}/{savedCount} {t('片')}</span>}
         {result?.summary?.model?.training_data?.demo_only && <span className="rounded bg-amber-50 px-2 py-1 text-amber-800">{t('演示权重')}</span>}
         {onViewResult && <button type="button" onClick={onViewResult} className="font-medium text-pine-700 underline">{t('查看结果')}</button>}
@@ -210,25 +208,13 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
       <label className="flex items-center gap-2 font-medium text-pine-700">
         {t('整片分片数量')}
         <input aria-label={t('整片分片数量')} aria-invalid={invalid} type="number" min={1} max={maxCount} step={1}
-          value={countText} disabled={busy} onChange={event=>{ setCustomCount(event.target.value); setFixedScale(undefined); setNativeClassifier(false); setWideField(null); setPreview('open') }}
+          value={countText} disabled={busy} onChange={event=>{ setCustomCount(event.target.value); setFixedScale(undefined); setPreview('open') }}
           className="w-24 rounded-md border border-sand-300 px-2 py-1.5" />
         {t('片')}
       </label>
       <button type="button" className="text-pine-700 underline" disabled={busy}
-        onClick={()=>{ setCustomCount(String(layout.recommended)); setFixedScale(undefined); setNativeClassifier(false); setWideField(null); setDynamic(false) }}>{t('使用推荐值')} · {number(layout.recommended)} {t('片')}</button>
+        onClick={()=>{ setCustomCount(String(layout.recommended)); setFixedScale(undefined); setDynamic(false) }}>{t('使用推荐值')} · {number(layout.recommended)} {t('片')}</button>
       <span className={invalid ? 'text-coral-600' : 'text-ink-500'}>1 – {number(maxCount)} {t('片')}</span>
-      {canSample && !live && <label className="flex items-center gap-2">
-        {t('识别方式')}
-        <select aria-label={t('识别方式')} disabled={busy} value={sampled ? 'sampled' : 'native'}
-          className="rounded-md border border-sand-300 px-2 py-1 text-xs"
-          onChange={event => {
-            setCustomCount(String(count))
-            setNativeClassifier(event.target.value === 'native')
-          }}>
-          <option value="sampled">{t('多点采样')}</option>
-          <option value="native">{t('原尺度')}</option>
-        </select>
-      </label>}
       {!invalid && count <= 4096 && <details className="text-pine-700" open={preview !== 'closed'}
         onToggle={event => setPreview(event.currentTarget.open ? 'open' : 'closed')}>
         <summary className="cursor-pointer">{t('分片预览')}</summary>
@@ -245,7 +231,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
       {shg && current ? <div className="w-full space-y-2" aria-live="polite">
         {legacyShg ? <p>{t('旧任务沿用滑窗识别')}</p> : shg.fits &&
           <p className="font-medium">{count} {t('片')} · {t('每片整图推理一次')}</p>}
-        <label className="flex items-center gap-2">{t('输入与输出尺度')}
+        {!her2 && <label className="flex items-center gap-2">{t('输入与输出尺度')}
           <select aria-label={t('输入与输出尺度')} disabled={busy} value={shg.scale}
             className="rounded-md border border-sand-300 px-2 py-1 text-xs"
             onChange={event=>{
@@ -256,29 +242,21 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
             {[1,2,4,8,16,32,64,128].filter(n=>n===shg.scale || n===1 || Math.min(slide.width,slide.height)>=128*n)
               .map(n=><option key={n} value={n}>{n===1 ? t('原尺度') : t('下采样')+' '+n+'×'}</option>)}
           </select>
-        </label>
-        <p>{t('整片输出')} {shg.grid.width} × {shg.grid.height} px · {t('预计占用')} {(shg.bytes/1024**3).toFixed(1)} GiB</p>
-        {shg.scale > 1 && <p className="text-amber-800">{t('降采样可能遗漏细节，请用原尺度或 ROI 复核。')}</p>}
-        {!live && <p>{t('修改片数会自动调整尺度，选择尺度会重算片数。')}</p>}
-        {waitingDisk && shg.scale===1 && <p>{t('可取消等待，改选下采样后重新提交。')}</p>}
-      </div> : localGrid ? <div aria-live="polite" className="w-full space-y-1">
-        <p>{t('多点采样')} · {count} {t('片')} · {t('全片采样网格')} {localGrid.cols} × {localGrid.rows}
-          {' · '}{t('相邻区域重叠识别，空白不着色。')}</p>
-        <p className="text-amber-800">{t('降采样可能遗漏细节，请用原尺度或 ROI 复核。')}</p>
-      </div> : nuclei && !invalid ? <div className="w-full space-y-1" aria-live="polite">
-        {largeNuclei && <label className="flex items-center gap-2">
-          <input type="checkbox" checked={useWide} disabled={busy} onChange={e=>setWideField(e.target.checked)} />
-          {t('扩大识别视野 · 深层特征下采样 2×（实验性）')}
         </label>}
-        <p>{t(live ? '当前任务' : '本次设置')} · {count} {t('片')} · {useWide
-          ? t('512 × 512 窗口，保留浅层细节') : t('256 × 256 窗口，原尺度')} · {t('重叠识别，按细胞中心合并')}</p>
-        {useWide && <p className="text-amber-800">{t('小细胞可能漏检，建议用推荐分片复核。')}</p>}
-        {!largeNuclei && layout.recommended > 1 && <p>{t('少于推荐片数时可扩大识别视野。')}</p>}
-        {savedTiling && <p>{t('已保存结果')} · {savedCount} {t('片')} · {savedTiling.chunks} {t('批次')} · {t(savedWide ? '深层特征下采样 2×' : '原尺度')}</p>}
+        <p>{t('整片输出')} {shg.grid.width} × {shg.grid.height} px · {t('预计占用')} {(shg.bytes/1024**3).toFixed(1)} GiB</p>
+        {her2 && shg.scale > 1 && <p>{t('下采样')} {shg.scale}×</p>}
+        {shg.scale > 1 && <p className="text-amber-800">{t('降采样可能遗漏细节，请用原尺度或 ROI 复核。')}</p>}
+        {!her2 && !live && <p>{t('修改片数会自动调整尺度，选择尺度会重算片数。')}</p>}
+        {!her2 && waitingDisk && shg.scale===1 && <p>{t('可取消等待，改选下采样后重新提交。')}</p>}
+      </div> : localGrid ? <div aria-live="polite" className="w-full space-y-1">
+        {live && pendingJob.input?.params?.partition_mode !== 'direct-input-v1'
+          ? <p>{t('旧任务沿用原识别方式')}</p>
+          : <><p>{count} {t('片')} · {t('每片整图推理一次')}</p>
+            <p className="text-amber-800">{t(nuclei ? '缩小输入可能漏检小细胞，建议用 ROI 复核。' : '每片输出一个分类结果，片数越少，定位越粗。')}</p></>}
       </div> : !invalid && <p className="w-full">{t('原尺度分批识别')} · {slide.width} × {slide.height} px · {t('读取边长')} {nativeStep} px
         {'block' in layout && <> · {t('分类图块')} {layout.ds} px</>}
       </p>}
-      {!invalid && !live && count === layout.recommended && (!shg || shg.scale===1) && <p className="w-full text-ink-500">{t('推荐分片')} {Math.ceil(slide.width / nativeStep)} × {Math.ceil(slide.height / nativeStep)} = {number(layout.recommended)} {t('片')} · {t('按原尺度保留细节')}</p>}
+      {!localGrid && !invalid && !live && count === layout.recommended && !her2 && (!shg || shg.scale===1) && <p className="w-full text-ink-500">{t('推荐分片')} {Math.ceil(slide.width / nativeStep)} × {Math.ceil(slide.height / nativeStep)} = {number(layout.recommended)} {t('片')} · {t('按原尺度保留细节')}</p>}
     </div>}
     {tileControl && <details className="rounded-lg border border-sand-300 bg-white px-3 py-2 text-xs text-ink-600">
       <summary className="cursor-pointer font-medium text-pine-700">
@@ -325,9 +303,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
         <p>{t('本次任务范围')} · {t(pendingJob.input.roi || pendingJob.input.scope?.type !== 'whole_slide' ? '当前 ROI（局部）' : '整张切片')}</p>}
       {pendingJob.state === 'cancel_requested' ? <p role="status" className="mb-2 text-amber-700">{t('已收到取消请求，后台正在结束任务。')}</p>
         : pendingJob.lease_expired ? <p role="status" className="mb-2 text-amber-700">{t('旧任务长时间未响应。重新识别将创建新任务，保留原记录。')}</p>
-        : !waitingDisk && isAnalysisBusy(pendingJob) ? <p className="mb-2 text-pine-700">{nuclei && live && pendingJob.state === 'running'
-          ? <>{count} {t('片')} · {t(useWide ? '深层特征下采样 2×' : '原尺度')} · {t('下方进度按实际处理批次计算')}</>
-          : t('此模型在后台处理，可切换其他模型继续识别。')}</p> : null}
+        : !waitingDisk && isAnalysisBusy(pendingJob) ? <p className="mb-2 text-pine-700">{t('此模型在后台处理，可切换其他模型继续识别。')}</p> : null}
       <div className="flex flex-wrap justify-between gap-2"><span>{modelLabel(pendingJob.kind, pendingJob.model_identity || alternatives.find(v => v.model_version_id === pendingJob.model_version_id), t)}</span><span>{t(analysisStatus(pendingJob, pendingJob.kind, null, false))}{progress !== null ? ` · ${progressText(pendingJob, t)}` : ''}</span></div>
       {progress !== null ? <div role="progressbar" aria-label={t(pendingJob.phase === 'pyramid' ? '正在生成图层' : pendingJob.phase === 'assemble' ? '正在拼接结果' : '识别进度')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-2 h-1.5 overflow-hidden rounded-full bg-sand-200"><div className="h-full bg-pine-600 transition-all" style={{width: `${progress}%`}} /></div> : null}
       {waitingDisk ? <div role="status" aria-label={t('磁盘空间账目')} className="mt-2 space-y-2 text-ink-600">

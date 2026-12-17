@@ -87,7 +87,7 @@ assert.equal(submissions[1].device,'cuda')
  const calls=[]
  const rerunPanel=compile('viewer/ProjectPanel.tsx',{'../lib/clinicalPresentation':compile('lib/clinicalPresentation.ts'),'react':hooks,'../components/ui':ui,'../lib/i18n':i18n,'./analysisRequest':logic,'./overlayGeometry':geometry},
    {window:{confirm:()=>confirmed}}).default
- const result={kind:kind.kind,model_version_id:'installed-1',summary:{scope:{type:'whole_slide'}}}
+ const result={kind:kind.kind,model_version_id:'installed-1',summary:{streaming:{inference_mode:'shg-direct-v1',downsample:1},partition_count:2,scope:{type:'whole_slide'}}}
  const actions=()=>{
    cursor=0
    return walk(rerunPanel({...props,result,onViewResult:()=>viewed++,onCreateJob:b=>calls.push(b)}))
@@ -141,25 +141,22 @@ const stopped=walk(render({pendingJob:{id:'old',kind:kind.kind,state:'canceled',
    slide:{id:'qa',width:6001,height:4503,mpp_x:.25,mpp_y:.25},onCreateJob:b=>sent.push(b),...extra}))
  const input=()=>controls().find(e=>e.props['aria-label']==='整片分片数量')
  const start=()=>controls().find(e=>e.props.children==='开始整片识别').props.onClick()
- assert.equal(input().props.value,6)
+ assert.equal(input().props.value,154)
  input().props.onChange({target:{value:'3'}})
- const wide=controls().find(e=>e.props.type==='checkbox')
- assert.equal(wide.props.checked,true)
+ assert.ok(!controls().some(e=>e.props.type==='checkbox'))
  start()
- assert.equal(sent[0].params.partition_mode,undefined)
- assert.equal(sent[0].params.nuclei_adaptive,true)
+ assert.equal(sent[0].params.partition_mode,'direct-input-v1')
+ assert.equal(sent[0].params.nuclei_adaptive,undefined)
  assert.equal(sent[0].params.partition_count,3)
- wide.props.onChange({target:{checked:false}})
+ input().props.onChange({target:{value:'8'}})
  start()
- assert.equal(sent[1].params.nuclei_adaptive,undefined)
- assert.equal(sent[1].params.partition_mode,undefined)
- assert.equal(sent[1].params.partition_count,3)
- const running=controls({pendingJob:{kind:nuclei.kind,state:'running',input:{params:{partition_count:2},streaming_plan:{feature_downsample:2}}}})
- assert.equal(running.find(e=>e.props.type==='checkbox').props.checked,true)
+ assert.equal(sent[1].params.partition_count,8)
+ const running=controls({pendingJob:{kind:nuclei.kind,state:'running',input:{params:{partition_count:8,partition_mode:'direct-input-v1'}}}})
+ assert.equal(running.find(e=>e.props['aria-label']==='整片分片数量').props.value,8)
  controls().find(e=>e.type==='button'&&e.props.children[0]==='使用推荐值').props.onClick()
  start()
- assert.equal(sent[2].params.partition_count,undefined)
- assert.equal(sent[2].params.nuclei_adaptive,undefined)
+ assert.equal(sent[2].params.partition_count,154)
+ assert.equal(sent[2].params.partition_mode,'direct-input-v1')
  slots=original
 }
 assert.ok(stopped.some(row=>row.props.children==='识别已取消'))
@@ -254,7 +251,7 @@ for (const kindName of ['tissue_semantic','tumor_heatmap']){
  const panel=(extra={})=>walk(render({kinds:[config],defaultKind:kindName,slide:{id:'s',width:101184,height:74432},...extra}))
  const field=()=>panel().find(e=>e.props['aria-label']==='整片分片数量')
  const launch=()=>panel().find(e=>e.type===ui.Button)
- assert.equal(field().props.value,1850)
+ assert.equal(field().props.value,65536)
  for(const bad of ['0','1.5','65537','']){
   field().props.onChange({target:{value:bad}})
   assert.ok(launch().props.disabled)
@@ -262,17 +259,14 @@ for (const kindName of ['tissue_semantic','tumor_heatmap']){
  field().props.onChange({target:{value:'105'}})
  launch().props.onClick()
  assert.equal(submissions.at(-1).params.partition_count,105)
- assert.equal(submissions.at(-1).params.partition_mode,'sampled-grid-v1')
- const method=()=>panel().find(e=>e.props['aria-label']==='识别方式')
- assert.equal(method().props.value,'sampled')
- method().props.onChange({target:{value:'native'}})
+ assert.equal(submissions.at(-1).params.partition_mode,'direct-input-v1')
+ assert.ok(!panel().some(e=>e.props['aria-label']==='识别方式'))
+ field().props.onChange({target:{value:'8'}})
  launch().props.onClick()
- assert.equal(submissions.at(-1).params.partition_mode,undefined)
- assert.equal(submissions.at(-1).params.partition_count,105)
- assert.deepEqual(React.Children.toArray(method().props.children).map(o=>o.props.value),['sampled','native'])
+ assert.equal(submissions.at(-1).params.partition_count,8)
  panel().find(e=>e.type==='button'&&e.props.children[0]==='使用推荐值').props.onClick()
  launch().props.onClick()
- assert.ok(!('partition_count' in submissions.at(-1).params))
+ assert.equal(submissions.at(-1).params.partition_count,65536)
  field().props.onChange({target:{value:'17'}})
  const scopeField=rows=>rows.find(e=>e.props['aria-label']==='识别范围')
  let selection=null,drawing=false
@@ -307,7 +301,7 @@ for (const kindName of ['tissue_semantic','tumor_heatmap']){
 const viewerPage=fs.readFileSync(path.join(root,'apps/web/src/pages/portal/ViewerPage.tsx'),'utf8')
 assert.match(viewerPage,/<ProjectPanel\s+[^<]*thumbnailUrl=\{source\?\.thumbnailUrl\(\)\}/)
 for (const [kindName, recommended] of [['virtual_shg',9],['virtual_her2',30],
-  ['nuclei_segmentation',6],['fine_tissue',4],['lung_segmentation',9]]) {
+  ['nuclei_segmentation',154],['fine_tissue',4],['lung_segmentation',9]]) {
  slots=[]
  const item={...kind,kind:kindName,target_mpp:.5,max_region_pixels:32000000,max_inference_pixels:8000000}
  const thumbnailUrl='/projects/p/slides/six/thumbnail?access_token=fixture'
@@ -316,12 +310,13 @@ for (const [kindName, recommended] of [['virtual_shg',9],['virtual_her2',30],
  const field=(extra)=>panel(extra).find(e=>e.props['aria-label']==='整片分片数量')
  const launch=()=>panel().find(e=>e.type===ui.Button)
  assert.equal(field().props.value,recommended)
- assert.equal(field({result:{kind:kindName,summary:{partition_count:12}}}).props.value,12)
+ assert.equal(field({result:{kind:kindName,summary:{partition_count:12,direct_inputs:{mode:'direct-input-v1'}}}}).props.value,12)
  const historical={result:{kind:kindName,summary:{overview:{},partition_count:2}}}
  assert.equal(field(historical).props.value,recommended)
  panel(historical).find(e=>e.type===ui.Button).props.onClick()
- assert.equal(submissions.at(-1).params.partition_mode,undefined)
- assert.equal(submissions.at(-1).params.partition_count,kindName==='virtual_shg'?recommended:undefined)
+ const direct=['nuclei_segmentation','virtual_her2'].includes(kindName)
+ assert.equal(submissions.at(-1).params.partition_mode,direct?'direct-input-v1':undefined)
+ assert.equal(submissions.at(-1).params.partition_count,direct||kindName==='virtual_shg'?recommended:undefined)
  assert.equal(field({pendingJob:{kind:kindName,state:'running',input:{params:{partition_count:4}}}}).props.disabled,true)
  field().props.onChange({target:{value:'0'}})
  assert.ok(launch().props.disabled)
@@ -368,7 +363,7 @@ for (const [kindName, recommended] of [['virtual_shg',9],['virtual_her2',30],
  launch().props.onClick()
  assert.equal(submissions.at(-1).params.shg_downsample,undefined)
  assert.equal(submissions.at(-1).params.partition_count,13)
- assert.equal(submissions.at(-1).params.partition_mode,undefined)
+ assert.equal(submissions.at(-1).params.partition_mode,direct?'direct-input-v1':undefined)
  assert.equal(submissions.at(-1).params.lung_adaptive,kindName==='lung_segmentation'?false:undefined)
  assert.ok(!panel().some(e=>e.props['aria-label']==='快速概览'||e.props.value==='quick'))
  panel().find(e=>e.props['aria-label']==='识别范围').props.onChange({target:{value:'rect'}})

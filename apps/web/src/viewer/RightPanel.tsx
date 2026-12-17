@@ -340,11 +340,12 @@ function StatsTab({ result, visibleClasses, onSelectClass, intensityRange, onSel
       <div className="space-y-4">
         <div className="rounded-xl border border-sand-300/70 bg-white px-3 py-2">
           <p className="lamina-label">{modelLabel(kind, result.model_identity, t)}</p>
-          {kind !== 'tumor_heatmap' && <StatRow label={t(kind === 'lung_segmentation' ? '已分类标签像素' : kind === 'fine_tissue' ? '已分类图块' : '组织网格')} value={formatInt(summary.tissue_cells)} />}
-          <StatRow label={t(kind === 'tumor_heatmap' ? '已保存热图网格（含零值）' : kind === 'lung_segmentation' ? '有效标签像素' : kind === 'fine_tissue' ? '有效图块' : '有效网格')} value={formatInt(summary.valid_cells)} />
+          {summary.direct_inputs && <StatRow label={t('整片推理分片数')} value={formatInt(summary.direct_inputs.model_inputs)} />}
+          {kind !== 'tumor_heatmap' && <StatRow label={t(summary.direct_inputs ? '已分类图层像素' : kind === 'lung_segmentation' ? '已分类标签像素' : kind === 'fine_tissue' ? '已分类图块' : '组织网格')} value={formatInt(summary.tissue_cells)} />}
+          <StatRow label={t(summary.direct_inputs ? (kind === 'tumor_heatmap' ? '热图像素（含零值）' : '图层像素') : kind === 'tumor_heatmap' ? '已保存热图网格（含零值）' : kind === 'lung_segmentation' ? '有效标签像素' : kind === 'fine_tissue' ? '有效图块' : '有效网格')} value={formatInt(summary.valid_cells)} />
           {t(kind === 'tumor_heatmap' ? (
             <StatRow
-              label={t('高分网格占比（原始值≥128）')}
+              label={t(summary.direct_inputs ? '高分区域占比（原始值≥128）' : '高分网格占比（原始值≥128）')}
               value={formatPercent(summary.positive_fraction)}
             />
           ) : null)}
@@ -380,7 +381,7 @@ function StatsTab({ result, visibleClasses, onSelectClass, intensityRange, onSel
                   {t(row.label)}
                 </span>
                 <span className="font-mono text-[11px] tabular-nums text-ink-500">
-                  {t(formatPercentValue(row.percent))} · {t(formatInt(row.cells))}
+                  {t(formatPercentValue(row.percent))} · {t(formatInt(row.cells))}{summary.direct_inputs && t(' 像素')}
                 </span>
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-sand-200">
