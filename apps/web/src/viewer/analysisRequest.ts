@@ -100,25 +100,6 @@ export function lungGrid(slide: Pick<ViewerSlide, 'width' | 'height'>, edge?: nu
 }
 
 
-// Default uses the calibrated grid. The manual overview maps one region to one model input.
-export function overviewGrid(slide: Pick<ViewerSlide, 'width'|'height'>, kind: string, count: number, inputSize?: number) {
-  const {width, height} = slide
-  const edges: Record<string,number> = {virtual_shg:96, virtual_her2:256, lung_segmentation:96, nuclei_segmentation:224, fine_tissue:28}
-  const edge = edges[kind] || inputSize || 224
-  const bands = Math.max(Math.ceil(count/width), Math.min(count,height,Math.round(Math.sqrt(count*height/width))))
-  const span = Math.max(Math.ceil(width/Math.floor(count/bands)), Math.ceil(height/bands))
-  let ds = Math.max(1, Math.ceil(Math.max(width,height)/4096))
-  if (edges[kind] && kind !== 'fine_tissue') ds = Math.max(ds, Math.ceil(span/edge))
-  while (ds > 1 && Math.ceil(width/ds)*Math.ceil(height/ds) < count) ds--
-  const cols = Math.ceil(width/ds), rows = Math.ceil(height/ds)
-  const lines = Math.max(Math.ceil(count/cols), Math.min(rows,count,Math.round(Math.sqrt(count*rows/cols))))
-  const across = Math.ceil(count/lines)
-  const w = Math.min(width,Math.floor(cols/across)*ds), h = Math.min(height,Math.floor(rows/lines)*ds)
-  const scale = Math.max(1, Math.max(w,h)/edge)
-  return {cols, rows, ds, block:1, recommended:0, maximum:65536, edge, w, h, scale,
-    reducedWidth:Math.max(1,roundPixel(w/scale)),reducedHeight:Math.max(1,roundPixel(h/scale))}
-}
-
 export function classifierGrid(slide: Pick<ViewerSlide, 'width'|'height'>, patch?: number | null) {
   let ds = patch || 16
   if (!patch) while ((slide.width / ds) * (slide.height / ds) > 40000) ds *= 2

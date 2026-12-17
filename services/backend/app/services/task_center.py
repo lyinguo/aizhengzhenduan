@@ -51,7 +51,7 @@ def _index(user, search, project, job_id):
 
 def _slides(db, user, ids):
     from app.routers.notifications import payload, timestamp
-    from app.routers.jobs import _can_manage
+    from app.routers.jobs import _can_manage, _uses_retired_overview
     models = dict(db.execute(select(ShowcaseModel.kind, ShowcaseModel.key)
                              .where(ShowcaseModel.visible.is_(True))).all())
     rows = (select(Job, Slide.name, Slide.tags, Project.name, Membership.role)
@@ -70,11 +70,12 @@ def _slides(db, user, ids):
             continue
         expired = bool(job.state in ('running','cancel_requested') and job.lease_until
                        and job.lease_until + LEASE_GRACE <= utcnow())
+        manage = _can_manage(job, 'admin' if user.is_superuser else role, user)
         yield {**payload(job, None, models), 'category':'slide', 'title':name, 'tags':tags or [],
                'subtitle':project, 'phase':job.phase, 'started_at':timestamp(job.started_at),
                'actual_device':job.actual_device_json, 'lease_expired':expired,
                'model_identity':identities.get(job.model_version_id), 'model_version_id':job.model_version_id,
-               'can_manage':_can_manage(job, 'admin' if user.is_superuser else role, user)}
+               'can_manage':manage, 'can_retry':manage and job.state in ('failed','canceled') and not _uses_retired_overview(job)}
 
 
 def _training(db, ids):

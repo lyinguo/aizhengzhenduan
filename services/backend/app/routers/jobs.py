@@ -135,6 +135,12 @@ def _can_manage(job: Job, role: str, user: User) -> bool:
     return role == "admin" or (role == "researcher" and job.created_by == user.id)
 
 
+def _uses_retired_overview(job: Job) -> bool:
+    inputs = job.input_json or {}
+    return ((inputs.get("params") or {}).get("partition_mode") == "overview-v1"
+            or (inputs.get("streaming_plan") or {}).get("mode") == "overview-v1")
+
+
 def _project_brief(job: Job, role: str, user: User) -> dict:
     return {**job_brief(job), "can_manage": _can_manage(job, role, user)}
 
@@ -203,13 +209,11 @@ def create_job(
         if not payload.model_version_id:payload.model_version_id=version_id
 
     scope = _resolve_scope(db, slide, payload.scope)
-    from app.services.analysis import overview
     from app.services.analysis.semantic_grid import SAMPLED
-    quick = payload.params.get("partition_mode") == overview.MODE
     sampled = payload.kind in NEEDS_CLASSIFIER and payload.params.get("partition_mode") == SAMPLED
-    if "partition_mode" in payload.params and (not (quick or sampled) or "partition_count" not in payload.params
+    if "partition_mode" in payload.params and (not sampled or "partition_count" not in payload.params
             or payload.params.get("nuclei_adaptive") or payload.params.get("lung_adaptive")):
-        raise AppError("INVALID_PARAMETER", "快速概览需要独立的整片分片数量，不能叠加其他下采样", 422)
+        raise AppError("INVALID_PARAMETER", "分片模式不可用，请刷新页面后重新选择识别方式", 422)
     adaptive_nuclei = payload.params.pop("nuclei_adaptive", False)
     if type(adaptive_nuclei) is not bool or (adaptive_nuclei and (
             payload.kind != "nuclei_segmentation" or "partition_count" not in payload.params)):
@@ -224,8 +228,6 @@ def create_job(
             raise AppError("INVALID_PARAMETER", "仅支持整片识别时设置分片数量，不能同时更改分类尺度", 422)
         if type(payload.params["partition_count"]) is not int or payload.params["partition_count"] < 1:
             raise AppError("INVALID_PARAMETER", "分片数量须为正整数", 422)
-        if quick and payload.params["partition_count"] > 65536:
-            raise AppError("INVALID_PARAMETER", "快速概览最多支持 65536 片", 422)
     lung_params = lung_options(payload.kind, settings.wsi_streaming_enabled and scope["type"] == "whole_slide", payload.params)
     for key in ("lung_tile_size", "lung_adaptive"):
         payload.params.pop(key, None)
@@ -304,10 +306,7 @@ def create_job(
             streaming_plan.update(feature_downsample=2, feature_mode="hovernext-deep-v1")
         if payload.params["partition_count"] > maximum:
             raise AppError("INVALID_PARAMETER", f"当前图片最多可分为 {maximum} 片", 422)
-        if quick:
-            small = overview.layout(slide.width0, slide.height0, payload.params["partition_count"], payload.kind)
-            streaming_plan = overview.overview_storage(small, payload.kind)
-        elif payload.params["partition_count"] == recommended:
+        if payload.params["partition_count"] == recommended:
             payload.params.pop("partition_count")
     device = choose_device(payload.kind, bool(streaming_plan))
     input_json = {
@@ -358,7 +357,7 @@ def create_job(
             raise AppError("INVALID_PARAMETER", f"当前图片最多可分为 {maximum} 片", 422)
         if sampled and count >= recommended:
             raise AppError("INVALID_PARAMETER", "多点采样仅用于少于推荐片数的整片分析", 422)
-        if not quick and count == recommended:
+        if count == recommended:
             # Preserve old request hashes and the default block layout.
             payload.params.pop("partition_count")
 
@@ -413,7 +412,7 @@ def create_job(
         )
         if existing:
             valid_hashes = {request_hash}
-            if not rect and streaming_plan and not quick and payload.kind in {"virtual_shg", "virtual_her2"}:
+            if not rect and streaming_plan and payload.kind in {"virtual_shg", "virtual_her2"}:
                 # An idempotent repeat across the writer upgrade has the same
                 # request except for the old two-copy reservation.
                 from app.services.wsi_streaming import stain_budget
@@ -444,8 +443,7 @@ def create_job(
         # has since fallen. Only new jobs need another admission decision.
         from app.services.wsi_streaming import preflight
         checked=preflight(db,settings,payload.kind,width,height,device,
-                          patch_size=streaming_plan.get('patch_size'),allow_wait=True,lung_params=lung_params,
-                          overview=streaming_plan if quick else None)
+                          patch_size=streaming_plan.get('patch_size'),allow_wait=True,lung_params=lung_params)
         admission_state=checked.pop('_admission_state')
         storage_snapshot=checked.pop('_capacity')
     job = Job(
@@ -566,6 +564,8 @@ def retry_job(
         raise AppError("FORBIDDEN", "只能重试自己创建的任务", 403)
     if job.state not in {"failed", "canceled"}:
         raise AppError("INVALID_STATE", "只有失败或已取消的任务可以重试", 409)
+    if _uses_retired_overview(job):
+        raise AppError("INVALID_PARAMETER", "该识别方式已停用，请在阅片工作台重新发起识别", 422)
     admission_state='queued'
     device = choose_device(job.kind, bool((job.input_json or {}).get("streaming_plan")))
     if (job.input_json or {}).get('streaming_plan'):
@@ -573,7 +573,6 @@ def retry_job(
         size=job.input_json['streaming_plan']
         checked=preflight(db,settings,job.kind,size['width'],size['height'],device,
                           patch_size=size.get('patch_size'),allow_wait=True,
-                          overview=size if size.get("mode") == "overview-v1" else None,
                           lung_params=job.input_json.get("params") if job.kind == "lung_segmentation" else None)
         admission_state=checked.pop('_admission_state')
         checked.pop('_capacity')

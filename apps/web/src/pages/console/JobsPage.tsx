@@ -16,7 +16,7 @@ type Group = keyof typeof groups
 type Task = {
   id: string; category: Group; kind: string; title?: string; subtitle?: string; tags?: string[]
   model_identity?: ModelIdentity; dataset_version?: string; viewer_url?: string; project_id?: string
-  state: string; phase?: string; error_message?: string; can_manage?: boolean; lease_expired?: boolean
+  state: string; phase?: string; error_message?: string; can_manage?: boolean; can_retry?: boolean; lease_expired?: boolean
   progress?: number; progress_percent?: number; done_units?: number; total_units?: number; requested_device?: string
   actual_device?: { workers?: string[]; backend?: string }
   created_at: string; started_at: string | null; finished_at: string | null
@@ -248,7 +248,7 @@ export default function JobsPage() {
                   {target && <Link className={link} to={target}>{t(slide ? '打开切片' : row.category === 'training' ? '训练详情' : '评估详情')}</Link>}
                   {slide && row.can_manage && ['queued','running','waiting_resources'].includes(row.state) &&
                     <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void act(row,'cancel')}>{t('取消')}</Button>}
-                  {slide && row.can_manage && ['failed','canceled'].includes(row.state) &&
+                  {slide && row.can_manage && row.can_retry !== false && ['failed','canceled'].includes(row.state) &&
                     <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void act(row,'retry')}>{t('重试')}</Button>}
                   {slide && row.state === 'succeeded' && <>
                     <button onClick={() => setModal(row)} className="py-2 text-xs font-medium text-pine-700 hover:underline">{t('查看结果')}</button>
