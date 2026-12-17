@@ -8,7 +8,7 @@ import { Button, Card, ErrorNotice, Field, pushToast } from '../../components/ui
 import { t, useI18n } from '../../lib/i18n'
 import DatasetImageUpload from '../../components/console/DatasetImageUpload'
 import DatasetSplit from '../../components/console/DatasetSplit'
-import { datasetNameError, parseDatasetLabels, datasetTrainingLink, requiresDatasetLabels } from '../../lib/datasetInput'
+import { type DatasetNameRow, datasetNameError, parseDatasetLabels, datasetTrainingLink, requiresDatasetLabels } from '../../lib/datasetInput'
 import { formatDateTime } from '../../components/console/data-format'
 import { slideLabel, clinicalTask, modelLabel, trainingLabel, compareFamilies } from '../../lib/clinicalPresentation'
 const input = 'w-full rounded-lg border border-sand-300 bg-white p-2 text-sm'
@@ -63,9 +63,9 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
     [pending, setPending] = useState(false)
   const [catalog, setCatalog] = useState<any[] | null>(null)
   const models = catalog || []
-  const [otherDatasets, setOtherDatasets] = useState<{ id: string; name: string; state: string }[]>([])
+  const [otherDatasets, setOtherDatasets] = useState<DatasetNameRow[]>([])
   const [editingName, setEditingName] = useState<string | null>(null)
-  const renameIssue = editingName === null ? '' : datasetNameError(editingName, otherDatasets, datasetId)
+  const renameIssue = editingName === null || !detail ? '' : datasetNameError(editingName, otherDatasets, detail.kind, datasetId)
   const [version, setVersion] = useState('v1'),
     [size, setSize] = useState('28'),
     [patch, setPatch] = useState(''),

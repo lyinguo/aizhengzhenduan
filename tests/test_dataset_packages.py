@@ -180,7 +180,7 @@ def test_name_conflicts_include_trash_and_allow_own_name(lifecycle_app):
     endpoint = ROOT + "/" + first.json()["id"]
     assert client.patch(endpoint, json=payload).status_code == 200
     assert client.post(ROOT, json={**payload, "name":"  "}).status_code == 422
-    same = {**payload, "name":" batch a", "kind":"tumor_heatmap"}
+    same = {**payload, "name":" batch a"}
     assert client.post(ROOT, json=same).status_code == 409
     second = client.post(ROOT, json={**payload, "name":"B"}).json()
     assert client.patch(ROOT + "/" + second["id"], json=payload).status_code == 409
@@ -188,6 +188,39 @@ def test_name_conflicts_include_trash_and_allow_own_name(lifecycle_app):
     for action in ("archive", "trash"):
         assert client.post(endpoint + "/" + action, json={"archived": True}).status_code == 200
         assert client.post(ROOT, json=same).status_code == 409
+
+
+@pytest.mark.parametrize("tasks", [CLASS, PAIRS])
+def test_same_name_and_version_keep_task_files_separate(lifecycle_app, tasks):
+    client, db, _ = lifecycle_app
+    paths = []
+    for kind in tasks:
+        labels = ["normal", "tumor"] if kind in CLASS else []
+        draft = dict(name="Batch A", kind=kind, version="v1", label_schema=labels)
+        result = client.post(ROOT, json=draft)
+        assert result.status_code == 201, result.text
+        dataset_id = result.json()["id"]
+        endpoint = ROOT + "/" + dataset_id
+        assert client.post(ROOT, json={**draft, "name": " batch A "}).status_code == 409
+        manifest = dict(schema_version=2, kind=kind, data_type="patch", classes=labels, version="v1")
+        assert client.post(endpoint+"/import", files=package(manifest)).status_code == 201
+        version = client.post(endpoint+"/revisions", json={"version": "v1"})
+        assert version.status_code == 201, version.text
+        paths.append(set(db.scalars(select(DatasetItem.image_path).where(DatasetItem.dataset_id == dataset_id))))
+        assert client.patch(endpoint, json={**draft, "name": "Edited"}).status_code == 200
+    assert len(paths[0]) == len(paths[1]) == 6 and paths[0].isdisjoint(paths[1])
+    rows = client.get(ROOT, params={"compact": True}).json()["items"]
+    assert {(row["name"], row["kind"]) for row in rows} == {("Edited", kind) for kind in tasks}
+
+
+def test_legacy_names_belong_only_to_default_task(lifecycle_app):
+    from app.models.entities import Dataset
+    client, db, _ = lifecycle_app
+    db.add(Dataset(name="Legacy", task_type="classification", created_by="admin"))
+    db.commit()
+    draft = dict(name="legacy", kind="tissue_semantic", version="v1", label_schema=["normal","tumor"])
+    assert client.post(ROOT, json=draft).status_code == 409
+    assert client.post(ROOT, json={**draft, "kind": "tumor_heatmap"}).status_code == 201
 
 
 def test_optional_provenance_and_version_snapshots(lifecycle_app):

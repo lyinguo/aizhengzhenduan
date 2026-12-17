@@ -13,24 +13,28 @@ export function requiresDatasetLabels(task?: string) {
   return ['classification', 'segmentation', 'instance'].includes(task || '')
 }
 
+export type DatasetNameRow = { id: string; name: string; state: string; kind: string }
+
 export function datasetNameError(
-  name: string, datasets: { id: string; name: string; state: string }[], currentId?: string,
+  name: string, datasets: DatasetNameRow[], kind: string, currentId?: string,
 ) {
   const key = name.trim().toLowerCase()
   if (!key) return '请填写数据集名称'
-  const match = datasets.find(row => row.id !== currentId && row.name.trim().toLowerCase() === key)
+  const match = datasets.find(row =>
+    row.id !== currentId && (row.kind || 'tissue_semantic') === kind && row.name.trim().toLowerCase() === key
+  )
   if (!match) return ''
   if (match.state === 'deleted') return '回收站中已有同名数据集，请恢复或更换名称。'
   if (match.state === 'archived') return '同名数据集已归档，请恢复或更换名称。'
-  return '数据集名称已存在，请更换名称或在原数据集中保存新版本。'
+  return '当前任务下数据集名称已存在，请更换名称或在原数据集中保存新版本。'
 }
 
 export function validateDatasetDraft(draft: {
-  name: string; datasets?: { id: string; name: string; state: string }[]
+  name: string; datasets?: DatasetNameRow[]
   kind: string; task?: string; labels: string
 }) {
   const issues: Record<string, string> = {}
-  const nameError = datasetNameError(draft.name, draft.datasets || [])
+  const nameError = datasetNameError(draft.name, draft.datasets || [], draft.kind)
   if (nameError) issues.name = nameError
   let schema: ReturnType<typeof parseDatasetLabels> = []
   if (requiresDatasetLabels(draft.task)) {

@@ -11,11 +11,17 @@ const draftInput={name:'Test',kind:'tissue_semantic',task:'classification',label
 const checkDraft=fields=>helper.validateDatasetDraft({...draftInput,...fields})
 assert.equal(Object.keys(checkDraft({}).issues).length,0)
 for(const key of ['name','labels']) assert.ok(checkDraft({[key]:'  '}).issues[key])
-const existing=[{name:' test ',id:'first',state:'ready'}]
+const existing=[{name:' test ',id:'first',state:'ready',kind:'tissue_semantic'}]
 assert.match(checkDraft({datasets:existing}).issues.name,/已存在/)
-assert.equal(helper.datasetNameError('Test',existing,'first'),'')
+assert.equal(helper.datasetNameError('Test',existing,'tissue_semantic','first'),'')
+assert.equal(checkDraft({datasets:existing,kind:'tumor_heatmap'}).issues.name,undefined)
+assert.equal(checkDraft({datasets:existing,kind:'fine_tissue'}).issues.name,undefined)
+const both=[...existing,{...existing[0],id:'second',kind:'tumor_heatmap'}]
+assert.match(helper.datasetNameError('Test',both,'tumor_heatmap'),/已存在/)
+assert.equal(helper.datasetNameError('Test',both,'tumor_heatmap','second'),'')
+assert.equal(helper.datasetNameError('Test',[{...existing[0],kind:'virtual_shg'}],'virtual_her2'),'')
 for(const [state,word] of [['deleted','回收站'],['archived','归档']])
- assert.ok(helper.datasetNameError('TEST',[{...existing[0],state}]).includes(word))
+ assert.ok(helper.datasetNameError('TEST',[{...existing[0],state}],'tissue_semantic').includes(word))
 for(const labels of ['[]','a\na','[bad','，']) assert.ok(checkDraft({labels}).issues.labels)
 for(const task of ['segmentation','instance']) assert.ok(checkDraft({task,labels:''}).issues.labels)
 assert.ok(checkDraft({kind:'tumor_heatmap'}).issues.labels)

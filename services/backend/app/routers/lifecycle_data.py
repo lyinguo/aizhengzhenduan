@@ -137,7 +137,7 @@ def listing(db: DB, user: Admin, compact: bool = False):
 def create_draft(body,db,user):
     if body.kind not in KINDS:raise AppError('INVALID_CATEGORY','只能使用现有功能类别',422)
     info=metadata_for(body)
-    row=Dataset(name=checked_name(db,body.name),description=body.description,task_type=KINDS[body.kind],state='pending',source='upload',created_by=user.id)
+    row=Dataset(name=checked_name(db,body.name,kind=body.kind),description=body.description,task_type=KINDS[body.kind],state='pending',source='upload',created_by=user.id)
     db.add(row);db.flush();db.add(DatasetProfile(dataset_id=row.id,kind=body.kind,data_type=body.data_type,source_info=info,label_schema=body.label_schema))
     audit(db,user,'dataset.lifecycle.create',row.id)
     db.flush()

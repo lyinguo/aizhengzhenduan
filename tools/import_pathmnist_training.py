@@ -16,6 +16,7 @@ from sqlalchemy import select
 from app.core.db import SessionLocal
 from app.models.entities import Dataset, User
 from app.models.lifecycle import DatasetProfile, DatasetRevision
+from app.services.dataset_names import matching_dataset_id
 from app.routers.lifecycle_data import Create, audit, metadata_for
 from app.routers.lifecycle_training import training_data
 from app.services.dataset_versions import import_archive, make_revision
@@ -73,12 +74,12 @@ def convert(path, kind):
 def register(db, user, path, kind, preset):
     stream, classes, info = convert(path, kind)
     name = f"{TASKS[kind]} · PathMNIST+ 224"
-    previous = db.scalar(select(Dataset).where(Dataset.name == name))
-    if previous:
-        profile = db.get(DatasetProfile, previous.id)
+    previous_id = matching_dataset_id(db, name, kind)
+    if previous_id:
+        profile = db.get(DatasetProfile, previous_id)
         if not profile or profile.kind != kind or profile.source_info.get("subset_sha256") != info["subset_sha256"]:
             raise ValueError("同名数据已存在，拒绝覆盖")
-        revision = db.scalar(select(DatasetRevision).filter_by(dataset_id=previous.id, version="v1"))
+        revision = db.scalar(select(DatasetRevision).filter_by(dataset_id=previous_id, version="v1"))
     else:
         spec = Create(name=name, kind=kind, version="v1", label_schema=classes, source_info=info,
                       description="公开 H&E 图块。保留官方划分，患者独立性未核实。组织和肿瘤两任务共用原图，"

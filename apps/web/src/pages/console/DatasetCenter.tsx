@@ -174,6 +174,7 @@ function DatasetList() {
             <Field label="数据集名称" required>
               <input
                 aria-label={t('数据集名称')}
+                placeholder={t('同一任务内名称不能重复')}
                 {...field('name')}
                 maxLength={128}
                 value={name}
