@@ -41,10 +41,36 @@ def partitions(cols, rows, count):
             yield left, top, right - left, bottom - top
 
 
-def read_windows(cols, rows, block, count=None):
-    """Large partitions still use bounded reads. Do not resize or rephase patches."""
+SAMPLED = "sampled-grid-v1"
+
+
+def sampled_layout(width, height, native, count, input_size):
+    """Use a common slide-wide lattice, with up to 8x8 local scores per partition."""
+    # For large counts grow the sampling budget sublinearly. Limit the decoded
+    # core to half the network edge to take advantage of real WSI pyramid levels.
+    edge = min(256, max(16, int(input_size) // 2))
+    budget = max(count, min(64 * count, 192 * math.sqrt(count)))
+    ideal = max(math.sqrt(width * height / budget), max(width, height) / budget)
+    # Round near a pyramid scale up, including scanners with a fractional level ratio.
+    step = max(int(native), math.ceil(ideal), math.floor(ideal / edge + .5) * edge + 1)
+    while math.ceil(width / step) * math.ceil(height / step) < count:
+        step = max(int(native), step // 2)
+        if step == native:
+            break
+    return step, edge
+
+
+def window_plan(cols, rows, block, count=None):
+    """Keep the parent partition index even when bounded reads split a large region."""
     regions = partitions(cols, rows, count) if count else [(0, 0, cols, rows)]
-    for left, top, width, height in regions:
+    index = 0
+    for parent, (left, top, width, height) in enumerate(regions):
         for y in range(top, top + height, block):
             for x in range(left, left + width, block):
-                yield x, y, min(block, left + width - x), min(block, top + height - y)
+                yield (parent if count else index), (x, y, min(block, left + width - x), min(block, top + height - y))
+                index += 1
+
+
+def read_windows(cols, rows, block, count=None):
+    for _, window in window_plan(cols, rows, block, count):
+        yield window

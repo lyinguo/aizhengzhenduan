@@ -34,7 +34,18 @@ def analysis_error_message(job: Job) -> str | None:
     return message
 
 
+def progress_units(job: Job) -> tuple[int, int]:
+    # Historical classifiers recorded scheduler batches; the published result
+    # knows the exact number of partitions even for a partial last batch.
+    if job.state == "succeeded" and job.kind in {"tissue_semantic", "tumor_heatmap"}:
+        parts = (job.result_json or {}).get("partition_count")
+        if type(parts) is int and parts > 0:
+            return parts, parts
+    return job.done_units, job.total_units
+
+
 def job_brief(job: Job) -> dict:
+    done, total = progress_units(job)
     return {
         "id": job.id,
         "project_id": job.project_id,
@@ -47,8 +58,8 @@ def job_brief(job: Job) -> dict:
                               and job.lease_until and job.lease_until + LEASE_GRACE <= utcnow()),
         "phase": job.phase,
         "attempt": job.attempt,
-        "done_units": job.done_units,
-        "total_units": job.total_units,
+        "done_units": done,
+        "total_units": total,
         "requested_device": job.requested_device,
         "actual_device": job.actual_device_json,
         "algorithm_version": algorithm_version(job),

@@ -203,8 +203,10 @@ def create_job(
 
     scope = _resolve_scope(db, slide, payload.scope)
     from app.services.analysis import overview
+    from app.services.analysis.semantic_grid import SAMPLED
     quick = payload.params.get("partition_mode") == overview.MODE
-    if "partition_mode" in payload.params and (not quick or "partition_count" not in payload.params
+    sampled = payload.kind in NEEDS_CLASSIFIER and payload.params.get("partition_mode") == SAMPLED
+    if "partition_mode" in payload.params and (not (quick or sampled) or "partition_count" not in payload.params
             or payload.params.get("nuclei_adaptive") or payload.params.get("lung_adaptive")):
         raise AppError("INVALID_PARAMETER", "快速概览需要独立的整片分片数量，不能叠加其他下采样", 422)
     adaptive_nuclei = payload.params.pop("nuclei_adaptive", False)
@@ -334,6 +336,8 @@ def create_job(
         count = payload.params["partition_count"]
         if count > maximum:
             raise AppError("INVALID_PARAMETER", f"当前图片最多可分为 {maximum} 片", 422)
+        if sampled and count >= recommended:
+            raise AppError("INVALID_PARAMETER", "多点采样仅用于少于推荐片数的整片分析", 422)
         if not quick and count == recommended:
             # Preserve old request hashes and the default block layout.
             payload.params.pop("partition_count")

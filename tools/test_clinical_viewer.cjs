@@ -229,6 +229,12 @@ if(process.env.LIVE_MODEL_BINDINGS){
 }
 console.log('PASS: five fixed primary tabs, version-only selection, explicit whole-slide/version submission, busy progress and cancellation')
 
+const slide576={width:129479,height:70141}
+assert.equal(logic.classifierGrid(slide576).recommended,576)
+assert.equal(geometry.overlayDisplayWidth({type:'classes',width:253,height:137,downsample:512},slide576),253*512)
+const grid8=logic.sampledGrid(slide576,512,8,224)
+assert.deepEqual([grid8.cols,grid8.rows,grid8.ds],[31,17,4257])
+assert.equal(logic.partitionLines(grid8,8).match(/M/g).length,7)
 for (const kindName of ['tissue_semantic','tumor_heatmap']){
  slots=[]
  const config={...kind,kind:kindName,current_model:{model_version_id:'installed-1'},model_versions:[{...kind.model_versions[0],patch_size_level0:64}]}
@@ -243,6 +249,15 @@ for (const kindName of ['tissue_semantic','tumor_heatmap']){
  field().props.onChange({target:{value:'105'}})
  launch().props.onClick()
  assert.equal(submissions.at(-1).params.partition_count,105)
+ assert.equal(submissions.at(-1).params.partition_mode,'sampled-grid-v1')
+ const method=()=>panel().find(e=>e.props['aria-label']==='识别方式')
+ assert.equal(method().props.value,'sampled')
+ method().props.onChange({target:{value:'native'}})
+ launch().props.onClick()
+ assert.equal(submissions.at(-1).params.partition_mode,undefined)
+ assert.equal(submissions.at(-1).params.partition_count,105)
+ method().props.onChange({target:{value:'quick'}})
+ launch().props.onClick()
  assert.equal(submissions.at(-1).params.partition_mode,'overview-v1')
  panel().find(e=>e.type==='button'&&e.props.children[0]==='使用推荐值').props.onClick()
  launch().props.onClick()

@@ -37,7 +37,7 @@ def try_lock(handle):
     return True
 
 
-def process(ctx, count, predict, fingerprint):
+def process(ctx, count, predict, fingerprint, *, completed=None):
     root = ctx.artifact_dir / "blocks"
     marker = root / "active"
     helper = getattr(ctx, "assisting", False)
@@ -78,7 +78,10 @@ def process(ctx, count, predict, fingerprint):
                                           separators=(",", ":"), allow_nan=False)
                             tmp.replace(path)
                 if not helper:
-                    ctx.report("compute", count - len(pending) + offset + 1 - len(retry), count)
+                    if completed is not None:
+                        completed(i)
+                    else:
+                        ctx.report("compute", count - len(pending) + offset + 1 - len(retry), count)
             if helper:
                 return
             pending = retry

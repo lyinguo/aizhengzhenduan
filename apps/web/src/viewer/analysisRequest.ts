@@ -127,6 +127,17 @@ export function classifierGrid(slide: Pick<ViewerSlide, 'width'|'height'>, patch
   return { cols, rows, ds, block, recommended, maximum: Math.min(cols * rows, Math.max(65536, recommended)) }
 }
 
+/** Match semantic_grid.sampled_layout. The model classifies local patches, not entire partitions. */
+export function sampledGrid(slide: Pick<ViewerSlide,'width'|'height'>, native: number, count: number, inputSize = 224) {
+  const {width,height} = slide
+  const edge = Math.min(256, Math.max(16, Math.floor((inputSize || 224)/2)))
+  const budget = Math.max(count, Math.min(64*count, 192*Math.sqrt(count)))
+  const ideal = Math.max(Math.sqrt(width * height / budget), Math.max(width,height) / budget)
+  let ds = Math.max(native, Math.ceil(ideal), Math.round(ideal / edge) * edge + 1)
+  while (ds > native && Math.ceil(width/ds)*Math.ceil(height/ds) < count) ds = Math.max(native, Math.floor(ds/2))
+  return { cols:Math.ceil(width/ds), rows:Math.ceil(height/ds), ds, block:8, recommended:0, maximum:65536 }
+}
+
 // Match the worker's rounding of half-pixels (Python rounds ties to even).
 function roundPixel(value: number) {
   const floor = Math.floor(value)

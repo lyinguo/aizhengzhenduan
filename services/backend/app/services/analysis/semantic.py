@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
+from collections import Counter
 import math
 import time
 
@@ -23,7 +24,7 @@ from app.services.analysis.base import (
     roi_mask_grid,
     write_json,
 )
-from app.services.analysis.semantic_grid import choose_downsample, dimensions, limits, read_windows
+from app.services.analysis.semantic_grid import SAMPLED, choose_downsample, dimensions, limits, sampled_layout, window_plan
 from app.services.model_zoo import ClassifierBundle
 from app.services.synthetic import CLASS_COLORS
 from app.services.slide_io import get_reader
@@ -72,7 +73,25 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
     count = ctx.params.get("partition_count")
     if count is not None and (ctx.roi or type(count) is not int or not 1 <= count <= maximum):
         raise ValueError("无效的整片分片数量")
-    windows = list(read_windows(grid_w, grid_h, block, count))
+    sampled = ctx.params.get("partition_mode") == SAMPLED
+    native = int(ds)
+    if sampled:
+        if not count or count >= recommended:
+            raise ValueError("多点采样需要小于推荐值的整片分片数量")
+        ds, edge = sampled_layout(ctx.width0, ctx.height0, native, count, bundle.input_size)
+        edge = min(edge, ds)
+        grid_w, grid_h, block = math.ceil(ctx.width0 / ds), math.ceil(ctx.height0 / ds), 8
+    parents, windows = zip(*window_plan(grid_w, grid_h, block, count))
+    outstanding = Counter(parents)
+    total_parts = len(outstanding)
+
+    def finish_window(index):
+        # GPU peers can finish out of order. Only count a fully committed partition.
+        parent = parents[index]
+        outstanding[parent] -= 1
+        if not outstanding[parent]:
+            del outstanding[parent]
+            ctx.report("compute", total_parts - len(outstanding), total_parts)
     bounds = roi_bounds(ctx.roi, ctx.width0, ctx.height0)
     valid = roi_mask_grid(ctx.roi, grid_w, grid_h, ds, bounds)
     if not valid.any():
@@ -89,6 +108,29 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
     def prepare(gx: int, gy: int, w: int, h: int):
         if ctx.cancelled():
             raise RuntimeError("CANCELLED")
+        if sampled:
+            # Read one additional cell at each edge, also across partition boundaries.
+            # Each local score owns its center cell only. Empty cores stay transparent.
+            from .overview import read_input
+            box = ((gx-1)*ds, (gy-1)*ds, (gx+w+1)*ds, (gy+h+1)*ds)
+            rgb, _ = read_input(reader, box, (max(w, h) + 2) * edge, ctx.cancelled)
+            if rgb.shape[:2] != ((h+2)*edge, (w+2)*edge):
+                raise RuntimeError("局部采样尺寸不匹配")
+            margin = edge // 8
+            # Exclude reader padding on partial outer cells. An off-slide white
+            # center must never decide the label of a narrow strip of tissue.
+            left, top = (edge if gx == 0 else 0), (edge if gy == 0 else 0)
+            right = math.ceil(ctx.width0 * edge / ds) - (gx-1)*edge
+            bottom = math.ceil(ctx.height0 * edge / ds) - (gy-1)*edge
+            images, positions = [], []
+            for y in range(h):
+                for x in range(w):
+                    ox, oy = (x+1)*edge, (y+1)*edge
+                    if not _is_background(rgb[oy:min(oy+edge,bottom), ox:min(ox+edge,right)]):
+                        images.append(rgb[max(top,oy-margin):min(bottom,oy+edge+margin),
+                                          max(left,ox-margin):min(right,ox+edge+margin)])
+                        positions.append((gy+y, gx+x))
+            return images, positions
         ys, xs = np.nonzero(valid[gy : gy + h, gx : gx + w])
         if not len(xs):
             return [], []
@@ -137,10 +179,15 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
                                   for (y,x), k, p in zip(coords, probs.argmax(axis=1)+1, probs[:,positive_idx-1]))
             return output
 
+        def finish_group(index):
+            for window in range(index * 4, min(index * 4 + 4, total_blocks)):
+                finish_window(window)
+
         groups = math.ceil(total_blocks / 4)
         with ThreadPoolExecutor(max_workers=1) as io:
             cooperative.process(ctx, groups, predict_group,
-                                [mode, labels, model_info.get("weights_sha256"), grid_w, grid_h, ds, positive_idx, count])
+                                [mode, labels, model_info.get("weights_sha256"), grid_w, grid_h, ds, positive_idx, count,
+                                 SAMPLED if sampled else None], completed=finish_group)
         if ctx.assisting:
             return
         root = ctx.artifact_dir / "blocks"
@@ -173,9 +220,12 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
                 for (py, px), cls_idx, prob in zip(coords, pred, probs):
                     class_grid[py, px] = int(cls_idx)
                     prob_grid[py, px] = int(round(float(prob[positive_idx - 1]) * 255))
-            ctx.report("compute", done_blocks + 1, total_blocks)
+            finish_window(done_blocks)
 
-    writer = OverlayWriter(ctx.artifact_dir, grid_w, grid_h, int(round(math.log2(ds))))
+    if outstanding:
+        raise RuntimeError("分片未完整处理")
+    level = math.ceil(math.log2(max(grid_w, grid_h))) if sampled else int(round(math.log2(ds)))
+    writer = OverlayWriter(ctx.artifact_dir, grid_w, grid_h, level)
     legend = [
         {"key": str(i + 1), "label": label, "color": _color_for(label, i)}
         for i, label in enumerate(labels)
@@ -185,7 +235,7 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
         overlay = writer.manifest(
             {
                 "type": "heatmap",
-                "analysis_level": int(round(math.log2(ds))),
+                "analysis_level": level,
                 "downsample": ds,
                 "ramp": [[0, "#00FFFFFF"], [64, "#1E88E5"], [160, "#FDD835"], [255, "#D64550"]],
                 "legend": legend,
@@ -198,7 +248,7 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
         overlay = writer.manifest(
             {
                 "type": "classes",
-                "analysis_level": int(round(math.log2(ds))),
+                "analysis_level": level,
                 "downsample": ds,
                 "palette": {str(i + 1): _color_for(label, i) for i, label in enumerate(labels)},
                 "legend": legend,
@@ -225,7 +275,7 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
 
     summary = {
         "kind": "tumor_heatmap" if mode == "heatmap" else "tissue_semantic",
-        "algorithm_version": f"patch_classifier@{ALGORITHM_VERSION}",
+        "algorithm_version": f"patch_classifier@{SAMPLED if sampled else ALGORITHM_VERSION}",
         "result_name": "肿瘤分布热图" if mode == "heatmap" else "组织语义分割",
         "slide_id": ctx.slide_id,
         "scope": ctx.roi or {"type": "whole_slide"},
@@ -247,6 +297,10 @@ def run(ctx: AnalysisContext, mode: str = "classes") -> AnalysisResult:
     if not ctx.roi:
         summary["partition_count"] = count or recommended
         summary["read_windows"] = total_blocks
+    if sampled:
+        summary["sampling"] = dict(mode=SAMPLED, native_step=native, step=ds, core_pixels=edge,
+                                   margin_pixels=edge // 8, model_inputs=tissue_cells)
+        summary["note"] = "按整片网格多点降采样，邻域重叠，每格只计一次。细节请用原尺度或 ROI 复核。"
     if gpu_blocks:
         summary["gpu_blocks"] = gpu_blocks
     if (model_info.get("training_data") or {}).get("demo_only"):

@@ -4,6 +4,13 @@ export function isRasterOverlay(overlay: OverlayManifest | null | undefined): bo
   return overlay?.type === 'rgb' || overlay?.type === 'image'
 }
 
+/** Preserve actual cell spacing. The final partial cell is clipped, never stretched to fit. */
+export function overlayDisplayWidth(overlay: OverlayManifest, slide: Pick<ViewerSlide,'width'|'height'>) {
+  const ds = overlay.downsample || 1
+  const aligned = overlay.width === Math.ceil(slide.width / ds) && overlay.height === Math.ceil(slide.height / ds)
+  return aligned || isRasterOverlay(overlay) || overlay.origin_x !== undefined ? overlay.width * ds : slide.width
+}
+
 /** Legacy pyramid dimensions can describe the canvas rather than the prediction. */
 export function stainCoverage(result: JobResult | null, slide: Pick<ViewerSlide, 'width' | 'height'> | null): { bounds: RoiRect; fraction: number; partial: boolean } | null {
   if (!slide || !result || !['virtual_shg', 'virtual_her2'].includes(result.kind) || !isRasterOverlay(result.overlay)) return null

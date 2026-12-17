@@ -19,7 +19,7 @@ import { createBaseTileSource, createOverlayTileSource } from './tileSources'
 import { isNucleiVector, isSimilarVector } from './types'
 import { viewportStore } from './viewportStore'
 import { formatMagnification } from './format'
-import { isRasterOverlay, partialStainBounds, resultClipBounds } from './overlayGeometry'
+import { isRasterOverlay, overlayDisplayWidth, partialStainBounds, resultClipBounds } from './overlayGeometry'
 import type {
   AnnotationItem,
   JobResult,
@@ -208,7 +208,7 @@ export default function ViewerCanvas({
     let added: OpenSeadragon.TiledImage | null = null
     viewer.addTiledImage({
       tileSource: createOverlayTileSource(source, jobId, overlay, visibleClasses, intensityRange),
-      width: isRasterOverlay(overlay) || overlay.origin_x !== undefined ? overlay.width * (overlay.downsample || 1) : slide.width,
+      width: overlayDisplayWidth(overlay, slide),
       x: overlay.origin_x || 0,
       y: overlay.origin_y || 0,
       // 固定在原图之上、滑动对比层之下，避免切换模型时叠加层盖住左侧原图
@@ -243,7 +243,7 @@ export default function ViewerCanvas({
     }
     // 透明度由下面的 effect 单独更新，避免拖动滑块时重建图层
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewer, baseItem, source, slide.width, jobId, overlayKey, overlayVisible, classesKey, rangeKey])
+  }, [viewer, baseItem, source, slide.width, slide.height, jobId, overlayKey, overlayVisible, classesKey, rangeKey])
 
   useLayoutEffect(() => {
     nucleiOptions.current = {classes: visibleClasses, roi, compare, split}

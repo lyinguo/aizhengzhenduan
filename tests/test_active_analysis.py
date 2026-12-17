@@ -220,6 +220,17 @@ def test_partition_count_is_checked_against_actual_model_and_scope(monkeypatch):
                     assert fast.status_code == 202, fast.text
                     assert fast.json()["input"]["params"].items() >= params.items()
                 assert submit(1, kind, params={"partition_mode": "overview-v1"}).status_code == 422
+                assert submit(1, kind, params={"partition_mode":"sampled-grid-v1", "partition_count":1}).status_code == 422
+            slide.width0, slide.height0 = 129479, 70141
+            db.commit()
+            for kind in ("tissue_semantic", "tumor_heatmap"):
+                params = {"partition_mode":"sampled-grid-v1", "partition_count":8}
+                result = submit(8, kind, params=params)
+                assert result.status_code == 202, result.text
+                assert result.json()["input"]["params"].items() >= params.items()
+                assert submit(8, kind, params=params, scope={"type":"rect",
+                    "geometry":{"min_x":0,"min_y":0,"max_x":128,"max_y":128}}).status_code == 422
+            assert submit(8, "virtual_shg", params=params).status_code == 422
 
 
 def test_whole_stream_count_validation_and_reuse(tmp_path,monkeypatch):
