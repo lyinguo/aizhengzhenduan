@@ -61,7 +61,15 @@ const sharedCards=renderCards(items.map(item=>({...item,model_id:'shared'})),tru
 assert.match(sharedCards,/model-versions\?kind=tumor_heatmap/)
 assert.match(sharedCards,/model-versions\?kind=tissue_semantic/)
 assert.equal((consoleHtml.match(/ · 本地加载/g)||[]).length,5)
-assert.doesNotMatch(html,/本地加载|模型本地路径/)
+const groups = [...consoleHtml.matchAll(/<div role="group"[^>]*grid-cols-3[^>]*>(.*?)<\/div>/g)]
+assert.equal(groups.length,5)
+for (const [index,group] of groups.entries()) {
+  const controls=[...group[1].matchAll(/<(?:button|a)\b[^>]*class="([^"]+)"[^>]*>([^<]+)</g)]
+  assert.deepEqual(controls.map(m=>m[2]),['本地加载','微调训练','模型版本'])
+  assert.equal(new Set(controls.map(m=>m[1])).size,1)
+  for(const route of ['training','model-versions']) assert.ok(group[1].includes('/console/'+route+'?kind='+kinds[index]+'"'))
+}
+assert.doesNotMatch(html,/本地加载|模型本地路径|微调训练|\/console\/model-versions/)
 const renderBar=mode=>renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},
   React.createElement(InfoBar,{mode,slide:{name:'preset'},slideOptions:[]})))
 for (const mode of ['demo','project']) {

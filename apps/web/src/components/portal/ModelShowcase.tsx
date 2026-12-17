@@ -72,6 +72,8 @@ function SavedPreview({ id }: { id: string }) {
   </div>
 }
 
+const managementAction = 'inline-flex min-h-9 min-w-0 items-center justify-center rounded-lg border border-sand-300 bg-white px-1 py-2 text-center text-xs font-semibold leading-4 text-pine-700 transition-colors hover:border-pine-500 hover:bg-pine-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pine-600'
+
 export function ModelGrid({ items, manage = false }: { items: ModelCard[]; manage?: boolean }) {
   const [local, setLocal] = useState<ModelCard | null>(null)
   const [selected, setSelected] = useState<ModelCard | null>(null)
@@ -108,12 +110,13 @@ export function ModelGrid({ items, manage = false }: { items: ModelCard[]; manag
               className="inline-flex items-center gap-1.5 font-medium text-pine-700 after:absolute after:inset-0 after:rounded-2xl focus-visible:underline">
               {t(first.current ? '查看模型效果' : '查看历史效果')}<ArrowRight size={15} aria-hidden />
             </Link> : <span className="text-ink-400">{t('暂无演示结果')}</span>}
-            {manage ? <div className="relative z-10 flex flex-wrap gap-3">
-              <button type="button" aria-label={t(title) + ' · ' + t('本地加载')} className="text-xs font-semibold text-pine-700" onClick={() => setLocal(card)}>{t('本地加载')}</button>
-              <Link to={'/console/training?kind='+encodeURIComponent(card.kind)} className="text-xs font-semibold text-pine-700">{t('微调训练')}</Link>
-              <Link to={versions} className="relative z-10 text-xs text-ink-500 hover:text-pine-700">{t('模型版本')}</Link></div>
-              : null}
           </div>
+          {manage && <div role="group" aria-label={t(title)} className="relative z-10 mt-3 grid grid-cols-3 gap-2">
+            <button type="button" aria-label={t(title) + ' · ' + t('本地加载')} className={managementAction}
+              onClick={() => setLocal(card)}>{t('本地加载')}</button>
+            <Link to={'/console/training?kind=' + encodeURIComponent(card.kind)} className={managementAction}>{t('微调训练')}</Link>
+            <Link to={versions} className={managementAction}>{t('模型版本')}</Link>
+          </div>}
         </article>
       })}
     </div>
