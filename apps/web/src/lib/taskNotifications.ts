@@ -30,7 +30,7 @@ export interface TaskFeed {
   unread_count: number
   total: number
   active: TaskNotice[]
-  interrupted?: TaskNotice[]
+  interrupted?: (TaskNotice & {attempt: number; lease_until: string})[]
   items: TaskNotice[]
 }
 

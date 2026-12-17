@@ -122,6 +122,15 @@ export default function TaskNotifications() {
   const running = error ? 0 : feed?.running_count ?? feed?.active.filter(item => item.state === 'running').length ?? 0
   const interrupted = error ? [] : feed?.interrupted || []
   const openTask = () => { setOpen(false); refreshTaskNotifications() }
+  async function readInterruption(item: (typeof interrupted)[number]) {
+    setOpen(false)
+    try {
+      await api.post(`/notifications/jobs/${item.id}/interruption/read`, {
+        attempt: item.attempt, lease_until: item.lease_until,
+      })
+      refreshTaskNotifications()
+    } catch { pushToast(t('通知已读状态保存失败'), 'error') }
+  }
   async function read(item: TaskNotice) {
     setOpen(false)
     if (item.read_at || !['succeeded','failed','canceled'].includes(item.state)) return
@@ -178,7 +187,7 @@ export default function TaskNotifications() {
           <RemainingTime item={item} />
         </Link>)}
         {interrupted.length > 0 && <h3 className="my-2 text-xs font-semibold text-amber-700">{t('任务心跳已过期')}</h3>}
-        {interrupted.map(item => <Link key={item.id} to={taskDestination(item)} onClick={openTask}
+        {interrupted.map(item => <Link key={item.id} to={taskDestination(item)} onClick={() => void readInterruption(item)}
           className="mb-2 block rounded-xl bg-amber-50 p-3 text-xs text-amber-800">
           <span className="font-medium">{notificationTitle(item)}</span>
           {item.created_at && <p className="mt-1">{t('提交时间')} · {new Date(item.created_at).toLocaleString()}</p>}

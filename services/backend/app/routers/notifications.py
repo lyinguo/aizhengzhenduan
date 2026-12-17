@@ -21,7 +21,7 @@ from app.services.analysis_devices import live_analysis_gpus
 from app.services.gpu_admission import reported_limit
 from app.services.job_cancellation import LEASE_GRACE
 from app.services.jobview import analysis_error_message
-from app.models.entities import Job, JobAttempt, JobNotificationRead, Membership, Project, ShowcaseModel, User, utcnow
+from app.models.entities import Job, JobAttempt, JobInterruptionRead, JobNotificationRead, Membership, Project, ShowcaseModel, User, utcnow
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 ACTIVE = ("waiting_resources", "queued", "running", "cancel_requested")
@@ -102,7 +102,9 @@ def inbox(db: Annotated[Session, Depends(get_db)], user: Annotated[User, Depends
     # A worker can own one analysis. Helping with tiles never adds a job.
     counts = dict(db.execute(active.with_only_columns(Job.state, func.count()).group_by(Job.state)).all())
     capacity = reported_limit(list(live_analysis_gpus(db)))
-    interrupted = base.where(stalled)
+    interrupted = base.where(stalled, ~exists(select(JobInterruptionRead.job_id).where(
+        JobInterruptionRead.user_id == user.id, JobInterruptionRead.job_id == Job.id,
+        JobInterruptionRead.attempt == Job.attempt, JobInterruptionRead.lease_until == Job.lease_until)))
     completed = base.where(Job.state.in_(TERMINAL))
     unread = completed.where(~exists(select(JobNotificationRead.job_id).where(
         JobNotificationRead.job_id == Job.id, JobNotificationRead.user_id == user.id)))
@@ -128,7 +130,8 @@ def inbox(db: Annotated[Session, Depends(get_db)], user: Annotated[User, Depends
             "active_count": sum(counts.values()), "unread_count": count(db, unread),
             "gpu_worker_limit": capacity, "running_count": counts.get("running", 0),
             "queued_count": counts.get("queued", 0), "total": count(db, completed),
-            "interrupted": [{**notice(job), "lease_expired": True}
+            "interrupted": [{**notice(job), "lease_expired": True,
+                             "attempt": job.attempt, "lease_until": timestamp(job.lease_until)}
                             for job in stalled_rows],
             "items": [notice(job, read_at) for job, read_at in rows],
             "active": [{**notice(job),
@@ -142,15 +145,42 @@ def mark(db, user_id, ids):
     if not ids:
         return
     values = [{"user_id": user_id, "job_id": key, "read_at": utcnow()} for key in ids]
+    save_receipts(db, JobNotificationRead, values)
+
+
+def save_receipts(db, model, values):
     if db.bind.dialect.name == "mysql":
         from sqlalchemy.dialects.mysql import insert
-        statement = insert(JobNotificationRead).values(values)
-        statement = statement.on_duplicate_key_update(read_at=JobNotificationRead.read_at)
+        statement = insert(model).values(values)
+        statement = statement.on_duplicate_key_update(read_at=model.read_at)
     else:
         from sqlalchemy.dialects.sqlite import insert
-        statement = insert(JobNotificationRead).values(values).on_conflict_do_nothing()
+        statement = insert(model).values(values).on_conflict_do_nothing()
     db.execute(statement)
     db.commit()
+
+
+class Interruption(BaseModel):
+    attempt: int
+    lease_until: datetime
+
+
+@router.post("/jobs/{job_id}/interruption/read")
+def read_interruption(job_id: str, body: Interruption, db: Annotated[Session, Depends(get_db)],
+                      user: Annotated[User, Depends(get_current_user)]):
+    job = db.scalar(owned_jobs(user).where(Job.id == job_id))
+    if not job:
+        raise AppError("NOT_FOUND", "任务不存在或无访问权限", 404)
+    until = body.lease_until
+    if until.tzinfo:
+        until = until.astimezone(timezone.utc).replace(tzinfo=None)
+    # A stale tab must not silence a newer interruption or a finished job.
+    if (job.state == "running" and job.attempt == body.attempt and job.lease_until == until
+            and until <= utcnow() - LEASE_GRACE):
+        save_receipts(db, JobInterruptionRead, [{
+            "user_id": user.id, "job_id": job.id, "attempt": body.attempt, "lease_until": until,
+        }])
+    return {"ok": True}
 
 
 class ReadAll(BaseModel):

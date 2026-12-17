@@ -261,6 +261,50 @@ def test_expired_run_does_not_masquerade_as_live_or_hide_new_attempt(context, mo
     assert feed['active_count'] == 2 and feed['interrupted'] == []
 
 
+def test_read_interruption_is_scoped_to_the_seen_lease_and_preserves_completion(context):
+    c = context
+    job = c.running
+    job.attempt = 1
+    job.lease_until = utcnow() - timedelta(hours=1)
+    job.done_units, job.total_units = 244, 576
+    c.db.commit()
+    url = f"/notifications/jobs/{job.id}/interruption/read"
+
+    def feed():
+        return c.client.get("/notifications/jobs").json()
+
+    initial = feed()
+    item, = initial["interrupted"]
+    receipt = {k: item[k] for k in ("lease_until", "attempt")}
+    assert c.client.post(url, json={}).status_code == 422
+    c.actor["user"] = c.other
+    assert c.client.post(url, json=receipt).status_code == 404
+    c.actor["user"] = c.owner
+    for _ in range(2):
+        assert c.client.post(url, json=receipt).status_code == 200
+    c.db.expire_all()
+    assert not feed()["interrupted"]
+    assert feed()["unread_count"] == initial["unread_count"]
+    assert (job.state, job.done_units, job.total_units) == ("running", 244, 576)
+    assert c.db.scalar(select(JobNotificationRead).where(JobNotificationRead.job_id == job.id)) is None
+    # Both a renewed lease in this attempt and a subsequent attempt must reappear.
+    job.lease_until += timedelta(minutes=1)
+    c.db.commit()
+    assert c.client.post(url, json=receipt).status_code == 200
+    assert feed()["interrupted"][0]["lease_until"] != receipt["lease_until"]
+    job.lease_until -= timedelta(minutes=1)
+    job.attempt += 1
+    c.db.commit()
+    assert feed()["interrupted"][0]["attempt"] == 2
+    job.state = "succeeded"
+    job.finished_at = utcnow()
+    c.db.commit()
+    assert c.client.post(url, json=receipt).status_code == 200
+    result = feed()
+    assert result["unread_count"] == initial["unread_count"] + 1
+    assert next(row for row in result["items"] if row["id"] == job.id)["read_at"] is None
+
+
 def test_notifications_route_to_exact_job_not_an_unrelated_default_tab(context):
     c = context
     for kind in sorted(notifications.VIEWER_KINDS):
