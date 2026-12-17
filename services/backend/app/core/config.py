@@ -63,7 +63,10 @@ class Settings(BaseSettings):
     report_llm_weights_sha256: str = ""
     report_llm_timeout_seconds: int = 240
     report_llm_max_tokens: int = 1800
-    report_retention_hours: int = 24
+    translation_cache_hours: int = 24
+    report_llm_stream: bool = False
+    report_llm_deadline_seconds: int = 1800
+    report_llm_min_available_mib: int = 3584
     report_max_per_hour: int = 10
 
     # Explicitly opt in only for the noncommercial research scope of these weights.

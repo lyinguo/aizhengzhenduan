@@ -11,6 +11,7 @@ from app.services import generative
 @pytest.fixture
 def provider(monkeypatch):
     settings = get_settings()
+    monkeypatch.setattr(settings, "report_llm_stream", False)
     monkeypatch.setattr(settings, "report_llm_base_url", "http://local-model/v1")
     monkeypatch.setattr(settings, "report_llm_model", "test-model")
     monkeypatch.setattr(settings, "report_llm_local", True)
@@ -82,6 +83,56 @@ def test_unreachable_model_is_an_explicit_failure(provider, monkeypatch):
     with pytest.raises(generative.ReportGenerationError, match="REPORT_MODEL_UNAVAILABLE") as error:
         generative.generate_report(*arguments())
     assert "private transport detail" not in str(error.value)
+
+
+def stream_response(monkeypatch, finish="stop"):
+    from contextlib import contextmanager
+
+    @contextmanager
+    def stream(method, url, **kwargs):
+        assert method == "POST" and kwargs["json"]["stream_options"]["include_usage"]
+        message = response()["choices"][0]["message"]["content"]
+        rows = [{"id": "stream-id", "model": "local", "choices": [{
+            "delta": {"content": part}, "finish_reason": reason}]}
+            for part, reason in [(message[:40], None), (message[40:], finish)]]
+        rows.append({"choices": [], "usage": {"completion_tokens": 42}})
+        text = "\n\n".join("data: " + json.dumps(row) for row in rows) + "\n\ndata: [DONE]\n"
+        yield httpx.Response(200, text=text, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(generative.httpx, "stream", stream)
+
+
+def test_stream_keeps_reading_past_original_timeout_and_validates(provider, monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr(provider, "report_llm_stream", True)
+    monkeypatch.setattr(provider, "report_llm_timeout_seconds", 600)
+    stream_response(monkeypatch)
+    times = iter([0, 0, 0, 400, 500, 700])
+    monkeypatch.setattr(generative, "time", SimpleNamespace(monotonic=lambda: next(times, 701)))
+    counts = []
+    result = generative.generate_report(*arguments(), on_progress=counts.append)
+    assert counts[0] == 40 and counts[1] > counts[0]
+    trace = result["provenance"]
+    assert trace["usage"]["completion_tokens"] == 42 and trace["response_id"] == "stream-id"
+    assert trace["elapsed_seconds"] > 600
+
+
+@pytest.mark.parametrize("finish", ["length", None])
+def test_unfinished_stream_cannot_publish(provider, monkeypatch, finish):
+    monkeypatch.setattr(provider, "report_llm_stream", True)
+    stream_response(monkeypatch, finish)
+    with pytest.raises(generative.ReportGenerationError, match="REPORT_MODEL_TRUNCATED"):
+        generative.generate_report(*arguments())
+
+
+def test_stream_deadline(provider, monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr(provider, "report_llm_stream", True)
+    stream_response(monkeypatch)
+    times = iter([0, 0, 0, 1900])
+    monkeypatch.setattr(generative, "time", SimpleNamespace(monotonic=lambda: next(times)))
+    with pytest.raises(generative.ReportGenerationError, match="REPORT_MODEL_TIMEOUT"):
+        generative.generate_report(*arguments())
 
 
 def test_missing_configuration_cannot_claim_generation(provider, monkeypatch):

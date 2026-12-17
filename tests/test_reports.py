@@ -176,17 +176,78 @@ def test_other_browser_cannot_read_or_export_reports(report_app):
     assert second.get("/api/v1/reports", params={"slide_id": slide_id}).json()["items"] == []
 
 
-def test_report_expiration_is_enforced_for_all_paths(report_app):
+def test_local_generation_defers_before_loading_when_host_memory_is_low(report_app, monkeypatch):
+    from types import SimpleNamespace
+    app, _, slide_id, job_id = report_app
+    client = TestClient(app)
+    report_id = create(client, slide_id, job_id).json()["id"]
+    url = f"/api/v1/reports/{report_id}"
+    settings = get_settings()
+    monkeypatch.setattr(settings, "report_llm_local", True)
+    monkeypatch.setattr(settings, "report_llm_model", "qa")
+    monkeypatch.setattr(settings, "report_llm_base_url", "http://local-model")
+    monkeypatch.setattr(settings, "report_llm_min_available_mib", 3584)
+    ram = SimpleNamespace(available=2700 * 1024**2)
+    monkeypatch.setattr(report_service.psutil, "virtual_memory", lambda: ram)
+    assert report_service.process_report(report_id) is False
+    waiting = client.get(url).json()
+    assert waiting["state"] == "queued" and waiting["progress"]["stage"] == "memory"
+    assert waiting["result"] is None
+    ram.available = 4000 * 1024**2
+    calls = []
+    def check_invocation(*args, **kwargs):
+        calls.append(client.get(url).json()["progress"]["stage"])
+        raise report_service.ReportGenerationError("test termination")
+    monkeypatch.setattr(report_service, "generate_report", check_invocation)
+    report_service.process_report(report_id)
+    assert calls == ["narrative"]
+
+
+def test_old_report_retained_until_owner_deletes_it(report_app):
     app, sessions, slide_id, job_id = report_app
     client = TestClient(app)
     report_id = create(client, slide_id, job_id).json()["id"]
+    url = f"/api/v1/reports/{report_id}"
+    assert client.delete(url).status_code == 409
     with sessions() as db:
         row = db.get(AnalysisReport, report_id)
-        row.expires_at = utcnow() - timedelta(seconds=1)
+        row.created_at = utcnow() - timedelta(days=30)
+        row.expires_at = utcnow() - timedelta(days=29)
         db.commit()
+    report_service.process_report(report_id)
+    assert TestClient(app).delete(url).status_code == 404
+    assert client.get(url).json()["expires_at"] is None
+    assert client.get(url + "/export").status_code == 200
+    assert client.get(url + "/evidence/0.png").status_code == 200
+    assert client.get("/api/v1/reports", params={"slide_id": slide_id}).json()["items"][0]["id"] == report_id
+    assert client.delete(url).status_code == 200
+    assert not report_service.report_directory(report_id).exists()
+    assert client.delete(url).status_code == 404
     assert client.get(f"/api/v1/reports/{report_id}").status_code == 404
     assert client.get(f"/api/v1/reports/{report_id}/export").status_code == 404
     assert client.get("/api/v1/reports", params={"slide_id": slide_id}).json()["items"] == []
+
+
+def test_report_history_pagination_and_deletion_preserve_budget(report_app, monkeypatch):
+    app, sessions, slide_id, job_id = report_app
+    client = TestClient(app)
+    monkeypatch.setattr(get_settings(), "report_max_per_hour", 2)
+    first, second = [create(client, slide_id, job_id, clinical_context="private").json()["id"] for _ in range(2)]
+    params = {"slide_id": slide_id, "limit": 1}
+    page = client.get("/api/v1/reports", params=params).json()
+    assert page["next_offset"] == 1 and page["retention_hours"] is None
+    last = client.get("/api/v1/reports", params={**params, "offset": 1}).json()
+    assert last["next_offset"] is None
+    assert {page["items"][0]["id"], last["items"][0]["id"]} == {first, second}
+    report_service.process_report(second)
+    url = f"/api/v1/reports/{second}"
+    assert client.delete(url).status_code == 200
+    assert client.get(url).status_code == 404
+    assert create(client, slide_id, job_id).status_code == 429
+    with sessions() as db:
+        marker = db.get(AnalysisReport, second)
+        assert not (marker.slide_id or marker.job_ids_json or marker.result_json or marker.clinical_context)
+        assert db.get(Job, job_id).state == "succeeded"
 
 
 def test_unpublished_slide_loses_public_report_access(report_app):

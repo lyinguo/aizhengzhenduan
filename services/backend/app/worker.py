@@ -635,7 +635,12 @@ class WorkerLoop:
                                           .order_by(AnalysisReport.created_at).limit(1))
                 if report_id:
                     from app.services.reports import process_report
-                    process_report(report_id)
+                    if process_report(report_id) is False:
+                        if time.monotonic() - last_heartbeat > 10:
+                            with SessionLocal() as db:
+                                self.heartbeat(db)
+                            last_heartbeat = time.monotonic()
+                        time.sleep(self.poll)
                     continue
                 from app.services.lifecycle_evaluation import process_next_evaluation
                 from app.services import training_queue

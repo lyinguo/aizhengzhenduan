@@ -16,6 +16,7 @@ from pathlib import Path
 from uuid import UUID
 
 import numpy as np
+import psutil
 from PIL import Image, ImageDraw
 from sqlalchemy import select
 
@@ -106,16 +107,23 @@ def _rule_narrative(interpretation: dict) -> str:
     return "\n\n".join(sections)
 
 
-def process_report(report_id: str) -> None:
+def process_report(report_id: str) -> bool | None:
     """Called by the existing worker; row locking prevents duplicate processing."""
     with SessionLocal() as db:
         report = db.scalar(select(AnalysisReport).where(AnalysisReport.id == report_id).with_for_update(skip_locked=True))
         if not report or report.state != "queued":
             return
-        if report.expires_at <= utcnow():
-            report.state = "expired"
-            db.commit()
-            return
+        settings = get_settings()
+        if settings.report_llm_local and settings.report_llm_base_url and settings.report_llm_model:
+            minimum = settings.report_llm_min_available_mib
+            if minimum and psutil.virtual_memory().available < minimum * 1024**2:
+                waiting = {"progress": {"stage": "memory", "done": 0, "total": 0}}
+                if report.result_json != waiting:
+                    report.result_json = waiting
+                    db.commit()
+                # Let the worker release its DB session before sleeping. No model
+                # request has been sent and the generation deadline has not begun.
+                return False
         def progress(stage: str, done: int = 0, total: int = 0) -> None:
             # No draft or clinical data is exposed while the job is running.
             report.result_json = {"progress": {"stage": stage, "done": done, "total": total}}
@@ -135,11 +143,15 @@ def process_report(report_id: str) -> None:
             narrative = _rule_narrative(interpretation)
             engine = "rule-based-v1"
             generated = {}
-            settings = get_settings()
             if settings.report_llm_base_url and settings.report_llm_model:
                 progress("narrative")
+                def writing(count):
+                    stage = report.result_json["progress"]["stage"]
+                    report.result_json = {"progress": {"stage": stage, "done": 0, "total": 0, "characters": count}}
+                    db.commit()
+
                 generated = generate_report(interpretation, summaries, report.scope_json, report.clinical_context,
-                                            on_retry=lambda: progress("revising"))
+                                            on_retry=lambda: progress("revising"), on_progress=writing)
                 narrative, engine = generated["narrative"], generated["engine"]
             covered = {summary["job_id"] for summary in summaries if not summary.get("statistics_unavailable")}
             image_jobs = [job for job in jobs if job.id in covered and

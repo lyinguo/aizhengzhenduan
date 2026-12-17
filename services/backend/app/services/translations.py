@@ -252,7 +252,7 @@ def translate(db, owner, text, target, *, purpose=None):
             row = TextTranslation(owner_key=owner, source_sha256=digest, target_language=target, pipeline_sha256=pipeline)
             db.add(row)
         row.source_text, row.translated_text, row.provenance_json = text, value, provenance
-        row.created_at = utcnow(); row.expires_at = utcnow() + timedelta(hours=get_settings().report_retention_hours)
+        row.created_at = utcnow(); row.expires_at = utcnow() + timedelta(hours=get_settings().translation_cache_hours)
         db.commit(); db.refresh(row)
         return {"text": value, "provenance": provenance, "cached": False, "cache_id": row.id}
 

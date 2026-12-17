@@ -1,7 +1,8 @@
 """Owner-isolated research reports for public demos and authorized projects."""
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
+import shutil
 import hashlib
 import hmac
 import secrets
@@ -9,7 +10,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -43,8 +44,8 @@ def _owner(request: Request, response: Response, user: User | None) -> str:
         session = request.cookies.get(COOKIE, "")
         if not (32 <= len(session) <= 128 and all(c.isalnum() or c in "_-" for c in session)):
             session = secrets.token_urlsafe(32)
-            response.set_cookie(COOKIE, session, max_age=24 * 3600, httponly=True,
-                                secure=request.url.scheme == "https", samesite="lax")
+        response.set_cookie(COOKIE, session, max_age=365 * 24 * 3600, httponly=True,
+                            secure=request.url.scheme == "https", samesite="lax")
         identity = "session:" + session
     return hmac.new(get_settings().app_secret.encode(), identity.encode(), hashlib.sha256).hexdigest()
 
@@ -70,10 +71,10 @@ def _public_ids(db, slide, user):
 
 def _payload(report: AnalysisReport, detail: bool = False) -> dict:
     data = {"id": report.id, "slide_id": report.slide_id, "state": report.state, "scope": report.scope_json,
-            "created_at": report.created_at.isoformat() + "Z", "expires_at": report.expires_at.isoformat() + "Z",
+            "created_at": report.created_at.isoformat() + "Z", "expires_at": None,
             "error_message": report.error_message,
             "elapsed_seconds": max(0, int(((report.finished_at or utcnow()) - report.created_at).total_seconds())),
-            "progress": (report.result_json or {}).get("progress") if report.state == "running" else None}
+            "progress": (report.result_json or {}).get("progress") if report.state in ("queued", "running") else None}
     if detail:
         data["result"] = report.result_json if report.state == "succeeded" else None
     return data
@@ -81,11 +82,11 @@ def _payload(report: AnalysisReport, detail: bool = False) -> dict:
 
 def _report(db: Session, report_id: str, owner: str, user: User | None) -> AnalysisReport:
     report = db.get(AnalysisReport, report_id)
-    if not report or report.owner_key != owner or report.expires_at <= utcnow():
-        raise AppError("NOT_FOUND", "报告不存在、已过期或无访问权限", 404)
+    if not report or report.owner_key != owner or report.state == "deleted":
+        raise AppError("NOT_FOUND", "报告不存在或无访问权限", 404)
     allowed = _public_ids(db, _slide(db, report.slide_id, user), user)
     if allowed is not None and not (report.job_ids_json and allowed.issuperset(report.job_ids_json)):
-        raise AppError("NOT_FOUND", "报告不存在、已过期或无访问权限", 404)
+        raise AppError("NOT_FOUND", "报告不存在或无访问权限", 404)
     return report
 
 
@@ -96,11 +97,15 @@ def create_report(payload: ReportCreate, request: Request, response: Response, d
         raise AppError("SLIDE_NOT_READY", "切片尚未就绪", 409)
     owner = _owner(request, response, user)
     scope = normalize_scope(payload.scope, slide.width0, slide.height0)
+    db.execute(delete(AnalysisReport).where(AnalysisReport.state == "deleted",
+               AnalysisReport.created_at < utcnow() - timedelta(hours=1)))
     count = db.scalar(select(func.count()).select_from(AnalysisReport).where(
         AnalysisReport.owner_key == owner, AnalysisReport.created_at >= utcnow() - timedelta(hours=1))) or 0
     if count >= get_settings().report_max_per_hour:
         raise AppError("RATE_LIMITED", "报告生成次数已达本小时上限，请稍后重试", 429)
     query = select(Job).where(Job.slide_id == slide.id, Job.project_id == slide.project_id, Job.state == "succeeded")
+    if payload.job_ids:
+        query = query.where(Job.id.in_(payload.job_ids))
     allowed = _public_ids(db, slide, user)
     jobs = list(db.scalars(query if allowed is None else query.where(Job.id.in_(allowed))))
     if payload.job_ids:
@@ -113,7 +118,8 @@ def create_report(payload: ReportCreate, request: Request, response: Response, d
         raise AppError("NO_RESULTS", "请先完成至少一项分析，再生成报告", 409)
     report = AnalysisReport(owner_key=owner, slide_id=slide.id, project_id=slide.project_id,
                             scope_json=scope, job_ids_json=[job.id for job in jobs], clinical_context=payload.clinical_context,
-                            expires_at=utcnow() + timedelta(hours=get_settings().report_retention_hours))
+                            # Compatibility with the existing NOT NULL column. Never used for visibility.
+                            expires_at=datetime(9999, 12, 31))
     db.add(report)
     db.commit()
     db.refresh(report)
@@ -122,15 +128,52 @@ def create_report(payload: ReportCreate, request: Request, response: Response, d
 
 @router.get("")
 def list_reports(request: Request, response: Response, db: DB, user: OptionalUser,
-                 slide_id: Annotated[str, Query(max_length=36)], limit: Annotated[int, Query(ge=1, le=100)] = 30) -> dict:
+                 slide_id: Annotated[str, Query(max_length=36)], limit: Annotated[int, Query(ge=1, le=100)] = 30,
+                 offset: Annotated[int, Query(ge=0)] = 0) -> dict:
+    response.headers["Cache-Control"] = "no-store"
     allowed = _public_ids(db, _slide(db, slide_id, user), user)
     owner = _owner(request, response, user)
-    rows = list(db.scalars(select(AnalysisReport).where(AnalysisReport.owner_key == owner,
-                     AnalysisReport.slide_id == slide_id, AnalysisReport.expires_at > utcnow())
-                     .order_by(AnalysisReport.created_at.desc()).limit(limit)))
-    return {"items": [_payload(row) for row in rows
-                      if allowed is None or (row.job_ids_json and allowed.issuperset(row.job_ids_json))],
-            "retention_hours": get_settings().report_retention_hours}
+    query = select(AnalysisReport).where(AnalysisReport.owner_key == owner,
+                AnalysisReport.slide_id == slide_id, AnalysisReport.state != "deleted"
+                ).order_by(AnalysisReport.created_at.desc(), AnalysisReport.id.desc())
+    items = []
+    while True:
+        batch_size = limit + 1
+        rows = list(db.scalars(query.offset(offset).limit(batch_size)))
+        for row in rows:
+            if allowed is None or (row.job_ids_json and allowed.issuperset(row.job_ids_json)):
+                if len(items) == limit:
+                    return {"items": items, "retention_hours": None, "next_offset": offset}
+                items.append(_payload(row))
+            offset += 1
+        if len(rows) < batch_size:
+            break
+    return {"items": items, "retention_hours": None, "next_offset": None}
+
+
+@router.delete("/{report_id}")
+def delete_report(report_id: str, request: Request, response: Response, db: DB, user: OptionalUser) -> dict:
+    owner = _owner(request, response, user)
+    report = _report(db, report_id, owner, user)
+    if report.state in ("queued", "running"):
+        raise AppError("REPORT_BUSY", "报告生成中，请完成后再删除", 409)
+    # Erase the contents and images. Keep only a short-lived rate-limit marker
+    # so deleting a report cannot bypass the hourly generation budget.
+    directory = report_directory(report.id)
+    if directory.exists():
+        shutil.rmtree(directory)
+    if report.created_at < utcnow() - timedelta(hours=1):
+        db.delete(report)
+    else:
+        report.state = "deleted"
+        report.slide_id = report.project_id = report.clinical_context = ""
+        report.scope_json = {}
+        report.result_json = {}
+        report.job_ids_json = []
+        report.error_message = None
+        report.started_at = report.finished_at = None
+    db.commit()
+    return {"deleted": True}
 
 
 @router.get("/{report_id}")

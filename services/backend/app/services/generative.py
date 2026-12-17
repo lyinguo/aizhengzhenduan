@@ -140,8 +140,50 @@ def _model_input(source: dict) -> dict:
     return {**source, "evidence": evidence}
 
 
+def _stream_completion(url, headers, payload, settings, started, on_progress):
+    """Read SSE deltas privately. Only a fully terminated, validated response can be published."""
+    budget = settings.report_llm_deadline_seconds
+    remaining = budget - (time.monotonic() - started)
+    if remaining <= 0:
+        raise httpx.ReadTimeout("report deadline reached")
+    timeout = httpx.Timeout(min(settings.report_llm_timeout_seconds, remaining), connect=10)
+    chunks, metadata = [], {}
+    finish = None
+    last_update = time.monotonic()
+    size = 0
+    with httpx.stream("POST", url, headers=headers, json=payload, timeout=timeout) as response:
+        response.raise_for_status()
+        for line in response.iter_lines():
+            now = time.monotonic()
+            if now - started > budget:
+                raise httpx.ReadTimeout("report deadline reached")
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            event = json.loads(data)
+            if not isinstance(event, dict) or "error" in event:
+                raise ValueError("invalid completion event")
+            metadata.update({k: event[k] for k in ("id", "model", "usage") if event.get(k)})
+            for choice in event.get("choices", []):
+                if choice.get("index", 0) != 0:
+                    continue
+                text = choice.get("delta", {}).get("content") or ""
+                if not isinstance(text, str) or size + len(text) > 128000:
+                    raise ValueError("invalid completion delta")
+                chunks.append(text)
+                size += len(text)
+                finish = choice.get("finish_reason") or finish
+                if text and on_progress and now - last_update >= 5:
+                    on_progress(size)
+                    last_update = now
+    return {**metadata, "choices": [{"finish_reason": finish, "message": {"content": "".join(chunks)}}]}
+
+
 def generate_report(interpretation: dict, summaries: list[dict], scope: dict, context: str,
-                    *, on_retry: Callable[[], None] | None = None) -> dict:
+                    *, on_retry: Callable[[], None] | None = None,
+                    on_progress: Callable[[int], None] | None = None) -> dict:
     settings = get_settings()
     if not settings.report_llm_base_url or not settings.report_llm_model:
         raise ReportGenerationError("REPORT_MODEL_NOT_CONFIGURED: 未配置生成式报告模型。")
@@ -174,16 +216,21 @@ def generate_report(interpretation: dict, summaries: list[dict], scope: dict, co
             {"role": "user", "content": _canonical(_model_input(source))},
         ],
     }
+    if settings.report_llm_stream:
+        payload.update(stream=True, stream_options={"include_usage": True})
     started = time.monotonic()
     attempts = []
     try:
         for attempt in range(2):
             request_hash = hashlib.sha256(_canonical(payload).encode()).hexdigest()
-            response = httpx.post(settings.report_llm_base_url.rstrip("/") + "/chat/completions",
-                                  headers={"Authorization": f"Bearer {settings.report_llm_api_key}"},
-                                  json=payload, timeout=settings.report_llm_timeout_seconds)
-            response.raise_for_status()
-            body = response.json()
+            url = settings.report_llm_base_url.rstrip("/") + "/chat/completions"
+            headers = {"Authorization": f"Bearer {settings.report_llm_api_key}"}
+            if settings.report_llm_stream:
+                body = _stream_completion(url, headers, payload, settings, started, on_progress)
+            else:
+                response = httpx.post(url, headers=headers, json=payload, timeout=settings.report_llm_timeout_seconds)
+                response.raise_for_status()
+                body = response.json()
             choice = body["choices"][0]
             if choice.get("finish_reason") != "stop":
                 raise ReportGenerationError("REPORT_MODEL_TRUNCATED: 模型输出未完整结束，请缩短补充资料或调整生成上限。")
@@ -204,7 +251,7 @@ def generate_report(interpretation: dict, summaries: list[dict], scope: dict, co
     except ReportGenerationError:
         raise
     except httpx.TimeoutException as exc:
-        raise ReportGenerationError("REPORT_MODEL_TIMEOUT: 本机或已配置的模型服务生成超时，请稍后重试。") from exc
+        raise ReportGenerationError("REPORT_MODEL_TIMEOUT: 报告生成超时，原分析结果已保留。可先查看快速解读，稍后重新生成报告。") from exc
     except httpx.HTTPError as exc:
         raise ReportGenerationError("REPORT_MODEL_UNAVAILABLE: 无法完成模型服务请求，请检查模型服务状态。") from exc
     except (ValueError, KeyError, IndexError, TypeError, ValidationError) as exc:

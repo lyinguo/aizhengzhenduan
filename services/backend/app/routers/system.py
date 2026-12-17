@@ -49,7 +49,7 @@ def capabilities(db: Annotated[Session, Depends(get_db)]) -> dict:
             "configured": bool(settings.report_llm_base_url and settings.report_llm_model),
             "local": settings.report_llm_local,
             "external_transmission": bool(settings.report_llm_base_url and settings.report_llm_model and not settings.report_llm_local),
-            "retention_hours": settings.report_retention_hours,
+            "retention_hours": None,
         },
         "limits": {
             "max_upload_bytes": settings.max_upload_bytes,
