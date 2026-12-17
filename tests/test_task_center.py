@@ -24,6 +24,15 @@ def seed(c):
     return p,extra,run,ev
 
 
+def test_retired_overview_keeps_history_but_not_retry(context):
+    c = context
+    c.failed.input_json = {"params": {"partition_mode": "overview-v1"}}
+    c.db.commit()
+    rows = {row["id"]: row for row in c.client.get('/notifications/tasks').json()['items']}
+    assert rows[c.failed.id]['can_manage'] and not rows[c.failed.id]['can_retry']
+    assert rows[c.canceled.id]['can_retry']
+
+
 def test_task_center_access_and_exact_notification(context):
     c=context
     p,job,run,ev=seed(c)
