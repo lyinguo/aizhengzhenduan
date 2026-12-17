@@ -89,13 +89,13 @@ def plan(kind,width,height,patch_size=None,*,lung_params=None):
             'mode':'native-streaming-v1','skips_background':False}
 
 
-def preflight(db,settings,kind,width,height,device='cpu',exclude_job=None,patch_size=None,allow_wait=False,lung_params=None):
+def preflight(db,settings,kind,width,height,device='cpu',exclude_job=None,patch_size=None,allow_wait=False,lung_params=None,overview=None):
     if not settings.wsi_streaming_enabled or kind not in KINDS or (not (allow_wait and device == "cuda") and not worker_available(db,kind,device)):
         raise AppError('WSI_WORKER_UNAVAILABLE','整片分块工作进程尚未就绪，请稍后重试；没有截取局部代替整片。',503)
     if width*height>settings.wsi_streaming_max_pixels:
         raise AppError('WSI_TOO_LARGE','切片超过已配置的整片处理容量',422)
-    output=plan(kind,width,height,patch_size,lung_params=lung_params)
-    if kind=='fine_tissue' and output['total_patches']>settings.fine_tissue_max_grid_cells:
+    output=dict(overview) if overview else plan(kind,width,height,patch_size,lung_params=lung_params)
+    if not overview and kind=='fine_tissue' and output['total_patches']>settings.fine_tissue_max_grid_cells:
         raise AppError('WSI_GRID_CAPACITY','整片分类图块数量超过当前处理容量',422,{'requested_cells':output['total_patches'],'max_grid_cells':settings.fine_tissue_max_grid_cells})
     from app.services.wsi_storage import capacity,WAITING
     snapshot=capacity(db,settings,output,exclude_job=exclude_job,lock=True)

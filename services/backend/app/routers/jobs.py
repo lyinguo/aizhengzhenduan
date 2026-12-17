@@ -202,6 +202,11 @@ def create_job(
         if not payload.model_version_id:payload.model_version_id=version_id
 
     scope = _resolve_scope(db, slide, payload.scope)
+    from app.services.analysis import overview
+    quick = payload.params.get("partition_mode") == overview.MODE
+    if "partition_mode" in payload.params and (not quick or "partition_count" not in payload.params
+            or payload.params.get("nuclei_adaptive") or payload.params.get("lung_adaptive")):
+        raise AppError("INVALID_PARAMETER", "快速概览需要独立的整片分片数量，不能叠加其他下采样", 422)
     adaptive_nuclei = payload.params.pop("nuclei_adaptive", False)
     if type(adaptive_nuclei) is not bool or (adaptive_nuclei and (
             payload.kind != "nuclei_segmentation" or "partition_count" not in payload.params)):
@@ -216,6 +221,8 @@ def create_job(
             raise AppError("INVALID_PARAMETER", "仅支持整片识别时设置分片数量，不能同时更改分类尺度", 422)
         if type(payload.params["partition_count"]) is not int or payload.params["partition_count"] < 1:
             raise AppError("INVALID_PARAMETER", "分片数量须为正整数", 422)
+        if quick and payload.params["partition_count"] > 65536:
+            raise AppError("INVALID_PARAMETER", "快速概览最多支持 65536 片", 422)
     lung_params = lung_options(payload.kind, settings.wsi_streaming_enabled and scope["type"] == "whole_slide", payload.params)
     for key in ("lung_tile_size", "lung_adaptive"):
         payload.params.pop(key, None)
@@ -275,7 +282,10 @@ def create_job(
             streaming_plan.update(feature_downsample=2, feature_mode="hovernext-deep-v1")
         if payload.params["partition_count"] > maximum:
             raise AppError("INVALID_PARAMETER", f"当前图片最多可分为 {maximum} 片", 422)
-        if payload.params["partition_count"] == recommended:
+        if quick:
+            small = overview.layout(slide.width0, slide.height0, payload.params["partition_count"], payload.kind)
+            streaming_plan = overview.overview_storage(small, payload.kind)
+        elif payload.params["partition_count"] == recommended:
             payload.params.pop("partition_count")
     device = choose_device(payload.kind, bool(streaming_plan))
     input_json = {
@@ -324,7 +334,7 @@ def create_job(
         count = payload.params["partition_count"]
         if count > maximum:
             raise AppError("INVALID_PARAMETER", f"当前图片最多可分为 {maximum} 片", 422)
-        if count == recommended:
+        if not quick and count == recommended:
             # Preserve old request hashes and the default block layout.
             payload.params.pop("partition_count")
 
@@ -379,7 +389,7 @@ def create_job(
         )
         if existing:
             valid_hashes = {request_hash}
-            if streaming_plan and payload.kind in {"virtual_shg", "virtual_her2"}:
+            if streaming_plan and not quick and payload.kind in {"virtual_shg", "virtual_her2"}:
                 # An idempotent repeat across the writer upgrade has the same
                 # request except for the old two-copy reservation.
                 from app.services.wsi_streaming import stain_budget
@@ -403,7 +413,8 @@ def create_job(
         # has since fallen. Only new jobs need another admission decision.
         from app.services.wsi_streaming import preflight
         checked=preflight(db,settings,payload.kind,slide.width0,slide.height0,device,
-                          patch_size=streaming_plan.get('patch_size'),allow_wait=True,lung_params=lung_params)
+                          patch_size=streaming_plan.get('patch_size'),allow_wait=True,lung_params=lung_params,
+                          overview=streaming_plan if quick else None)
         admission_state=checked.pop('_admission_state')
         storage_snapshot=checked.pop('_capacity')
     job = Job(
@@ -531,6 +542,7 @@ def retry_job(
         size=job.input_json['streaming_plan']
         checked=preflight(db,settings,job.kind,size['width'],size['height'],device,
                           patch_size=size.get('patch_size'),allow_wait=True,
+                          overview=size if size.get("mode") == "overview-v1" else None,
                           lung_params=job.input_json.get("params") if job.kind == "lung_segmentation" else None)
         admission_state=checked.pop('_admission_state')
         checked.pop('_capacity')
@@ -803,11 +815,13 @@ def list_kinds(
     from app.models.entities import ModelVersion
     choices = [v for key in NEEDS_CLASSIFIER for v in options.get(key, {}).get("model_versions", [])]
     if choices:
-        sizes = {vid: (params or {}).get("patch_size_level0") for vid, params in db.execute(
+        sizes = {vid: params or {} for vid, params in db.execute(
             select(ModelVersion.id, ModelVersion.params_json).where(
                 ModelVersion.id.in_([v["model_version_id"] for v in choices])))}
         for item in choices:
-            item["patch_size_level0"] = sizes.get(item["model_version_id"])
+            specs = sizes.get(item["model_version_id"], {})
+            item["patch_size_level0"] = specs.get("patch_size_level0")
+            item["input_size"] = specs.get("input_size") or 224
     routes = gpu_routes(db)
     scope_notes = {
         "tissue_semantic": "当前为已部署图块分类器，不能等同于跨器官18类逐像素分割；需按训练标签解释。",

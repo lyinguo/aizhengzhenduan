@@ -214,6 +214,12 @@ def test_partition_count_is_checked_against_actual_model_and_scope(monkeypatch):
                 assert row.input_json["params"]["partition_count"] == 7
                 assert row.model_version_id == "cls"
                 assert "partition_count" not in submit(1,kind).json()["input"]["params"]
+                for count in (1, 8):
+                    params = {"partition_mode": "overview-v1", "partition_count": count}
+                    fast = submit(count, kind, params=params)
+                    assert fast.status_code == 202, fast.text
+                    assert fast.json()["input"]["params"].items() >= params.items()
+                assert submit(1, kind, params={"partition_mode": "overview-v1"}).status_code == 422
 
 
 def test_whole_stream_count_validation_and_reuse(tmp_path,monkeypatch):
@@ -260,3 +266,12 @@ def test_whole_stream_count_validation_and_reuse(tmp_path,monkeypatch):
                 db.commit()
                 default=submit(recommended).json()
                 assert default['id']!=saved['id'] and 'partition_count' not in default['input']['params']
+                params = {'partition_mode': 'overview-v1', 'partition_count': 8}
+                quick = submit(8, params=params)
+                assert quick.status_code == 202, quick.text
+                spec = quick.json()['input']['streaming_plan']
+                assert spec['mode'] == 'overview-v1' and spec['chunks'] == 8
+                assert spec['estimated_disk_bytes'] < default['input']['streaming_plan']['estimated_disk_bytes']
+                assert submit(8, params=params).json()['id'] == quick.json()['id']
+                assert submit(8).status_code == 409
+                assert submit(9, params=dict(params, nuclei_adaptive=True)).status_code == 422

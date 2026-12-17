@@ -180,9 +180,19 @@ def run(ctx):
     mx,my = ctx.mpp_x,ctx.mpp_y
     count = ctx.params.get('partition_count')
     scale = 2 if ctx.params.get('nuclei_adaptive') else 1
-    work = list(windows(ctx.width0,ctx.height0,mx,my,profile,settings.hovernext_max_pixels,count))
+    from . import overview
+    quick = ctx.params.get("partition_mode") == overview.MODE
+    if quick:
+        plan = overview.layout(ctx.width0, ctx.height0, count, "nuclei_segmentation")
+        work = [(box, box) for box, _ in overview.boxes(plan)]
+    else:
+        work = list(windows(ctx.width0,ctx.height0,mx,my,profile,settings.hovernext_max_pixels,count))
     params = {"mpp_x":mx,"mpp_y":my,"preset":Path(ctx.local_weights).parent.parent.name
               if ctx.local_weights else "nuclei_segmentation"}
+    if quick:
+        # Pixels have already been sampled into a single retained input window.
+        # Disable automatic mpp resizing inside the private inference process.
+        params["mpp_x"] = params["mpp_y"] = hovernext.CONTRACTS[profile][1]
     if scale > 1:
         params["feature_downsample"] = scale
     start = time.monotonic()
@@ -193,19 +203,35 @@ def run(ctx):
         def compute(i):
             core, rect = work[i]
             x,y,r,b = rect
-            hovernext.validate_region(r-x,b-y,mx,my,profile,settings.hovernext_max_pixels)
-            rgb = reader.read_region(x,y,r-x,b-y,0)[:,:,:3]
-            if rgb.shape != (b-y,r-x,3):
-                raise RuntimeError("细胞核分块读取不完整")
+            if quick:
+                rgb, _ = overview.read_input(reader, rect, plan["input_edge"], ctx.cancelled)
+            else:
+                hovernext.validate_region(r-x,b-y,mx,my,profile,settings.hovernext_max_pixels)
+                rgb = reader.read_region(x,y,r-x,b-y,0)[:,:,:3]
+                if rgb.shape != (b-y,r-x,3):
+                    raise RuntimeError("细胞核分块读取不完整")
             data = infer(rgb, i)
             if data["model"].get("feature_downsample", 1) != scale:
                 raise RuntimeError("细胞核推理进程未按任务要求执行特征下采样")
-            cells = project(data,core,rect,mx,my,profile,params["preset"])
+            if quick:
+                h, w = rgb.shape[:2]
+                window = (0, 0, w, h)
+                cells = project(data, window, window, None, None, profile, params["preset"])
+                sx, sy = (r-x)/w, (b-y)/h
+                for row in cells:
+                    for point in [row["centroid"], *row["points"]]:
+                        point[:] = [x+point[0]*sx, y+point[1]*sy]
+                    row["area_px"] *= sx*sy
+                    row["area_um2"] = row["area_px"]*mx*my if mx and my else None
+            else:
+                cells = project(data,core,rect,mx,my,profile,params["preset"])
             for j,row in enumerate(cells):
                 row["id"] = i*20000+j+1
             return dict(core=core,instances=cells,types=data["types"],model=data["model"],
                         warnings=data.get("warnings",[]))
         identity = [params,profile,ctx.width0,ctx.height0,work[0]]
+        if quick:
+            identity.append(plan)
         if count:
             identity.append(count)
         cooperative.process(ctx,len(work),compute,identity)
@@ -250,6 +276,12 @@ def merge(ctx, work, start):
         gpu_blocks=dict(workers),tiling=dict(chunks=len(work),completed_chunks=sum(workers.values()),
         ownership="centroid_half_open",coverage=1,source_pixels=ctx.width0*ctx.height0),
         note="全片按中心点归属分块统计。轮廓按视野加载，跨块边缘可能有误差。跨器官效果尚未验收。")
+    from . import overview
+    if ctx.params.get("partition_mode") == overview.MODE:
+        summary["overview"] = dict(overview.layout(ctx.width0, ctx.height0, len(work), "nuclei_segmentation"),
+                                   model_inputs=len(work))
+        summary["warnings"].append(overview.WARNING)
+        summary.update(note=overview.WARNING, density_per_mm2=None)
     summary["tiling"]["feature_downsample"] = scale
     if scale > 1:
         summary["algorithm_version"] = f"hovernext-{name}@cuda512-deep2-center448-v1"

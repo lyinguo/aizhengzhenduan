@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { Play, Package, RefreshCw } from 'lucide-react'
 import { Button, Field, Select, Spinner } from '../components/ui'
-import { streamingGrid, classifierGrid, partitionLines, lungGrid, analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
+import { streamingGrid, overviewGrid, classifierGrid, partitionLines, lungGrid, analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
 import { savedResultCoverage, savedResultLabel } from './overlayGeometry'
 import type { JobBrief, JobCreate, JobKindItem, JobResult, RoiRect, ViewerSlide } from './types'
 import { clinicalTask, modelCategory, modelLabel } from '../lib/clinicalPresentation'
@@ -82,18 +82,25 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
   const layout = streamLayout || classifierGrid(slide, selected?.patch_size_level0)
   const [customCount, setCustomCount] = useState<string | null>(null)
   const [preview, setPreview] = useState<'closed' | 'open' | 'failed'>('closed')
+  const [manualQuick, setManualQuick] = useState<boolean | null>(null)
   const [wideField, setWideField] = useState<boolean | null>(null)
-  useEffect(() => { setCustomCount(null); setWideField(null) }, [kind, slide.id, selected?.model_version_id, result?.job_id])
+  useEffect(() => { setCustomCount(null); setWideField(null); setManualQuick(null); setPreview('closed') }, [kind, slide.id, selected?.model_version_id, result?.job_id])
   const savedCount = !differentResult && result?.kind === kind ? result.summary?.partition_count ?? savedPlan?.partition_count : undefined
   const live = pendingJob?.kind === kind && isAnalysisBusy(pendingJob)
   const countText = live ? pendingJob.input?.params?.partition_count ?? layout.recommended
     : customCount ?? (tileControl && tileEdge !== null ? undefined : savedCount) ?? layout.recommended
   const count = Number(countText)
-  const invalid = partitioned && (!Number.isInteger(count) || count < 1 || count > layout.maximum)
+  const maxCount = manualQuick === true ? Math.min(65536, layout.maximum) : layout.maximum
+  const invalid = partitioned && (!Number.isInteger(count) || count < 1 || count > maxCount)
+  const nativeStep = 'step' in layout ? layout.step : layout.block * layout.ds
+  const savedQuick = !!result?.summary?.overview && !differentResult && result.kind === kind
+  const quick = partitioned && !invalid && (live ? pendingJob.input?.params?.partition_mode === 'overview-v1'
+    : manualQuick ?? savedQuick)
+  const fastGrid = quick ? overviewGrid(slide, kind, count, selected?.input_size) : null
   const nuclei = kind === 'nuclei_segmentation' && !!streamLayout
   const savedTiling = nuclei && !differentResult && result?.kind === kind ? result.summary?.tiling : undefined
   const savedWide = savedTiling?.feature_downsample === 2
-  const largeNuclei = nuclei && !invalid && count < layout.recommended
+  const largeNuclei = nuclei && !quick && !invalid && count < layout.recommended
   const useWide = largeNuclei && (live ? runningPlan?.feature_downsample === 2
     : wideField ?? (customCount === null && savedCount != null ? savedWide : true))
   const issue = invalid ? '请输入范围内的整数分片数量' : tileControl && !grid ? '分片边长须在 512 到 3072 像素之间，且为 16 的倍数'
@@ -106,9 +113,9 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
   const saved = coverage?.bounds
   const sameRegion = Boolean(region && saved && ['x', 'y', 'width', 'height'].every(key => region[key as keyof RoiRect] === saved[key as keyof RoiRect]))
   const sameVersion = selected && result?.model_version_id === selected.model_version_id && !unavailable
-  const samePlan = (!partitioned || count === (savedCount ?? layout.recommended))
+  const samePlan = (!partitioned || (quick === savedQuick && count === (savedCount ?? layout.recommended)))
     && (!nuclei || (Boolean(savedTiling) && useWide === savedWide))
-    && (!grid || (grid.step === (savedPlan?.chunk_size ?? recommended) && adaptive === !!savedPlan?.feature_mode))
+    && (!grid || quick || (grid.step === (savedPlan?.chunk_size ?? recommended) && adaptive === !!savedPlan?.feature_mode))
   const rerun = sameRegion && sameVersion && samePlan && result?.summary?.scope?.type !== 'polygon'
     && (scope === 'rect' || !coverage?.partial) && !pendingJob?.lease_expired
   const progress = pendingJob?.state !== 'canceled' && pendingJob?.total_units ? Math.min(100, Math.floor((pendingJob.done_units || 0) / pendingJob.total_units * 100)) : null
@@ -122,7 +129,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
     return <div className="space-y-2">
       <Button size="sm" variant="secondary" className="w-full" onClick={onExportJob} loading={exporting}
         disabled={!canExport} icon={<Package className="h-3.5 w-3.5" />}>{label}</Button>
-      <p className="text-[11px] leading-relaxed text-ink-500">{t(result?.summary?.streaming?.feature_downsample > 1
+      <p className="text-[11px] leading-relaxed text-ink-500">{t(result?.summary?.overview ? '快速概览仅包含降采样结果，请用推荐模式复核细节。' : result?.summary?.streaming?.feature_downsample > 1
         ? '完整 TIFF 按原图尺寸保存，来自下采样特征，细小结构可能丢失。'
         : raw ? '完整 TIFF 包含所有原分辨率预测像素，由浏览器直接下载；预览图仅供快速查看。'
         : kind === 'nuclei_segmentation' ? '包含细胞核标注和统计数据，不含原始切片。' : '包含分析摘要和统计数据，不含原始切片。')}</p>
@@ -135,9 +142,10 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
     if (!reuse && !window.confirm(t('重新识别将新建任务，已有结果会保留。确认继续？'))) return
     onCreateJob({...analysisBody(kind, scope, region), reuse_existing:reuse, model_version_id:version || (multiple ? defaultVersion?.model_version_id : undefined),
       params:{model_environment:environment,whole_slide_streaming:scope==='whole_slide'&&Boolean(current?.supports_whole_slide_streaming),
-        ...(partitioned && count !== layout.recommended ? {partition_count:count} : {}),
+        ...(quick ? {partition_count:count, partition_mode:'overview-v1'} :
+          partitioned && count !== layout.recommended ? {partition_count:count} : {}),
         ...(useWide ? {nuclei_adaptive:true} : {}),
-        ...(grid ? {lung_tile_size:grid.step,lung_adaptive:adaptive} : {})}})
+        ...(grid && !quick ? {lung_tile_size:grid.step,lung_adaptive:adaptive} : {})}})
   }
   return <section id="model-analysis-controls" aria-label={t('模型识别控制栏')} className="space-y-3 border-b border-sand-300 bg-pine-50/60 p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -179,15 +187,19 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
     {partitioned && <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-sand-300 bg-white px-3 py-2 text-xs text-ink-600">
       <label className="flex items-center gap-2 font-medium text-pine-700">
         {t('整片分片数量')}
-        <input aria-label={t('整片分片数量')} aria-invalid={invalid} type="number" min={1} max={layout.maximum} step={1}
-          value={countText} disabled={busy} onChange={event=>setCustomCount(event.target.value)}
+        <input aria-label={t('整片分片数量')} aria-invalid={invalid} type="number" min={1} max={maxCount} step={1}
+          value={countText} disabled={busy} onChange={event=>{ setCustomCount(event.target.value); setManualQuick(true); setWideField(null); setPreview('open') }}
           className="w-24 rounded-md border border-sand-300 px-2 py-1.5" />
         {t('片')}
       </label>
       <button type="button" className="text-pine-700 underline" disabled={busy}
-        onClick={()=>setCustomCount(String(layout.recommended))}>{t('使用推荐值')} · {number(layout.recommended)} {t('片')}</button>
-      <span className={invalid ? 'text-coral-600' : 'text-ink-500'}>1 – {number(layout.maximum)} {t('片')}</span>
-      {!invalid && count <= 4096 && <details className="text-pine-700"
+        onClick={()=>{ setCustomCount(String(layout.recommended)); setManualQuick(false); setWideField(null); setDynamic(false) }}>{t('使用推荐值')} · {number(layout.recommended)} {t('片')}</button>
+      <span className={invalid ? 'text-coral-600' : 'text-ink-500'}>1 – {number(maxCount)} {t('片')}</span>
+      {!invalid && !live && (quick || count !== layout.recommended) && <label className="flex items-center gap-1">
+        <input type="checkbox" aria-label={t('快速概览')} checked={quick} disabled={busy}
+          onChange={e=>setManualQuick(e.target.checked)} />{t('快速概览')}
+      </label>}
+      {!invalid && count <= 4096 && <details className="text-pine-700" open={preview !== 'closed'}
         onToggle={event => setPreview(event.currentTarget.open ? 'open' : 'closed')}>
         <summary className="cursor-pointer">{t('分片预览')}</summary>
         {preview !== 'closed' && (!thumbnailUrl || preview === 'failed' ? <div className="mt-2" role="status">
@@ -197,10 +209,22 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
           viewBox={`0 0 ${slide.width} ${slide.height}`}>
           <image href={thumbnailUrl} width={slide.width} height={slide.height} preserveAspectRatio="none"
             onError={() => setPreview('failed')} />
-          <path d={partitionLines(layout,count)} fill="none" stroke="currentColor" strokeWidth={1} vectorEffect="non-scaling-stroke"/>
+          <path d={partitionLines(fastGrid || layout,count)} fill="none" stroke="currentColor" strokeWidth={1} vectorEffect="non-scaling-stroke"/>
         </svg>)}
+        {fastGrid && preview === 'open' && thumbnailUrl && <div className="mt-1 flex items-center gap-2">
+          <svg role="img" aria-label={t('首片缩略预览')} className="max-h-24 max-w-24 rounded border border-sand-300" width={fastGrid.reducedWidth} height={fastGrid.reducedHeight}
+            viewBox={`0 0 ${fastGrid.w} ${fastGrid.h}`} preserveAspectRatio="none" style={{aspectRatio: `${fastGrid.w}/${fastGrid.h}`}}>
+            <image href={thumbnailUrl} width={slide.width} height={slide.height} preserveAspectRatio="none" />
+          </svg>
+          <span>{t('首片缩略预览')}</span>
+        </div>}
       </details>}
-      {nuclei && !invalid ? <div className="w-full space-y-1" aria-live="polite">
+      {fastGrid ? <div aria-live="polite" className="w-full space-y-1">
+        <p className="font-medium text-pine-700">{number(count)} {t('片')} · {number(count)} {t('个模型输入')}</p>
+        <p>{t('首片')} {fastGrid.w} × {fastGrid.h} → {fastGrid.reducedWidth} × {fastGrid.reducedHeight} px · {fastGrid.scale.toFixed(1)}×</p>
+        {(kind==='tissue_semantic'||kind==='tumor_heatmap'||kind==='fine_tissue') && <p>{t('模型输入')} {fastGrid.edge} × {fastGrid.edge} px · {t('每片一组分类分数')}</p>}
+        <p className="text-amber-800">{t('每片缩小后识别一次。可能漏掉细节，请用推荐模式或 ROI 复核。')}</p>
+      </div> : nuclei && !invalid ? <div className="w-full space-y-1" aria-live="polite">
         {largeNuclei && <label className="flex items-center gap-2">
           <input type="checkbox" checked={useWide} disabled={busy} onChange={e=>setWideField(e.target.checked)} />
           {t('扩大识别视野 · 深层特征下采样 2×（实验性）')}
@@ -210,9 +234,12 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
         {useWide && <p className="text-amber-800">{t('小细胞可能漏检，建议用推荐分片复核。')}</p>}
         {!largeNuclei && layout.recommended > 1 && <p>{t('少于推荐片数时可扩大识别视野。')}</p>}
         {savedTiling && <p>{t('已保存结果')} · {savedCount} {t('片')} · {savedTiling.chunks} {t('批次')} · {t(savedWide ? '深层特征下采样 2×' : '原尺度')}</p>}
-      </div> : !invalid && count < layout.recommended && <p className="w-full">{t('大分片会分批读取，模型识别尺度不变。')}</p>}
+      </div> : !invalid && <p className="w-full">{t('原尺度分批识别')} · {slide.width} × {slide.height} px · {t('读取边长')} {nativeStep} px
+        {'block' in layout && <> · {t('分类图块')} {layout.ds} px</>}
+      </p>}
+      {!invalid && !live && <p className="w-full text-ink-500">{t('推荐分片')} {Math.ceil(slide.width / nativeStep)} × {Math.ceil(slide.height / nativeStep)} · {t('按原尺度保留细节')}</p>}
     </div>}
-    {tileControl && <details className="rounded-lg border border-sand-300 bg-white px-3 py-2 text-xs text-ink-600">
+    {tileControl && !quick && <details className="rounded-lg border border-sand-300 bg-white px-3 py-2 text-xs text-ink-600">
       <summary className="cursor-pointer font-medium text-pine-700">
         {t('高级设置')}{grid && grid.step !== recommended && <> {grid.step} px</>} · {t('推荐边长')} {recommended} px
         {grid && count === layout.recommended && <> · {grid.cols} × {grid.rows} = {number(grid.count)} {t('块')}</>}
@@ -236,8 +263,9 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
         </div>
       </div>
     </details>}
-    {grid && grid.scale > 1 && savedPlan?.feature_downsample !== grid.scale && <p className="text-xs text-coral-600">{t('下采样可能遗漏细小结构，建议用原精度复核。')}</p>}
+    {!quick && grid && grid.scale > 1 && savedPlan?.feature_downsample !== grid.scale && <p className="text-xs text-coral-600">{t('下采样可能遗漏细小结构，建议用原精度复核。')}</p>}
     {savedPlan?.feature_downsample > 1 && <p className="text-xs text-coral-600">{t('当前保存结果使用特征下采样')} {savedPlan.feature_downsample}× · {t('下采样可能遗漏细小结构，建议用原精度复核。')}</p>}
+    {savedQuick && <p className="text-xs text-amber-800">{t('已保存结果')} · {t('快速概览')} · {savedCount} {t('片')}</p>}
     {unavailable ? (
       <p role="alert" className="text-xs text-coral-600">{t('所选版本不可用，请重新选择')}</p>
     ) : differentResult ? (
@@ -253,7 +281,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
     {pendingJob ? <div aria-label={t('当前任务进度')} className="rounded-lg border border-sand-300 bg-white p-2 text-xs">
       {pendingJob.state === 'cancel_requested' ? <p role="status" className="mb-2 text-amber-700">{t('已收到取消请求，后台正在结束任务。')}</p>
         : pendingJob.lease_expired ? <p role="status" className="mb-2 text-amber-700">{t('旧任务长时间未响应。重新识别将创建新任务，保留原记录。')}</p>
-        : !waitingDisk && isAnalysisBusy(pendingJob) ? <p className="mb-2 text-pine-700">{nuclei && live && pendingJob.state === 'running'
+        : !waitingDisk && isAnalysisBusy(pendingJob) ? <p className="mb-2 text-pine-700">{quick && live ? <>{t('快速概览')} · {count} {t('片')}</> : nuclei && live && pendingJob.state === 'running'
           ? <>{count} {t('片')} · {t(useWide ? '深层特征下采样 2×' : '原尺度')} · {t('下方进度按实际处理批次计算')}</>
           : t('此模型在后台处理，可切换其他模型继续识别。')}</p> : null}
       <div className="flex flex-wrap justify-between gap-2"><span>{modelLabel(pendingJob.kind, pendingJob.model_identity || alternatives.find(v => v.model_version_id === pendingJob.model_version_id), t)}</span><span>{t(analysisStatus(pendingJob, pendingJob.kind, null, false))}{progress !== null ? ` · ${progress}% (${pendingJob.done_units || 0}/${pendingJob.total_units})` : ''}</span></div>

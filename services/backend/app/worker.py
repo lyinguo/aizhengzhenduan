@@ -335,7 +335,10 @@ class WorkerLoop:
                         raise RuntimeError("INDEX_NOT_FOUND")
                     ctx.params["_index_dir"] = index_job.artifact_dir
 
-            if kind == "tissue_mask":
+            if params.get("partition_mode") == "overview-v1" and kind != "nuclei_segmentation":
+                from app.services.analysis import overview
+                result = overview.run(ctx, kind)
+            elif kind == "tissue_mask":
                 result = tissue_mask.run(ctx)
             elif kind == "tissue_semantic":
                 result = semantic.run(ctx, mode="classes")
