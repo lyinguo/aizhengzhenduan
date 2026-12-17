@@ -1,14 +1,13 @@
 /** 快速解读显示关键指标、观察、建议及当前任务的有效提示。 */
 import { taskNotices } from './analysisNotices'
-import { FileText } from 'lucide-react'
-import { Button, ErrorNotice, Spinner } from '../components/ui'
+import { ErrorNotice, Spinner } from '../components/ui'
 import { formatDateTime } from './format'
 import type { Interpretation } from './types'
 // localized-interface-v1
 import { t, useI18n } from "../lib/i18n"
 
 
-interface InterpretationPanelProps {
+export interface InterpretationPanelProps {
   data: Interpretation | null
   loading: boolean
   error: unknown
@@ -49,23 +48,12 @@ export default function InterpretationPanel({
         <p className="text-xs leading-relaxed text-ink-500">
           {t("解读范围：")}<span className="font-medium text-ink">{t(scopeLabel)}</span>
         </p>
-        <Button
-          size="sm"
-          variant="primary"
-          className="mt-2 w-full"
-          onClick={onInterpret}
-          loading={loading}
-          icon={<FileText className="h-3.5 w-3.5" />}
-          aria-label={t("生成解读")}
-        >
-          {t(data ? '重新生成解读' : '生成解读')}
-        </Button>
       </div>
 
       {t(loading ? <Spinner label={t("正在生成解读…")} /> : null)}
       {t(error ? <ErrorNotice error={error} onRetry={onInterpret} /> : null)}
 
-      {t(data && !loading ? (
+      {t(data && !loading && !error ? (
         <div className="space-y-4">
           <div>
             <p className="text-sm font-semibold text-ink">{t(data.title)}</p>
