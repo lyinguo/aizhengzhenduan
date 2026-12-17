@@ -68,6 +68,16 @@ def test_local_package_gradient_and_test_split(lifecycle_app,monkeypatch,kind,mo
     sessions=sessionmaker(bind=db.get_bind(),expire_on_commit=False)
     for module in (lifecycle_training,lifecycle_evaluation):
         monkeypatch.setattr(module,"SessionLocal",sessions)
+    # This test directly claims work on a local CPU loop, independent of the host queue.
+    monkeypatch.delenv("TRAINING_REDIS_URL", raising=False)
+    from app.models.entities import Worker
+    from app.worker import WorkerLoop
+    loop = WorkerLoop("test", "cpu")
+    loop.register(db)
+    worker = db.query(Worker).filter_by(name=loop.name).one()
+    worker.kind = "training"
+    worker.capabilities_json = {**worker.capabilities_json, "kinds": [], "training": True, "evaluation": True}
+    db.commit()
     register_installed(db,[kind])
     for router in [training.router,evaluation.router]:
         client.app.include_router(router,prefix="/api/v1")
@@ -98,9 +108,8 @@ def test_local_package_gradient_and_test_split(lifecycle_app,monkeypatch,kind,mo
     assert response.status_code==202,response.text
     run=response.json()
     assert run["state"]=="queued"
-    from app.worker import WorkerLoop
     with sessions() as queue:
-        assert WorkerLoop("test","cpu").claim_training(queue).id==run["id"]
+        assert loop.claim_training(queue).id==run["id"]
     lifecycle_training.run_versioned_training(run["id"])
     db.expire_all()
     result=client.get(root+"training/"+run["id"]).json()
