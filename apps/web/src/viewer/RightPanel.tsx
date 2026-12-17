@@ -235,7 +235,7 @@ function LayersTab({
             <p className="lamina-label">{t("叠加层信息")}</p>
             <StatRow label={t("类型")} value={overlay.type === 'rgb' || overlay.type === 'image' ? t('RGB 图像') : overlay.type} />
             <StatRow label={t("分析层 a")} value={String(overlay.analysis_level ?? overlay.max_level)} />
-            <StatRow label={t("下采样")} value={overlay.downsample ? `${overlay.downsample}×` : '—'} />
+
             <StatRow label={t("网格尺寸")} value={`${overlay.width}×${overlay.height}`} />
             <StatRow label={t("瓦片")} value={`${overlay.tile_size}px`} />
             <StatRow label={t("设备")} value={deviceLabel(result.device)} />

@@ -25,21 +25,29 @@ const wideSlide={id:'odd-pyramid',width:87647,height:74788}
 const scaledPlan={downsample:32,width:2739,height:2338,chunks:4,inference_mode:'shg-direct-v1'}
 const inProgress=page(streamShg,wideSlide,{pendingJob:{id:'active',kind:shg.kind,state:'running',phase:'compute',
   input:{params:{partition_count:8,shg_downsample:32},streaming_plan:scaledPlan}}})
-assert.match(inProgress,/整片输出 2739 × 2338 px · 预计占用 0\.6 GiB/)
+const hiddenScale = /输入与输出尺度|整片输出|下采样|降采样|原尺度|修改片数会自动调整尺度|改选下采样/
+assert.doesNotMatch(inProgress,hiddenScale)
 assert.match(inProgress,/aria-label="整片分片数量"[^>]*value="8"/)
-assert.match(inProgress,/降采样可能遗漏细节/)
 assert.match(inProgress,/8 片 · 每片整图推理一次/)
 assert.doesNotMatch(inProgress,/原尺度分批识别/)
 const historical=page(streamShg,wideSlide,{pendingJob:{id:'legacy',kind:shg.kind,state:'waiting_resources',
   input:{params:{partition_count:8},streaming_plan:{downsample:1,chunks:1628}}}})
-assert.match(historical,/整片输出 87647 × 74788 px · 预计占用 35\.1 GiB/)
+assert.doesNotMatch(historical,hiddenScale)
 assert.match(historical,/旧任务沿用滑窗识别/)
 const scaledResult={kind:shg.kind,summary:{partition_count:8,streaming:scaledPlan},
   overlay:{...scaledPlan,type:'rgb',origin_x:0,origin_y:0}}
 assert.equal(geometry.stainCoverage(scaledResult,wideSlide).fraction,1)
 assert.equal(geometry.overlayDisplayWidth(scaledResult.overlay,wideSlide),2739*32)
 const exportText=page(streamShg,wideSlide,{exportOnly:true,result:scaledResult})
-assert.match(exportText,/TIFF 为下采样结果/)
+assert.match(exportText,/TIFF 覆盖全片，分辨率低于原图/)
+assert.doesNotMatch(exportText,hiddenScale)
+for (const task of ['virtual_shg','virtual_her2']) {
+  const plan={...scaledPlan,inference_mode:task==='virtual_shg'?'shg-direct-v1':'her2-direct-v1'}
+  const saved=page({...streamShg,kind:task},wideSlide,{result:{...scaledResult,kind:task,summary:{
+    partition_count:8,streaming:plan,model:{forward_calls:8}}}})
+  assert.doesNotMatch(saved,hiddenScale)
+  assert.match(saved,/实际推理 8 次/)
+}
 assert.doesNotMatch(exportText,/所有原分辨率预测像素/)
 const small=page(shg,{id:'small',width:3000,height:2000})
 const range=small.match(/<select[^>]*aria-label="识别范围"[^>]*>([\s\S]*?)<\/select>/)[1]

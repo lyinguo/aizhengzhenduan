@@ -165,8 +165,9 @@ export function directGrid(slide: Pick<ViewerSlide,'width'|'height'>, count: num
   return {cols:Math.ceil(width/ds),rows:Math.ceil(height/ds),ds,block:1,recommended:0,maximum:65536}
 }
 
-// Same padded TIFF tiles, PNG pyramid and scratch allowance as stain_budget.
-export function shgOutput(slide: Pick<ViewerSlide,'width'|'height'>, model: JobKindItem, count: number, fixed?: number, legacy=false) {
+// Mirror the server's geometry for the preview only. New jobs send the count,
+// never this estimate. An active job uses its actual plan.
+export function stainPreview(slide: Pick<ViewerSlide,'width'|'height'>, model: JobKindItem, count: number, fixed?: number, legacy=false) {
   const at = (scale: number) => streamingGrid({
     width:Math.ceil(slide.width/scale), height:Math.ceil(slide.height/scale),mpp_x:null,mpp_y:null
   },model)!
@@ -185,23 +186,9 @@ export function shgOutput(slide: Pick<ViewerSlide,'width'|'height'>, model: JobK
     scale *= 2
     grid = smaller
   }
-  const her2 = model.kind === 'virtual_her2'
-  const pixelBytes = her2 ? 3 : 4
-  let bytes = grid.recommended*(Math.ceil(grid.step**2*pixelBytes*1.01)+16384)+512*1024**2
-  let {width:w,height:h} = grid
-  while (Number.isFinite(w) && Number.isFinite(h) && w>0 && h>0) {
-    const cols=Math.ceil(w/254), rows=Math.ceil(h/254)
-    bytes += Math.ceil((w*(her2 ? 3 : 1)+cols)*h*1.01)+cols*rows*8192
-    if (w===1 && h===1) break
-    w=Math.ceil(w/2)
-    h=Math.ceil(h/2)
-  }
-  if (!legacy && grid.recommended>1 && grid.recommended!==count) {
-    bytes += pixelBytes*grid.width*Math.min(grid.height,3*grid.step)+count*8192
-  }
   const preview = {...grid,width:slide.width,height:slide.height,step:grid.step*scale,
     cols:legacy ? grid.cols : grid.width,rows:legacy ? grid.rows : grid.height,ds:legacy ? grid.ds*scale : scale}
-  return {scale,grid,preview,bytes,fits:legacy || fits()}
+  return {scale,preview,fits:legacy || fits()}
 }
 
 export function partitionLines(grid: ReturnType<typeof classifierGrid> | NonNullable<ReturnType<typeof streamingGrid>>, count: number) {

@@ -335,29 +335,30 @@ for (const [kindName, recommended] of [['virtual_shg',9],['virtual_her2',30],
  panel().find(e=>e.type==='button' && e.props.children==='重试').props.onClick()
  assert.equal(image().props.href,thumbnailUrl)
  assert.equal(submissions.length,beforePreview)
+ if (kindName==='virtual_shg'||kindName==='virtual_her2') {
+   assert.ok(!panel().some(e=>e.props['aria-label']==='输入与输出尺度'))
+   for(const n of [1,8,recommended]){
+     field().props.onChange({target:{value:String(n)}})
+     launch().props.onClick()
+     const params=submissions.at(-1).params
+     assert.equal(params.partition_count,n)
+     assert.ok(!Object.keys(params).some(key=>key.includes('downsample')))
+   }
+ }
  if (kindName==='virtual_shg') {
-   const scale=()=>panel().find(e=>e.props['aria-label']==='输入与输出尺度')
-   assert.equal(scale().props.value,4)
-   launch().props.onClick()
-   assert.equal(submissions.at(-1).params.shg_downsample,4)
-   assert.equal(submissions.at(-1).params.partition_count,1)
-   scale().props.onChange({target:{value:'2'}})
-   assert.equal(field().props.value,'4')
-   launch().props.onClick()
-   assert.equal(submissions.at(-1).params.shg_downsample,2)
    const lung={width:87647,height:74788}
-   const out=logic.shgOutput(lung,item,8)
+   const out=logic.stainPreview(lung,item,8)
    assert.equal(out.scale,32)
    assert.equal(out.fits,true)
-   assert.equal(logic.shgOutput(lung,item,8,2).fits,false)
+   assert.equal(logic.stainPreview(lung,item,8,2).fits,false)
    assert.equal(out.preview.ds,32)
    assert.equal(out.preview.cols,2739)
    assert.equal(out.preview.rows,2338)
    assert.equal(out.preview.width,lung.width)
    assert.equal(logic.partitionLines(out.preview,8).match(/M/g).length,7)
-   assert.equal(logic.shgOutput(lung,item,1628).bytes,37699595601)
-   assert.equal(logic.shgOutput(lung,item,418).scale,2)
-   assert.equal(logic.shgOutput(lung,item,110).scale,4)
+   assert.equal(logic.stainPreview(lung,item,1628).scale,1)
+   assert.equal(logic.stainPreview(lung,item,418).scale,2)
+   assert.equal(logic.stainPreview(lung,item,110).scale,4)
  }
  field().props.onChange({target:{value:'13'}})
  launch().props.onClick()

@@ -16,7 +16,8 @@ const modelNotices = [
 
 function isModelNotice(text: string) {
   const line = text.trim()
-  return modelNotices.some(prefix => line.startsWith(prefix))
+  return /^整片输入和输出均按 \d+ 倍下采样，细微结构可能丢失。$/.test(line)
+    || modelNotices.some(prefix => line.startsWith(prefix))
 }
 
 export function taskNotices(messages: string[] = []) {

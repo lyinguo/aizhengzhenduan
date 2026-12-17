@@ -27,6 +27,7 @@ const alerts = [
   '缺少输入像素尺度，不输出物理密度。',
 ]
 assert.equal(taskNotices(defaults).length, 0)
+assert.deepEqual(taskNotices(['整片输入和输出均按 4 倍下采样，细微结构可能丢失。','结果瓦片不完整，缺失像素未参与统计。']),['结果瓦片不完整，缺失像素未参与统计。'])
 assert.deepEqual(taskNotices(Object.freeze([...defaults, ...alerts])), alerts)
 const findings = '## 分析依据\n\n- 热图高分网格占比 9.7%'
 const original = findings + '\n\n## 局限与覆盖范围\n\n- ' + defaults.join('\n\n- ')
