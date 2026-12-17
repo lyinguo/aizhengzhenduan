@@ -1,7 +1,7 @@
 import { useIdentity } from '../../components/SessionGate'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Cpu, ChartColumn, Send, Database, FileStack, ListChecks, RefreshCw } from 'lucide-react'
+import { ArrowRight, Cpu, ChartColumn, Send, Database, FileStack, HardDrive, ListChecks, RefreshCw } from 'lucide-react'
 import { api } from '../../lib/api'
 import { analysisSummary, presetTitles } from '../../lib/clinicalPresentation'
 import { Badge, Button, Card, EmptyState, ErrorNotice, Spinner, StatCard } from '../../components/ui'
@@ -17,6 +17,8 @@ const STATE_META: Record<string, { label: string; bar: string }> = {
   cancel_requested: { label: '取消中', bar: 'bg-amber-400' },
   starting: { label: '启动中', bar: 'bg-amber-400' },
   succeeded: { label: '已完成', bar: 'bg-pine-700' },
+  result_deleted: { label: '结果已删除', bar: 'bg-ink-300' },
+  result_deleting: { label: '清理中', bar: 'bg-amber-400' },
   failed: { label: '失败', bar: 'bg-coral-500' },
   canceled: { label: '已取消', bar: 'bg-ink-300' },
 }
@@ -281,6 +283,52 @@ function CapabilitiesCard({
   )
 }
 
+function diskSize(bytes: number) {
+  if (bytes > 0 && bytes < 1024 ** 2) return '< 1 MiB'
+  if (bytes > 0 && bytes < 1024 ** 3) return Math.floor(bytes / 1024 ** 2) + ' MiB'
+  return (bytes / 1024 ** 3).toFixed(1) + ' GiB'
+}
+
+export function ResultsDisk({ disk }: { disk: AdminOverview['results_disk'] }) {
+  useI18n()
+  if (!disk) return <p role="status" className="text-sm text-ink-500">{t('无法读取磁盘占用')}</p>
+  const low = disk.free_bytes < disk.total_bytes * 0.1 || disk.free_bytes <= disk.safety_reserve_bytes
+  const segments = [
+    { label: t('已用'), bytes: disk.used_bytes, color: low ? 'bg-amber-500' : 'bg-pine-600' },
+    { label: t('系统保留'), bytes: disk.system_reserved_bytes, color: 'bg-ink-300' },
+    { label: t('可用空间'), bytes: disk.free_bytes, color: 'bg-sand-200' },
+  ]
+  return <Card className="space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="flex items-center gap-2 text-base font-semibold text-ink">
+        <HardDrive aria-hidden="true" className="h-5 w-5 text-pine-600"/>{t('识别结果所在磁盘')}
+      </h2>
+      {low && <Badge tone="warn">{t('可用空间偏低')}</Badge>}
+    </div>
+    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {[{ label: t('总容量'), bytes: disk.total_bytes, color: '' }, ...segments].map(item =>
+        <div key={item.label}>
+          <dt className="flex items-center gap-1.5 text-xs text-ink-500">
+            {item.color && <span className={`h-2.5 w-2.5 rounded-full ${item.color}`}/>}
+            {item.label}
+          </dt>
+          <dd className="mt-1 text-lg font-semibold tabular-nums text-ink">{diskSize(item.bytes)}</dd>
+        </div>)}
+    </dl>
+    <div className="flex h-2.5 overflow-hidden rounded-full" aria-hidden="true">
+      {segments.map(item => <span key={item.label} className={item.color}
+        style={{ width: `${item.bytes * 100 / disk.total_bytes}%` }}/>)}
+    </div>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5 text-ink-500">
+      {disk.safety_reserve_bytes > 0 && <span>{t('整片识别需在可用空间中保留')} {diskSize(disk.safety_reserve_bytes)}</span>}
+      {low && <span>{t('清理结果请进入切片的「历史与导出」。')}</span>}
+      <Link className="ml-auto inline-flex items-center gap-1 font-medium text-pine-700 hover:underline" to="/console/slides">
+        {t('切片库')}<ArrowRight className="h-3.5 w-3.5"/>
+      </Link>
+    </div>
+  </Card>
+}
+
 export default function DashboardPage() {
   useI18n()
   const admin = useIdentity()?.is_superuser === true
@@ -291,8 +339,10 @@ export default function DashboardPage() {
   const [capsError, setCapsError] = useState<unknown>(null)
   const [loading, setLoading] = useState(true)
   const [revision, setRevision] = useState(0)
+  const request = useRef(0)
 
   const load = useCallback(async () => {
+    const current = ++request.current
     setLoading(true)
     setRevision(n => n + 1)
     const [overviewResult, capsResult] = await Promise.allSettled([
@@ -300,6 +350,7 @@ export default function DashboardPage() {
       api.get<Capabilities>('/capabilities'),
     ])
 
+    if (current !== request.current) return
     if (overviewResult.status === 'fulfilled') {
       setOverview(overviewResult.value)
       setOverviewError(null)
@@ -326,6 +377,13 @@ export default function DashboardPage() {
   }, [])
 
   const [opened, setOpened] = useState(false)
+  useEffect(() => {
+    if (!admin || !opened) return
+    const refresh = () => void load()
+    refresh()
+    window.addEventListener('lamina-result-removed', refresh)
+    return () => window.removeEventListener('lamina-result-removed', refresh)
+  }, [admin, opened, load])
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       {workflows.filter(group => admin || !group.adminOnly).map(({ title, entries }) => (
@@ -363,12 +421,7 @@ export default function DashboardPage() {
       ))}
       {admin && <details
         className="rounded-xl border border-sand-300 bg-white p-4"
-        onToggle={(event) => {
-          if (event.currentTarget.open && !opened) {
-            setOpened(true)
-            void load()
-          }
-        }}
+        onToggle={event => setOpened(event.currentTarget.open)}
       >
         <summary className="cursor-pointer text-sm text-ink-500">{t('平台统计与运行信息')}</summary>
         {opened && (
@@ -398,6 +451,7 @@ export default function DashboardPage() {
                 <Spinner label={t('正在加载平台统计')} />
               ) : overview ? (
                 <>
+                  <ResultsDisk disk={overview.results_disk} />
                   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     <StatCard label={t('用户')} value={formatCount(overview.users)} unit="人" />
                     <StatCard label={t('项目')} value={formatCount(overview.projects)} unit="个" />

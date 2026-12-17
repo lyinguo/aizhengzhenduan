@@ -130,6 +130,13 @@ export interface SiteSettingItem {
 }
 
 export interface AdminOverview {
+  results_disk?: {
+    total_bytes: number
+    used_bytes: number
+    free_bytes: number
+    system_reserved_bytes: number
+    safety_reserve_bytes: number
+  } | null
   users: number
   projects: number
   slides: number

@@ -122,11 +122,19 @@ for (const location of ['/console/releases','/console/training/new','/console/po
   assert.equal((links.match(/bg-pine-600 text-white/g)||[]).length,1)
   assert.doesNotMatch(links,/<details|其他管理|旧版训练台|旧版数据集|href="\/console\/(models|datasets)"/)
 }
-const {default:Dashboard,TaskWeights}=compile('pages/console/DashboardPage.tsx',{
+const {default:Dashboard,TaskWeights,ResultsDisk}=compile('pages/console/DashboardPage.tsx',{
   '../../components/SessionGate':session,
   '../../lib/clinicalPresentation':labels,
   '../../lib/api':{},'../../components/ui':ui,'../../lib/i18n':i18n,'../../components/console/utils':{}
 })
+const renderDisk=disk=>renderToStaticMarkup(React.createElement(StaticRouter,{location:'/console'},React.createElement(ResultsDisk,{disk})))
+const GiB=1024**3
+const volume={total_bytes:100*GiB,used_bytes:90*GiB,free_bytes:7*GiB,system_reserved_bytes:3*GiB,safety_reserve_bytes:5*GiB}
+const low=renderDisk(volume)
+for (const value of ['100.0 GiB','90.0 GiB','7.0 GiB','3.0 GiB','5.0 GiB','可用空间偏低','历史与导出','width:7%']) assert.ok(low.includes(value),value)
+assert.doesNotMatch(renderDisk({...volume,used_bytes:37*GiB,free_bytes:60*GiB}),/可用空间偏低/)
+assert.match(renderDisk({...volume,free_bytes:0,used_bytes:97*GiB}),/可用空间偏低/)
+assert.match(renderDisk(null),/无法读取磁盘占用/)
 const bindings=kinds.map((kind,i)=>({kind,current:{weights_sha256:'abcda'[i].repeat(64)}}))
 const weights=rows=>renderToStaticMarkup(React.createElement(TaskWeights,{items:rows}))
 const grouped=weights([{kind:'fine_tissue',current:{weights_sha256:'e'.repeat(64)}},...bindings.slice().reverse()])

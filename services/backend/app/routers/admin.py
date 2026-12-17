@@ -1,6 +1,8 @@
 """管理后台接口：门户内容（CMS）、用户、审计与总览。全部要求超级管理员。"""
 from __future__ import annotations
 
+import logging
+import shutil
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, Query, Request
@@ -8,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.services import demo_snapshot
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.deps import record_audit, require_superuser
 from app.core.errors import AppError
@@ -436,6 +439,26 @@ def delete_user(user_id: str, admin: AdminUser, db: DB) -> dict:
 # ------------------------------------------------------------------ 总览与审计
 
 
+def _results_disk() -> dict[str, int] | None:
+    # Read the same filesystem the job scheduler checks, without walking WSI tiles.
+    settings = get_settings()
+    try:
+        usage = shutil.disk_usage(settings.results_path)
+    except OSError:
+        logging.getLogger(__name__).warning("Could not read result volume capacity", exc_info=True)
+        return None
+    if usage.total <= 0:
+        return None
+    return {
+        "total_bytes": usage.total,
+        "used_bytes": usage.used,
+        "free_bytes": usage.free,
+        # Unix filesystems may reserve blocks that application users cannot write.
+        "system_reserved_bytes": max(0, usage.total - usage.used - usage.free),
+        "safety_reserve_bytes": settings.wsi_streaming_disk_reserve_bytes,
+    }
+
+
 @router.get("/overview")
 def overview(admin: AdminUser, db: DB) -> dict:
     def count(model: Any, *conditions: Any) -> int:
@@ -446,6 +469,7 @@ def overview(admin: AdminUser, db: DB) -> dict:
 
     job_states = dict(db.execute(select(Job.state, func.count(Job.id)).group_by(Job.state)).all())
     return {
+        "results_disk": _results_disk(),
         "users": count(User),
         "projects": count(Project),
         "slides": count(Slide),

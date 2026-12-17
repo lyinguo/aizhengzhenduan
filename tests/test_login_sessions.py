@@ -37,6 +37,45 @@ def session_api():
         engine.dispose()
 
 
+def test_admin_results_disk(session_api, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app.core.config import get_settings
+    from app.routers import admin
+
+    client, engine, credentials = session_api
+    assert client.get("admin/overview").status_code == 401
+    with Session(engine) as db:
+        db.scalar(select(User)).is_superuser = True
+        db.commit()
+    token = client.post("auth/login", json=credentials).json()["access_token"]
+    client.headers.update({"Authorization": f"Bearer {token}"})
+    settings = get_settings()
+    monkeypatch.setattr(settings, "data_root", tmp_path)
+    monkeypatch.setattr(settings, "results_dir", "analysis")
+    monkeypatch.setattr(settings, "wsi_streaming_disk_reserve_bytes", 10)
+    settings.results_path.mkdir()
+    usage = admin.shutil.disk_usage(settings.results_path)
+    snapshot = client.get("admin/overview").json()["results_disk"]
+    assert snapshot["total_bytes"] == usage.total and snapshot["free_bytes"] > 0
+
+    def measure(path):
+        assert path == tmp_path / "analysis"
+        return SimpleNamespace(total=100, used=75, free=20)
+
+    monkeypatch.setattr(admin.shutil, "disk_usage", measure)
+    assert client.get("admin/overview").json()["results_disk"] == {
+        "total_bytes": 100, "used_bytes": 75, "free_bytes": 20,
+        "system_reserved_bytes": 5, "safety_reserve_bytes": 10,
+    }
+
+    def unavailable(path):
+        raise OSError("unavailable")
+
+    monkeypatch.setattr(admin.shutil, "disk_usage", unavailable)
+    overview = client.get("admin/overview").json()
+    assert overview["results_disk"] is None and overview["users"] == 1
+
+
 def test_signed_out_access(session_api):
     client, _, credentials = session_api
     for path in ("portal", "portal/model-cards", "portal/demo/slides"):
