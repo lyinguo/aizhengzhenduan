@@ -100,6 +100,7 @@ export interface DemoSnapshot {
   models: ShowcaseModel[]
   assets: Record<string, string>
   vectors: Record<string, string>
+  first_contours?: string
   compact_vectors?: Record<string, string>
   stats: Record<string, {scope: unknown; items: Record<string, any>[]}>
 }
@@ -188,6 +189,15 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null,
         const cached = vectors.get(jobId)
         if (cached) return cached
         const load = async () => {
+          if (packed && packed === snapshot?.first_contours) {
+            try {
+              const response = await fetch('/demo-static/contours.json')
+              if (response.ok) {
+                const entry = await response.json()
+                if (entry.source === packed) return unpackNuclei(entry.packed)
+              }
+            } catch { /* Publication changed or the optional preload is absent. */ }
+          }
           if (packed) {
             try {
               const response = await fetch(packed, { credentials: 'omit' })

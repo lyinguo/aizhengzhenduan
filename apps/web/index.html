@@ -15,6 +15,11 @@
         overview.crossOrigin = 'anonymous'
         overview.href = '/demo-static/index.json'
         document.head.append(overview)
+        if (['nuclei', 'nuclei_segmentation'].includes(new URLSearchParams(location.search).get('model'))) {
+          const contours = overview.cloneNode()
+          contours.href = '/demo-static/contours.json'
+          document.head.append(contours)
+        }
       }
     </script>
   </head>

@@ -131,7 +131,10 @@ def test_static_overview_only_contains_published_synthetic_result(session_api, t
         slide.is_demo = True
         db.commit()
         assert snapshot.build(db, "bad-digest", target) is None
+        stale = target / "contours.json"
+        stale.write_text("old generation")
         snapshot.refresh()
+        assert not stale.exists()
         content = index.read_text(encoding="utf-8")
         data = json.loads(content)
         assert [r["job_id"] for r in data["detail"]["results"]] == ["public"]

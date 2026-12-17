@@ -8,7 +8,7 @@ const packed={format:'nuclei-delta-v1',meta:{types:original.types},
   columns:{id:[7],score:[0.23456],type:['cell'],area_um2:[null]},
   centers:[10050,14091],offsets:[[-1927,979,8052,10,-1927,979]]}
 const scope={exports:{},require:n=>n==='../lib/api'?{api:{artifact:async p=>{calls.push(p);return original}}}:{},
-  fetch:async path=>{calls.push(path);return {ok:true,json:async()=>path==='compact'?packed:path==='original'?original:{}}}}
+  fetch:async path=>{calls.push(path);return {ok:true,json:async()=>path==='/demo-static/contours.json'?{source:'compact',packed}:path==='compact'?packed:path==='original'?original:{}}}}
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(web,'src/viewer/sources.ts'),'utf8'),
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,scope)
 const {createDemoSource,unpackNuclei}=scope.exports
@@ -26,6 +26,11 @@ async function check(){
   assert.equal(await demo.getVector('b'),original)
   assert.equal(await demo.getVector('c'),original)
   assert.deepEqual(calls,['compact','bad','original','original'])
+  for (const url of ['compact','bad']) {
+    const source=createDemoSource('slide',null,{vectors:{a:'original'},compact_vectors:{a:url},first_contours:url})
+    assert.deepEqual(plain(await source.getVector('a')),original)
+  }
+  assert.deepEqual(calls.slice(4),['/demo-static/contours.json','/demo-static/contours.json','bad','original'])
   demo.invalidate()
   await demo.getVector('a')
   assert.equal(calls.at(-1),'/portal/demo/jobs/a/vector')

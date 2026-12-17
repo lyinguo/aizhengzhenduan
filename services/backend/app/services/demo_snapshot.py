@@ -115,12 +115,17 @@ def build(db, digest, folder):
                     filename = f"{generation}-vector-{len(detail['results']) + len(compact)}.json"
                     (folder / filename).write_text(json.dumps(packed, separators=(',', ':')), encoding="utf-8")
                     compact[jid] = "/demo-static/" + filename
+                    # A predictable URL lets the browser start before the index arrives.
+                    # The generation-specific URL is checked before using these points.
+                    if len(compact) == 1:
+                        (folder / "contours.json").write_text(json.dumps(
+                            {"source":compact[jid], "packed":packed}, separators=(',', ':')), encoding="utf-8")
         try:
             stats[jid] = demo_statistics(sid, InterpretRequest(job_ids=[jid]), db)
         except Exception:
             # Older results may lack enough data for whole-slide statistics.
             log.exception("Demo statistics unavailable for %s", jid)
-    return dict(detail=detail, assets=assets, vectors=vectors, compact_vectors=compact, stats=stats,
+    return dict(detail=detail, assets=assets, vectors=vectors, compact_vectors=compact, first_contours=next(iter(compact.values()), None), stats=stats,
                 models=portal.get("analysis_models") or portal["showcase_models"])
 
 
@@ -140,6 +145,8 @@ def refresh():
             # Publish the index last so readers never see a partial generation.
             previous = [p for p in ROOT.iterdir() if re.fullmatch(
                 r"[0-9a-f]{32}-(?:\d+\.(?:jpeg|png)|vector-\d+\.json)", p.name)]
+            if not (folder / 'contours.json').exists():
+                (ROOT / 'contours.json').unlink(missing_ok=True)
             for path in folder.iterdir():
                 path.chmod(0o644)
                 if path != index:
