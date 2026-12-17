@@ -37,6 +37,33 @@ export type ModelFamily = { role: 'preset' | 'custom' | 'alternative'; index: nu
 type Translate = (text: string) => string
 export const modelCategory = (kind: string) => specialties[kind]?.[0] || kind
 
+export interface AnalysisProgress {
+  phase?: string | null
+  done_units?: number
+  total_units?: number
+  progress_unit?: 'partition' | 'batch'
+  progress_percent?: number
+}
+
+export function phasePercent(job: AnalysisProgress) {
+  if (!job.total_units) return null
+  return job.progress_percent ?? Math.min(100, Math.floor(100 * (job.done_units || 0) / job.total_units))
+}
+
+export function progressText(job: AnalysisProgress & {kind: string}, t: Translate) {
+  const percent = phasePercent(job)
+  if (percent === null) return ''
+  const ratio = `${job.done_units || 0}/${job.total_units}`
+  if (job.phase === 'pyramid' || job.phase === 'assemble') return `${percent}%`
+  if (job.progress_unit) {
+    const unit = t(job.progress_unit === 'batch' ? '处理批次' : '分片进度')
+    return `${unit} ${ratio} · ${percent}%`
+  }
+  // A legacy response may contain internal ticks without a declared unit.
+  if (['virtual_shg','virtual_her2','lung_segmentation'].includes(job.kind)) return `${percent}%`
+  return `${ratio} · ${percent}%`
+}
+
 export function clinicalTask(kind: string, t: Translate) {
   const name = t(presetTitles[modelCategory(kind)] || auxiliaryTitles[kind] || '未分类模型')
   return specialties[kind] ? name + ' · ' + t(specialties[kind][1]) : name

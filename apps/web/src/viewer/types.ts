@@ -224,6 +224,8 @@ export interface JobBrief {
   phase?: string | null
   done_units?: number
   total_units?: number
+  progress_unit?: 'partition' | 'batch'
+  progress_percent?: number
   error_message?: string | null
   algorithm_version?: string | null
   storage_status?: {

@@ -45,8 +45,8 @@ def progress_units(job: Job) -> tuple[int, int]:
         inputs = getattr(job, "input_json", None) or {}
         plan = inputs.get("streaming_plan") or {}
         parts = plan.get("chunks")
-        if inputs.get("roi") and type(parts) is int and parts > 0:
-            # The final pyramid counter is a count of PNG files, not ROI blocks.
+        if type(parts) is int and parts > 0:
+            # Whole slides and ROIs both end on a PNG counter, not the inference grid.
             if job.state == "succeeded":
                 return parts, parts
             if job.phase == "compute" and job.total_units == parts * 1000:
@@ -54,8 +54,22 @@ def progress_units(job: Job) -> tuple[int, int]:
     return job.done_units, job.total_units
 
 
-def job_brief(job: Job) -> dict:
+def progress_fields(job: Job) -> dict:
+    """Expose completed blocks but preserve smooth percentage updates within a block."""
     done, total = progress_units(job)
+    fields = {"done_units": done, "total_units": total}
+    if job.kind in {"virtual_shg", "virtual_her2", "lung_segmentation"}:
+        inputs = job.input_json or {}
+        parts = (inputs.get("streaming_plan") or {}).get("chunks")
+        if parts and parts == total and (job.phase == "compute" or job.state == "succeeded"):
+            requested = (inputs.get("params") or {}).get("partition_count")
+            fields["progress_unit"] = "batch" if requested and requested != parts else "partition"
+            if job.phase == "compute" and job.total_units != total:
+                fields["progress_percent"] = min(100, 100 * (job.done_units or 0) // job.total_units)
+    return fields
+
+
+def job_brief(job: Job) -> dict:
     return {
         "id": job.id,
         "project_id": job.project_id,
@@ -68,8 +82,7 @@ def job_brief(job: Job) -> dict:
                               and job.lease_until and job.lease_until + LEASE_GRACE <= utcnow()),
         "phase": job.phase,
         "attempt": job.attempt,
-        "done_units": done,
-        "total_units": total,
+        **progress_fields(job),
         "requested_device": job.requested_device,
         "actual_device": job.actual_device_json,
         "algorithm_version": algorithm_version(job),

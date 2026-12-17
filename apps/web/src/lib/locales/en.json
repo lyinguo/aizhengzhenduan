@@ -1174,6 +1174,8 @@
   "选区按模型像素尺度转换后超限，请缩小 ROI。": "The region exceeds the model's inference limit after pixel-scale conversion. Draw a smaller ROI.",
   "正在提交识别任务": "Submitting analysis",
   "识别中": "Analyzing",
+  "分片进度": "Partitions",
+  "处理批次": "Processing batches",
   "识别完成": "Analysis complete",
   "识别失败": "Analysis failed",
   "识别已取消": "Analysis canceled",

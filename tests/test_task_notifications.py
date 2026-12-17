@@ -49,6 +49,35 @@ def context():
     engine.dispose()
 
 
+@pytest.mark.parametrize("kind", ["virtual_her2", "virtual_shg"])
+def test_whole_stain_progress_matches_viewer_and_inbox(context, kind):
+    from app.services.jobview import job_brief
+    c, job = context, context.running
+    job.kind, job.phase = kind, "compute"
+    job.input_json = {"streaming_plan": {"chunks": 30}, "params": {}}
+    job.done_units, job.total_units = 12500, 30000
+    c.db.commit()
+    def active():
+        return c.client.get("/notifications/jobs").json()["active"][0]
+
+    for view in (job_brief(job), active()):
+        assert (view["done_units"], view["total_units"], view["progress_unit"]) == (12, 30, "partition")
+        assert view["progress_percent"] == 41
+    assert job.total_units == 30000
+    job.input_json = {"streaming_plan": {"chunks": 30}, "params": {"partition_count": 8}}
+    assert job_brief(job)["progress_unit"] == "batch"
+    job.input_json = {"streaming_plan": {"chunks": 30, "mode": "overview-v1"}, "params": {"partition_count": 30}}
+    job.done_units, job.total_units = 4, 30
+    assert job_brief(job)["done_units"] == 4
+    job.input_json = {"streaming_plan": {"chunks": 30}}
+    job.phase, job.done_units, job.total_units = "pyramid", 127, 592
+    c.db.commit()
+    assert "progress_unit" not in active()
+    assert job_brief(job)["total_units"] == 592
+    job.state, job.phase, job.done_units = "succeeded", None, 592
+    assert (job_brief(job)["done_units"], job_brief(job)["total_units"]) == (30, 30)
+
+
 def test_inbox_estimates_only_running_attempt_and_reports_real_device(context, monkeypatch):
     c = context
     now = utcnow()

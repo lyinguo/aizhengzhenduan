@@ -17,7 +17,7 @@ type Task = {
   id: string; category: Group; kind: string; title?: string; subtitle?: string; tags?: string[]
   model_identity?: ModelIdentity; dataset_version?: string; viewer_url?: string; project_id?: string
   state: string; phase?: string; error_message?: string; can_manage?: boolean; lease_expired?: boolean
-  progress?: number; done_units?: number; total_units?: number; requested_device?: string
+  progress?: number; progress_percent?: number; done_units?: number; total_units?: number; requested_device?: string
   actual_device?: { workers?: string[]; backend?: string }
   created_at: string; started_at: string | null; finished_at: string | null
 }
@@ -44,7 +44,7 @@ function TaskStatus({ row }: { row: Task }) {
   const total = row.total_units || 0
   const finished = row.done_units || 0
   const value = row.category === 'training' ? row.progress : total ? finished / total : undefined
-  const percent = value == null ? null : Math.min(100, Math.max(0, Math.round(100 * value)))
+  const percent = row.progress_percent ?? (value == null ? null : Math.min(100, Math.max(0, Math.round(100 * value))))
   return (
     <div className="min-w-0">
       <div className="flex items-center justify-between gap-2 text-xs tabular-nums">

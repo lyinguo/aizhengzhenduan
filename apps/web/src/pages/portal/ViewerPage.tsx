@@ -16,7 +16,7 @@ import { useTaskFeed } from '../../components/TaskNotifications'
 import { Button, EmptyState, ErrorNotice, Spinner, pushToast } from '../../components/ui'
 import InfoBar from '../../viewer/InfoBar'
 import ModelTabs from '../../viewer/ModelTabs'
-import { analysisName, slideLabel, modelCategory } from '../../lib/clinicalPresentation'
+import { analysisName, slideLabel, modelCategory, phasePercent } from '../../lib/clinicalPresentation'
 import { modelHistory, resultFileName } from '../../viewer/resultSelection'
 import { resolveModel, primaryModels, isBaseKind } from '../../viewer/modelSelection'
 import { savedResultCoverage, showSavedResult } from '../../viewer/overlayGeometry'
@@ -706,7 +706,7 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
           if (unknown && !creating) return t('正在核对任务状态')
           if (creating || isAnalysisBusy(job)) {
             const progress = job?.state === 'running' && job.total_units
-              ? ' · ' + Math.min(100, Math.floor(100 * (job.done_units || 0) / job.total_units)) + '%' : ''
+              ? ' · ' + phasePercent(job) + '%' : ''
             return t(analysisStatus(job, kind, null, creating)) + progress
           }
           return undefined

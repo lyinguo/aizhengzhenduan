@@ -78,7 +78,7 @@ async function test(){
  let hook=0
  const uiFeed=feed([row('2bf4c1c7-0000-0000-0000-000000000001'),{...row('failed','failed'),error_message:'GDC_UNAVAILABLE: real upstream error'}])
  uiFeed.active=[
-  {...row('b245ea81-0000-0000-0000-000000000002','running'),done_units:12,total_units:100,actual_device:'cpu',remaining_seconds:3780},
+  {...row('b245ea81-0000-0000-0000-000000000002','running'),done_units:12,total_units:30,progress_unit:'partition',progress_percent:41,actual_device:'cpu',remaining_seconds:3780},
   {...row('other','running'),phase:'compute',done_units:0,total_units:0,actual_device:'cuda'},
   {...row('tiles','running'),phase:'pyramid',done_units:1,total_units:5},
   {...row('in-queue','queued'),requested_device:'cuda',remaining_seconds:900},
@@ -106,7 +106,7 @@ async function test(){
  assert.match(html,/预计识别还需 1 小时 3 分钟/);assert.match(html,/CPU 识别中/);assert.match(html,/GPU 识别中/)
  assert.match(html,/正在估算剩余时间/);assert.match(html,/正在生成图层/);assert.match(html,/GPU 排队中/)
  assert.equal(html.split("预计识别还需").length,2)
- assert.match(html,/12\/100/);assert.match(html,/GDC_UNAVAILABLE: real upstream error/)
+ assert.match(html,/分片进度 12\/30 · 41%/);assert.doesNotMatch(html,/1\/5/);assert.match(html,/GDC_UNAVAILABLE: real upstream error/)
  assert.ok(html.includes('analysis_job='+uiFeed.items[0].id))
  assert.ok(html.includes('analysis_job='+uiFeed.active[0].id))
  assert.match(html,/analysis_job=failed/)

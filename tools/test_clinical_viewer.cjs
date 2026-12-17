@@ -116,6 +116,12 @@ const busy=walk(render({pendingJob:{id:'busy',kind:kind.kind,state:'running',don
 assert.equal(busy.find(row=>row.type===ui.Button).props.disabled,true)
 assert.ok(busy.some(row=>row.props.role==='progressbar'&&row.props['aria-valuenow']===20))
 assert.ok(busy.some(row=>row.type===ui.Button&&row.props.children==='取消当前任务'))
+const stainJob={kind:'virtual_shg',id:'tiles',state:'running',phase:'compute',done_units:12,total_units:30,progress_unit:'partition',progress_percent:41}
+const progressLabel=job=>walk(render({pendingJob:job})).flatMap(row=>React.Children.toArray(row.props.children)).filter(x=>typeof x==='string').join(' ')
+assert.match(progressLabel(stainJob),/分片进度 12\/30 · 41%/)
+assert.match(progressLabel({...stainJob,progress_unit:'batch'}),/处理批次 12\/30/)
+assert.doesNotMatch(progressLabel({...stainJob,phase:'pyramid',total_units:592}),/592|分片进度/)
+assert.doesNotMatch(progressLabel({...stainJob,total_units:30000,progress_unit:undefined}),/30000/)
 const stopped=walk(render({pendingJob:{id:'old',kind:kind.kind,state:'canceled',done_units:2215,total_units:2240},onCancelJob:()=>{}}))
 {
  const original=slots

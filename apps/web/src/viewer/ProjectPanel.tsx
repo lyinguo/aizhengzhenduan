@@ -5,7 +5,7 @@ import { Button, Field, Select, Spinner } from '../components/ui'
 import { streamingGrid, overviewGrid, sampledGrid, classifierGrid, partitionLines, lungGrid, analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
 import { savedResultCoverage, savedResultLabel } from './overlayGeometry'
 import type { JobBrief, JobCreate, JobKindItem, JobResult, RoiRect, ViewerSlide } from './types'
-import { clinicalTask, modelCategory, modelLabel } from '../lib/clinicalPresentation'
+import { clinicalTask, modelCategory, modelLabel, phasePercent, progressText } from '../lib/clinicalPresentation'
 import { t, useI18n } from '../lib/i18n'
 
 interface ProjectPanelProps {
@@ -126,7 +126,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
     && (!grid || quick || (grid.step === (savedPlan?.chunk_size ?? recommended) && adaptive === !!savedPlan?.feature_mode))
   const rerun = sameRegion && sameVersion && samePlan && result?.summary?.scope?.type !== 'polygon'
     && (scope === 'rect' || !coverage?.partial) && !pendingJob?.lease_expired
-  const progress = pendingJob?.state !== 'canceled' && pendingJob?.total_units ? Math.min(100, Math.floor((pendingJob.done_units || 0) / pendingJob.total_units * 100)) : null
+  const progress = pendingJob && pendingJob.state !== 'canceled' ? phasePercent(pendingJob) : null
   const disk = pendingJob?.state === 'waiting_resources' ? pendingJob.storage_status : null
   const gib = (value: number) => value > 0 && value < 0.1 * 1024 ** 3 ? '<0.1 GiB' : `${(value / 1024 ** 3).toFixed(1)} GiB`
   const usable = disk ? Math.max(0, disk.free_bytes - disk.safety_reserve_bytes - disk.reserved_remaining_bytes) : 0
@@ -312,7 +312,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
         : !waitingDisk && isAnalysisBusy(pendingJob) ? <p className="mb-2 text-pine-700">{quick && live ? <>{t('快速概览')} · {count} {t('片')}</> : nuclei && live && pendingJob.state === 'running'
           ? <>{count} {t('片')} · {t(useWide ? '深层特征下采样 2×' : '原尺度')} · {t('下方进度按实际处理批次计算')}</>
           : t('此模型在后台处理，可切换其他模型继续识别。')}</p> : null}
-      <div className="flex flex-wrap justify-between gap-2"><span>{modelLabel(pendingJob.kind, pendingJob.model_identity || alternatives.find(v => v.model_version_id === pendingJob.model_version_id), t)}</span><span>{t(analysisStatus(pendingJob, pendingJob.kind, null, false))}{progress !== null ? ` · ${progress}% (${pendingJob.done_units || 0}/${pendingJob.total_units})` : ''}</span></div>
+      <div className="flex flex-wrap justify-between gap-2"><span>{modelLabel(pendingJob.kind, pendingJob.model_identity || alternatives.find(v => v.model_version_id === pendingJob.model_version_id), t)}</span><span>{t(analysisStatus(pendingJob, pendingJob.kind, null, false))}{progress !== null ? ` · ${progressText(pendingJob, t)}` : ''}</span></div>
       {progress !== null ? <div role="progressbar" aria-label={t('识别进度')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-2 h-1.5 overflow-hidden rounded-full bg-sand-200"><div className="h-full bg-pine-600 transition-all" style={{width: `${progress}%`}} /></div> : null}
       {waitingDisk ? <div role="status" aria-label={t('磁盘空间账目')} className="mt-2 space-y-2 text-ink-600">
         {disk && disk.shortfall_bytes > 0 ? <>
@@ -330,7 +330,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
                 {t(kinds.find(item => item.kind === job.kind)?.label || job.kind)} · {t(
                   job.state === 'running' ? '识别中' : job.state === 'cancel_requested' ? '取消中' : '排队中'
                 )}
-                {job.total_units > 0 && job.state === 'running' ? ` ${Math.floor(job.done_units / job.total_units * 100)}%` : null}
+                {job.total_units > 0 && job.state === 'running' ? ` ${phasePercent(job)}%` : null}
               </p>
             ))}
           </details>

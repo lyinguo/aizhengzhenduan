@@ -20,7 +20,7 @@ from app.core.errors import AppError
 from app.services.analysis_devices import live_analysis_gpus
 from app.services.gpu_admission import reported_limit
 from app.services.job_cancellation import LEASE_GRACE
-from app.services.jobview import analysis_error_message, progress_units
+from app.services.jobview import analysis_error_message, progress_fields
 from app.models.entities import Job, JobAttempt, JobInterruptionRead, JobNotificationRead, Membership, Project, ShowcaseModel, User, utcnow
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
@@ -66,10 +66,9 @@ def payload(job, read_at, models):
     supports_viewer = job.slide_id and (job.kind in VIEWER_KINDS or (
         job.kind in HISTORY_KINDS and job.state == "succeeded"))
     tasks_url = "/console/jobs?" + urlencode({"project": job.project_id, "job_id": job.id})
-    done, total = progress_units(job)
     return {"id": job.id, "project_id": job.project_id, "slide_id": job.slide_id,
             "kind": job.kind, "state": job.state,
-            "requested_device": job.requested_device, "done_units": done, "total_units": total,
+            "requested_device": job.requested_device, **progress_fields(job),
             "error_code": job.error_code,
             "error_message": re.sub(r"(?i)\bTCGA-[\w.-]+\.svs\b", "切片", analysis_error_message(job)) if job.error_message else None,
             "created_at": timestamp(job.created_at), "finished_at": timestamp(job.finished_at),

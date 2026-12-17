@@ -1,4 +1,4 @@
-import { modelLabel } from '../lib/clinicalPresentation'
+import { modelLabel, progressText } from '../lib/clinicalPresentation'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Bell, CheckCheck, ExternalLink, RefreshCw, X } from 'lucide-react'
@@ -168,7 +168,7 @@ export default function TaskNotifications() {
             <span className="font-medium">{notificationTitle(item)}</span>
             <span className="shrink-0">{finishingStage(item) || t(taskStateLabel(item.state, item.state === 'running' ? item.actual_device ?? undefined : item.requested_device))}</span>
           </div>
-          {item.total_units > 0 ? <p className="mt-1 tabular-nums">{item.done_units}/{item.total_units} · {Math.min(100, Math.floor(item.done_units/item.total_units*100))}%</p> : null}
+          {item.total_units > 0 ? <p className="mt-1 tabular-nums">{progressText(item, t)}</p> : null}
           {item.created_at && <p className="mt-1 text-ink-400">{t('提交时间')} · {new Date(item.created_at).toLocaleString()}</p>}
           <RemainingTime item={item} />
         </Link>)}

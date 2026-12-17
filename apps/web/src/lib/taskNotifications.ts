@@ -11,6 +11,8 @@ export interface TaskNotice {
   remaining_seconds?: number | null
   done_units: number
   total_units: number
+  progress_unit?: 'partition' | 'batch'
+  progress_percent?: number
   error_code?: string | null
   error_message?: string | null
   created_at?: string
