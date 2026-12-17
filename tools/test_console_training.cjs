@@ -45,16 +45,16 @@ function view(file,location,state,params={}){
  }).default
  return renderToStaticMarkup(React.createElement(StaticRouter,{location},React.createElement(component)))
 }
-const train=(query='')=>view('TrainingCenter','/console/training'+query,{0:[preset],2:catalog,3:options,5:{cpu:{available:true}}})
+const train=(query='')=>view('TrainingCenter','/console/training'+query,{0:[preset],1:catalog,2:options,4:{cpu:{available:true}}})
 assert.doesNotMatch(train(),/学习率|训练任务名称|管理训练数据|href="\/console\/data-center"/)
 assert.match(train(),/训练任务/)
 assert.match(train('/new'),/训练任务名称/)
 const finished={id:'done',state:'succeeded',model_version_id:'custom-v1',config:{dataset_revision_id:'rev',task_kind:preset.kind}}
-const runPage=(run)=>view('TrainingCenter','/console/training',{4:[run]})
+const runPage=(run)=>view('TrainingCenter','/console/training',{3:[run]})
 assert.match(runPage(finished),/evaluations\?version=custom-v1&amp;dataset_revision_id=rev/)
 assert.doesNotMatch(runPage({...finished,state:'running'}),/前往模型评估/)
 const user=view('TrainingCenter','/console/training?kind=tissue_semantic&model_id=custom&dataset_revision_id=rev',
- {0:[preset],2:catalog,3:options,5:{cpu:{available:true}},11:'custom-v1'})
+ {0:[preset],1:catalog,2:options,4:{cpu:{available:true}},10:'custom-v1'})
 assert.match(user,/value="custom" selected=/)
 assert.match(user,/value="rev" selected=/)
 assert.doesNotMatch(user,/value="base" selected=/)
@@ -67,10 +67,10 @@ const core={...catalog[0],versions:[
 ]}
 const baseQuery=trainingDataQuery('base',preset.kind,'head',installed.version_id,true)
 const baseForm=(id,query)=>view('TrainingCenter','/console/training/new',
-  {0:[installed],2:[core],3:{query,items:[revision]},5:{cuda:{available:true}},11:id})
+  {0:[installed],1:[core],2:{query,items:[revision]},4:{cuda:{available:true}},10:id})
 const original=baseForm('',baseQuery)
 const preview=view('TrainingCenter','/console/training/new',
-  {0:[installed],2:[core],3:{query:baseQuery,items:[revision],refreshing:true},5:{cuda:{available:true}},13:'test'})
+  {0:[installed],1:[core],2:{query:baseQuery,items:[revision],refreshing:true},4:{cuda:{available:true}},12:'test'})
 assert.match(preview,/正在核验文件/)
 assert.match(preview,/<select[^>]*aria-label="训练数据集"[^>]*><option value="rev" selected=/)
 assert.doesNotMatch(preview,/<select[^>]*aria-label="训练数据集"[^>]*disabled/)
@@ -160,9 +160,9 @@ const mixed={...fine,versions:[base,{...base,id:'old',status:'archived'},{...bas
 assert.deepEqual([...trainingBases([mixed],fine,fine.kind)].map(v=>v.id),['initial'])
 const query=trainingDataQuery('fine',fine.kind,'head',base.id,false)
 const fineForm=(query)=>view('TrainingCenter','/console/training?kind=fine_tissue&model_id=fine',
-  {0:[preset],2:[...catalog,fine],3:{query,items:rowsForModel},5:{cuda:{available:true}}})
+  {0:[preset],1:[...catalog,fine],2:{query,items:rowsForModel},4:{cuda:{available:true}}})
 const form=fineForm(query)
-assert.doesNotMatch(form,/查看结直肠九分类训练数据|返回五款预置模型/)
+assert.doesNotMatch(form,/查看结直肠九分类训练数据|返回五款预置模型|选择其他模型/)
 assert.match(form,/aria-label="组织分析类型"/)
 assert.match(form,/aria-pressed="true"[^>]*><strong>组织分析<\/strong>/)
 assert.match(form,/aria-pressed="true"[^>]*>结直肠九分类<\/button>/)
@@ -170,21 +170,27 @@ assert.match(form,/提交微调任务/)
 assert.doesNotMatch(form,/从头训练|value="base-v1"/)
 const customFine={...fine,id:'custom-fine',family:{role:'custom',index:1}}
 const subForm=(kind)=>view('TrainingCenter','/console/training?kind='+kind,
-  {0:[installed,{...preset,kind:'tumor_heatmap'}],2:[...catalog,customFine,fine],3:{query,items:rowsForModel}})
+  {0:[installed,{...preset,kind:'tumor_heatmap'}],1:[...catalog,customFine,fine],2:{query,items:rowsForModel}})
 assert.match(subForm('fine_tissue'),/value="saved" selected=/)
 assert.match(subForm('tissue_semantic'),/aria-pressed="true"[^>]*>通用组织分类<\/button>/)
 assert.doesNotMatch(subForm('tissue_semantic'),/value="initial"|value="saved"|查看结直肠九分类训练数据/)
+for (const kind of ['tumor_heatmap','tissue_semantic']) {
+  assert.doesNotMatch(subForm(kind),/选择其他模型|返回五款预置模型|aria-label="训练模型"/)
+  assert.match(subForm(kind),/基础权重版本/)
+}
+assert.doesNotMatch(train('/new'),/选择其他模型/)
 assert.doesNotMatch(subForm('tumor_heatmap'),/结直肠九分类|组织分析类型|value="saved"/)
 const customLink=view('TrainingCenter','/console/training?kind=fine_tissue&model_id=custom-fine',
-  {0:[preset],2:[...catalog,customFine,fine]})
+  {0:[preset],1:[...catalog,customFine,fine]})
 assert.match(customLink,/value="custom-fine" selected=/)
+assert.match(customLink,/返回五款预置模型/)
 assert.doesNotMatch(customLink,/aria-label="组织分析类型"/)
 assert.match(form,/value="initial" selected=/)
 assert.match(form,/value="saved" selected=/)
 assert.match(form,/训练 107 · 验证 111 · 测试 127/)
 assert.match(form,/href="\/console\/data-center\/public-set"/)
 const rejected = view('TrainingCenter','/console/training?kind=fine_tissue&model_id=fine',
-  {0:[preset],2:[...catalog,fine],3:{query,items:[],problems:['不可变版本文件缺失或已改变']}})
+  {0:[preset],1:[...catalog,fine],2:{query,items:[],problems:['不可变版本文件缺失或已改变']}})
 assert.match(rejected,/不可变版本文件缺失或已改变/)
 assert.match(rejected,/新建匹配数据集/)
 assert.doesNotMatch(rejected,/value="saved"/)
@@ -266,7 +272,7 @@ for (const key of ['virtual_shg','virtual_her2','nuclei_segmentation']) {
 assert.match(history('?model_id=tissue_semantic-model&kind=tumor_heatmap'),/肿瘤分析 · V1 · 基础模型/)
 assert.doesNotMatch(history('?model_id=tissue_semantic-model&kind=tumor_heatmap'),/technical-job/)
 const tumorRun={...finished,model_id:'base',config:{...finished.config,task_kind:'tumor_heatmap',mode:'head'},history:[],metrics:{}}
-assert.match(view('TrainingCenter','/console/training/done',{4:[tumorRun]},{runId:'done'}),/model-versions\?model_id=base&amp;kind=tumor_heatmap/)
+assert.match(view('TrainingCenter','/console/training/done',{3:[tumorRun]},{runId:'done'}),/model-versions\?model_id=base&amp;kind=tumor_heatmap/)
 console.log('PASS: one bound base per card, distinct training history, specialist and duplicate weights preserved')
 
 // Provenance is keyed by version ID, including when the base belongs to another model.

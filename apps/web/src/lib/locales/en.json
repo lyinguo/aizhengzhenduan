@@ -228,7 +228,7 @@
   "请先选择模型和权重": "Choose a model and weights first",
   "正在核对本地数据…": "Checking local data\u2026",
   "暂无匹配的训练数据集": "No compatible training dataset",
-  "选择其他模型": "Choose another model",
+  "返回五款预置模型": "Back to the five preset models",
   "请选择基础权重版本": "Choose a base checkpoint",
   "原始预置权重": "Original preset weights",
   "历史训练权重": "Previously trained weights",

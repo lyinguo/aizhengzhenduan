@@ -43,7 +43,6 @@ export default function TrainingCenter() {
   const [search] = useSearchParams()
   const requestedKind = search.get('kind') || 'tissue_semantic'
   const [presets, setPresets] = useState<any[]>([])
-  const [advanced, setAdvanced] = useState(false)
   const [models, setModels] = useState<any[]>([]),
     [data, setData] = useState<{ query: string; items: any[]; problems?: string[]; error?: unknown; refreshing?: boolean } | null>(null),
     [runs, setRuns] = useState<any[]>([]),
@@ -59,7 +58,6 @@ export default function TrainingCenter() {
     [mode, setMode] = useState('head'),
     [name, setName] = useState('')
   useEffect(() => {
-    setAdvanced(false)
     setMode('head')
     setKind(requestedKind)
     setModelId(requestedModel)
@@ -163,7 +161,7 @@ export default function TrainingCenter() {
     && m.contract.training_modes.some((mode: string) => mode !== 'scratch'))
   const specialist = kind === 'fine_tissue' ? colorectal : undefined
   const defaultId = specialist?.id ?? preset?.model_id
-  const simple = !!(preset || specialist) && !advanced && (!modelId || modelId === defaultId)
+  const simple = !!(preset || specialist) && (!modelId || modelId === defaultId)
   const card = modelCategory(kind)
   const selectPreset = (nextKind: string) => {
     if (nextKind === kind) return
@@ -252,17 +250,6 @@ export default function TrainingCenter() {
     : !devices[device]?.available ? '请选择可用的训练设备'
     : !name.trim() ? '请填写训练任务名称'
     : config.batch_size > maxBatch ? '每批样本数超过上限' : ''
-  const switchMode = (value: boolean) => {
-    setAdvanced(value)
-    setRevisionId('')
-    setModelId(value ? activeId || '' : '')
-    setMode('head')
-    setBaseId(value ? activeBase || '' : '')
-    if (!value && !preset && !specialist) {
-      setKind('tissue_semantic')
-      setRevisionId('')
-    }
-  }
   return (
     <div className="mx-auto max-w-6xl space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -308,23 +295,23 @@ export default function TrainingCenter() {
               {preset.error}
             </p>
           )}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {simple && card === 'tissue_semantic' && colorectal && (
-              <div role="group" aria-label={t('组织分析类型')} className="flex rounded-lg bg-sand-100 p-1">
-                {['tissue_semantic', 'fine_tissue'].map(key => (
-                  <button key={key} type="button" aria-pressed={kind === key}
-                    className={'rounded-md px-3 py-2 text-sm ' + (kind === key
-                      ? 'bg-white font-medium text-pine-700 shadow-sm' : 'text-ink-600 hover:text-pine-700')}
-                    onClick={() => selectPreset(key)}>
-                    {t(key === 'fine_tissue' ? '结直肠九分类' : '通用组织分类')}
-                  </button>
-                ))}
-              </div>
-            )}
-            <button type="button" onClick={() => switchMode(simple)} className="text-pine-700 underline">
-              {t(simple ? '选择其他模型' : '返回五款预置模型')}
-            </button>
-          </div>
+          {simple && card === 'tissue_semantic' && colorectal && (
+            <div role="group" aria-label={t('组织分析类型')} className="flex rounded-lg bg-sand-100 p-1">
+              {['tissue_semantic', 'fine_tissue'].map(key => (
+                <button key={key} type="button" aria-pressed={kind === key}
+                  className={'rounded-md px-3 py-2 text-sm ' + (kind === key
+                    ? 'bg-white font-medium text-pine-700 shadow-sm' : 'text-ink-600 hover:text-pine-700')}
+                  onClick={() => selectPreset(key)}>
+                  {t(key === 'fine_tissue' ? '结直肠九分类' : '通用组织分类')}
+                </button>
+              ))}
+            </div>
+          )}
+          {!simple && (
+            <Link to="/console/training/new" className="inline-block text-pine-700 underline">
+              {t('返回五款预置模型')}
+            </Link>
+          )}
           <div className="grid gap-3 md:grid-cols-2">
             {!simple && (
               <>
