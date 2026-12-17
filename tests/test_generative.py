@@ -102,6 +102,14 @@ def stream_response(monkeypatch, finish="stop"):
     monkeypatch.setattr(generative.httpx, "stream", stream)
 
 
+def test_first_delta_is_not_throttled(provider, monkeypatch):
+    monkeypatch.setattr(provider, "report_llm_stream", True)
+    stream_response(monkeypatch)
+    counts = []
+    generative.generate_report(*arguments(), on_progress=counts.append)
+    assert counts == [40]
+
+
 def test_stream_keeps_reading_past_original_timeout_and_validates(provider, monkeypatch):
     from types import SimpleNamespace
     monkeypatch.setattr(provider, "report_llm_stream", True)

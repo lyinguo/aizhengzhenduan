@@ -48,7 +48,8 @@ function ReportStatus({ item }: { item: ReportItem }) {
   const seconds = item.elapsed_seconds
   return <div role="status" className="space-y-1 rounded-lg bg-pine-50 p-2 text-xs text-pine-800">
     <div className="flex flex-wrap items-center justify-between gap-1">
-      <strong>{t(progress ? STAGES[progress.stage] : STATES[item.state])}
+      <strong>{progress?.stage === 'narrative' && !progress.characters
+        ? t('正在准备报告正文') : t(progress ? STAGES[progress.stage] : STATES[item.state])}
         {progress && progress.total > 0 ? ` · ${progress.done}/${progress.total}` : null}</strong>
       {progress?.characters ? <span>{t('已接收')} {progress.characters} {t('字符')}</span> : null}
       {seconds != null ? <span className="tabular-nums">{t(pending(item) ? '已等待' : '总耗时')} {Math.floor(seconds / 60)}{t('分')}{seconds % 60}{t('秒')}</span> : null}

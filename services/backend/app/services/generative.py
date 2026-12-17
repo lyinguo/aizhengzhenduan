@@ -175,7 +175,7 @@ def _stream_completion(url, headers, payload, settings, started, on_progress):
                 chunks.append(text)
                 size += len(text)
                 finish = choice.get("finish_reason") or finish
-                if text and on_progress and now - last_update >= 5:
+                if text and on_progress and (size == len(text) or now - last_update >= 2):
                     on_progress(size)
                     last_update = now
     return {**metadata, "choices": [{"finish_reason": finish, "message": {"content": "".join(chunks)}}]}
