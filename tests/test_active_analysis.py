@@ -275,7 +275,18 @@ def test_whole_stream_count_validation_and_reuse(tmp_path,monkeypatch):
                 db.get(Job,saved['id']).state='succeeded'
                 db.commit()
                 default=submit(recommended).json()
-                assert default['id']!=saved['id'] and 'partition_count' not in default['input']['params']
+                assert default['id'] != saved['id']
+                if kind == 'virtual_shg':
+                    # The recommended count is still an explicit direct inference request.
+                    # Dropping it would resume the retired sliding-window path.
+                    assert default['input']['params']['shg_direct'] is True
+                    assert default['input']['params']['partition_count'] == recommended
+                    spec = default['input']['streaming_plan']
+                    assert spec['inference_mode'] == 'shg-direct-v1'
+                    assert spec['partition_count'] == recommended and spec['downsample'] == 1
+                    assert (spec['width'], spec['height']) == (6001, 4503)
+                else:
+                    assert 'partition_count' not in default['input']['params']
                 params = {'partition_mode': 'overview-v1', 'partition_count': 8}
                 quick = submit(8, params=params)
                 assert quick.status_code == 422, quick.text

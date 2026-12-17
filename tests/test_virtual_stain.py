@@ -173,5 +173,16 @@ def test_job_api_checks_availability_scope_and_persists_real_queue(tmp_path, mon
         with sessions() as db:
             assert db.get(Job, retry.json()["id"]).input_json["streaming_plan"] == spec
         body["scope"]["geometry"].update(max_x=6000, max_y=6000)
+        large = client.post(url, json=body)
+        assert large.status_code == 202, large.text
+        with sessions() as db:
+            tiled = db.get(Job, large.json()["id"])
+            assert tiled.requested_device == "cuda" and tiled.state == "queued"
+            assert tiled.input_json["roi"]["geometry"] == body["scope"]["geometry"]
+            region = tiled.input_json["streaming_plan"]
+            assert (region["width"], region["height"]) == (5900, 5800)
+            assert region["output_pixels"] == 5900 * 5800 and region["chunks"] > 1
+        # Without streaming, retain the single-pass limit instead of silently cropping.
+        monkeypatch.setattr(jobs.settings, "wsi_streaming_enabled", False)
         assert client.post(url, json=body).status_code == 422
     engine.dispose()
