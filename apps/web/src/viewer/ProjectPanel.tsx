@@ -99,9 +99,11 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
   const maxCount = layout.maximum
   const invalid = partitioned && (!Number.isInteger(count) || count < 1 || count > maxCount)
   const savedScale = kind === 'virtual_shg' ? savedPlan?.downsample || 1 : 1
+  const legacyShg = live && runningPlan?.inference_mode !== 'shg-direct-v1'
+  const savedDirect = savedPlan?.inference_mode === 'shg-direct-v1'
   const shg = partitioned && kind === 'virtual_shg' && current && !invalid
     ? shgOutput(slide, current, count, live ? runningPlan?.downsample || 1
-      : customCount === null ? (savedCount ? savedScale : 1) : fixedScale)
+      : customCount === null && savedCount && savedDirect ? savedScale : fixedScale,legacyShg)
     : null
   const nativeStep = 'step' in layout ? layout.step : layout.block * layout.ds
   const savedSampled = !!result?.summary?.sampling && !differentResult && result.kind === kind
@@ -115,7 +117,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
   const largeNuclei = nuclei && !invalid && count < layout.recommended
   const useWide = largeNuclei && (live ? runningPlan?.feature_downsample === 2
     : wideField ?? (customCount === null && savedCount != null ? savedWide : true))
-  const issue = invalid ? '请输入范围内的整数分片数量' : tileControl && !grid ? '分片边长须在 512 到 3072 像素之间，且为 16 的倍数'
+  const issue = invalid ? '请输入范围内的整数分片数量' : shg && !shg.fits ? '当前分片无法整块送入模型，请增加片数。' : tileControl && !grid ? '分片边长须在 512 到 3072 像素之间，且为 16 的倍数'
     : analysisIssue(current, region, slide, scope)
   const wholeSlideBlocked = scope === 'whole_slide' && Boolean(current && issue)
   const busy = creating || checkingJob || isAnalysisBusy(pendingJob)
@@ -157,7 +159,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
     onCreateJob({...analysisBody(kind, scope, region), reuse_existing:reuse, model_version_id:version || (multiple ? defaultVersion?.model_version_id : undefined),
       params:{model_environment:environment,whole_slide_streaming:scope==='whole_slide'&&Boolean(current?.supports_whole_slide_streaming),
         ...(sampled ? {partition_count:count, partition_mode:'sampled-grid-v1'} :
-          partitioned && count !== layout.recommended ? {partition_count:count} : {}),
+          partitioned && (shg || count !== layout.recommended) ? {partition_count:count} : {}),
         ...(useWide ? {nuclei_adaptive:true} : {}),
         ...(shg && shg.scale > 1 ? {shg_downsample:shg.scale} : {}),
         ...(grid ? {lung_tile_size:grid.step,lung_adaptive:adaptive} : {})}})
@@ -168,6 +170,8 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
       {coverage && <div className="flex flex-wrap items-center gap-2 text-xs text-ink-600">
         <span>{t('覆盖全片')} {coverage.partial ? (coverage.fraction * 100).toFixed(4) : '100'}%</span>
         {savedScale > 1 && <span>{t('已保存结果')} · {t('下采样')} {savedScale}×</span>}
+        {savedDirect && result?.summary?.model?.forward_calls != null &&
+          <span>{t('实际推理')} {result.summary.model.forward_calls} {t('次')}</span>}
         {usesImageTiles && !live && !coverage.partial && savedCount > 0 && savedPlan?.completed_chunks === savedPlan?.chunks && savedPlan?.chunks > 0 &&
           <span>{t('已保存结果')} · {savedCount}/{savedCount} {t('片')}</span>}
         {result?.summary?.model?.training_data?.demo_only && <span className="rounded bg-amber-50 px-2 py-1 text-amber-800">{t('演示权重')}</span>}
@@ -239,6 +243,8 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
         </svg>)}
       </details>}
       {shg && current ? <div className="w-full space-y-2" aria-live="polite">
+        {legacyShg ? <p>{t('旧任务沿用滑窗识别')}</p> : shg.fits &&
+          <p className="font-medium">{count} {t('片')} · {t('每片整图推理一次')}</p>}
         <label className="flex items-center gap-2">{t('输入与输出尺度')}
           <select aria-label={t('输入与输出尺度')} disabled={busy} value={shg.scale}
             className="rounded-md border border-sand-300 px-2 py-1 text-xs"

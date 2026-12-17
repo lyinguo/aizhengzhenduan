@@ -22,16 +22,18 @@ function page(kind,slide,extra={}){
 const shg={kind:'virtual_shg',label:'SHG engineering fixture',supports_roi:true,max_region_pixels:32000000,model_environment:'portal_demo',model_versions:[]}
 const streamShg={...shg,supports_whole_slide_streaming:true,streaming_devices:['cuda']}
 const wideSlide={id:'odd-pyramid',width:87647,height:74788}
-const scaledPlan={downsample:32,width:2739,height:2338,chunks:4}
+const scaledPlan={downsample:32,width:2739,height:2338,chunks:4,inference_mode:'shg-direct-v1'}
 const inProgress=page(streamShg,wideSlide,{pendingJob:{id:'active',kind:shg.kind,state:'running',phase:'compute',
   input:{params:{partition_count:8,shg_downsample:32},streaming_plan:scaledPlan}}})
 assert.match(inProgress,/整片输出 2739 × 2338 px · 预计占用 0\.6 GiB/)
 assert.match(inProgress,/aria-label="整片分片数量"[^>]*value="8"/)
 assert.match(inProgress,/降采样可能遗漏细节/)
+assert.match(inProgress,/8 片 · 每片整图推理一次/)
 assert.doesNotMatch(inProgress,/原尺度分批识别/)
 const historical=page(streamShg,wideSlide,{pendingJob:{id:'legacy',kind:shg.kind,state:'waiting_resources',
   input:{params:{partition_count:8},streaming_plan:{downsample:1,chunks:1628}}}})
 assert.match(historical,/整片输出 87647 × 74788 px · 预计占用 35\.1 GiB/)
+assert.match(historical,/旧任务沿用滑窗识别/)
 const scaledResult={kind:shg.kind,summary:{partition_count:8,streaming:scaledPlan},
   overlay:{...scaledPlan,type:'rgb',origin_x:0,origin_y:0}}
 assert.equal(geometry.stainCoverage(scaledResult,wideSlide).fraction,1)

@@ -156,13 +156,20 @@ export function streamingGrid(slide: Pick<ViewerSlide, 'width'|'height'|'mpp_x'|
 }
 
 // Same padded TIFF tiles, PNG pyramid and scratch allowance as stain_budget.
-export function shgOutput(slide: Pick<ViewerSlide,'width'|'height'>, model: JobKindItem, count: number, fixed?: number) {
+export function shgOutput(slide: Pick<ViewerSlide,'width'|'height'>, model: JobKindItem, count: number, fixed?: number, legacy=false) {
   const at = (scale: number) => streamingGrid({
     width:Math.ceil(slide.width/scale), height:Math.ceil(slide.height/scale),mpp_x:null,mpp_y:null
   },model)!
   let scale = fixed || 1
   let grid = at(scale)
-  while (!fixed && grid.recommended > count && scale < 128) {
+  const fits = () => {
+    if (grid.recommended === count) return true
+    if (grid.recommended > count || count > grid.maximum) return false
+    const {width,height,step}=grid
+    const bands=Math.max(Math.ceil(count/width),Math.min(height,count,Math.round(Math.sqrt(count*height/width))))
+    return Math.ceil(width/Math.floor(count/bands))<=step && Math.ceil(height/bands)<=step
+  }
+  while (!fixed && !fits() && scale < 128) {
     const smaller = at(scale*2)
     if (smaller.maximum < count) break
     scale *= 2
@@ -177,8 +184,12 @@ export function shgOutput(slide: Pick<ViewerSlide,'width'|'height'>, model: JobK
     w=Math.ceil(w/2)
     h=Math.ceil(h/2)
   }
-  const preview = {...grid,width:slide.width,height:slide.height,ds:grid.ds*scale,step:grid.step*scale}
-  return {scale,grid,preview,bytes}
+  if (!legacy && grid.recommended>1 && grid.recommended!==count) {
+    bytes += 4*grid.width*Math.min(grid.height,3*grid.step)+count*8192
+  }
+  const preview = {...grid,width:slide.width,height:slide.height,step:grid.step*scale,
+    cols:legacy ? grid.cols : grid.width,rows:legacy ? grid.rows : grid.height,ds:legacy ? grid.ds*scale : scale}
+  return {scale,grid,preview,bytes,fits:legacy || fits()}
 }
 
 export function partitionLines(grid: ReturnType<typeof classifierGrid> | NonNullable<ReturnType<typeof streamingGrid>>, count: number) {
