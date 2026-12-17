@@ -38,7 +38,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
   onExportJob, exporting, canExport, exportOnly = false, result = null, error, onUseSavedRegion, onViewResult, onCancelJob, cancellingJob = false, checkingJob = false, requestedVersion, onChooseVersion }: ProjectPanelProps) {
   useI18n()
   const kind = defaultKind
-  // The panel remounts on model changes. The canvas owns the selection across models.
+  // Saved result bounds never implicitly select the next job's input.
   const scope = roi || roiTool ? 'rect' : 'whole_slide'
   const current = kinds.find(item => item.kind === kind)
   const { defaultVersion, alternatives } = analysisVersions(current)
@@ -168,7 +168,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-sm font-semibold text-pine-700">{t('模型识别')}</h2>
       {coverage && <div className="flex flex-wrap items-center gap-2 text-xs text-ink-600">
-        <span>{t('覆盖全片')} {coverage.partial ? (coverage.fraction * 100).toFixed(4) : '100'}%</span>
+        <span>{coverage.partial && t('历史局部结果') + ' · '}{t('覆盖全片')} {coverage.partial ? (coverage.fraction * 100).toFixed(4) : '100'}%</span>
         {savedScale > 1 && <span>{t('已保存结果')} · {t('下采样')} {savedScale}×</span>}
         {savedDirect && result?.summary?.model?.forward_calls != null &&
           <span>{t('实际推理')} {result.summary.model.forward_calls} {t('次')}</span>}
@@ -183,7 +183,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
       <span role="status" aria-label={t('识别状态')} className="rounded-full border border-pine-600/30 bg-white px-3 py-1 text-xs text-pine-700">{t(status)}</span>
     </div>
     <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto]">
-      <Field label={t('识别范围')}><Select aria-label={t('识别范围')} value={scope} disabled={busy}
+      <Field label={t(coverage?.partial && !roi ? '下次识别范围' : '识别范围')}><Select aria-label={t('识别范围')} value={scope} disabled={busy}
         onChange={event => onScopeChange?.(event.target.value === 'rect' ? 'rect' : 'whole_slide')}>
         <option value="whole_slide">{t('整张切片（默认）')}</option><option value="rect" disabled={current?.supports_roi === false}>{t('当前 ROI（局部）')}</option>
       </Select></Field>
@@ -321,6 +321,8 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
     {error ? <p role="alert" className="rounded-lg border border-coral-600/30 bg-white p-2 text-xs text-coral-600">{t(error)}</p> : null}
     {!busy && current && !gpu && <p role="status" className="text-xs text-ink-500">{t('GPU 暂未上线，提交后将排队等待。')}</p>}
     {pendingJob ? <div aria-label={t('当前任务进度')} className="rounded-lg border border-sand-300 bg-white p-2 text-xs">
+      {isAnalysisBusy(pendingJob) && (pendingJob.input?.scope || pendingJob.input?.roi) &&
+        <p>{t('本次任务范围')} · {t(pendingJob.input.roi || pendingJob.input.scope?.type !== 'whole_slide' ? '当前 ROI（局部）' : '整张切片')}</p>}
       {pendingJob.state === 'cancel_requested' ? <p role="status" className="mb-2 text-amber-700">{t('已收到取消请求，后台正在结束任务。')}</p>
         : pendingJob.lease_expired ? <p role="status" className="mb-2 text-amber-700">{t('旧任务长时间未响应。重新识别将创建新任务，保留原记录。')}</p>
         : !waitingDisk && isAnalysisBusy(pendingJob) ? <p className="mb-2 text-pine-700">{nuclei && live && pendingJob.state === 'running'

@@ -130,16 +130,25 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
     return createDemoSource(demoSlideId, null, snapshot)
   }, [isProject, projectId, slideParam, demoSlideId, modelEnvironment, snapshot])
 
-  const { models, slide, results, history, annotations, loading, error, reload } = useViewerData(source)
+  const { models, slide, results: loadedResults, history, annotations, loading, error, reload } = useViewerData(source)
   const user = useIdentity()
   const canAnalyze = isProject && (slide?.project_role === 'researcher' || slide?.project_role === 'admin')
 
   // A notification may switch models without changing the slide or remounting this viewer.
   const modelKey = searchParams.get('model') || ''
   const requestedJob = searchParams.get('analysis_job')
+  const previousJob = useRef(requestedJob)
   useEffect(() => {
-    if (isProject) source?.selectResult?.(requestedJob)
-  }, [source, isProject, requestedJob])
+    if (!isProject) return
+    source?.selectResult?.(requestedJob)
+    // Handle clearing a pinned result even when it was the newest run, including
+    // browser navigation, model changes and version changes.
+    if (previousJob.current !== requestedJob && (!requestedJob || history.some(row => row.job_id === requestedJob))) reload()
+    previousJob.current = requestedJob
+  }, [source, isProject, requestedJob, history, reload])
+  const results = useMemo(() => !isProject ? loadedResults : loadedResults.filter(item =>
+    item.job_id === requestedJob || !isBaseKind(modelCategory(item.kind)) ||
+    !savedResultCoverage(item, slide)?.partial), [isProject, loadedResults, requestedJob, slide])
   const requestedResult = results.find(item => item.job_id === requestedJob)
   const savedKind = !modelKey && (requestedResult?.kind || (!isProject &&
     primaryModels(models).find(model => results.some(item => item.kind === model.kind))?.kind))
@@ -157,18 +166,12 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
       const next = new URLSearchParams(searchParams)
       next.set('model', key)
       if (key !== activeModel?.key) {
-        // Leaving a pinned older run clears its URL. Restore the default result
-        // in the slide cache too, so returning and refreshing show the same run.
-        if (isProject && requestedJob && records.slice(1).some(row => row.item.job_id === requestedJob)) {
-          source?.selectResult?.(null)
-          reload()
-        }
         next.delete('model_version_id')
         next.delete('analysis_job')
       }
       navigate({ search: '?' + next.toString(), hash: location.hash }, { replace: true })
     },
-    [searchParams, navigate, location.hash, activeModel?.key, isProject, requestedJob, records, source, reload],
+    [searchParams, navigate, location.hash, activeModel?.key],
   )
 
   const saved = results.find(item => item.kind === activeModel?.kind) ?? null
@@ -191,6 +194,7 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
 
   const [viewMode, setViewMode] = useState<ViewMode>('overlay')
   const [roiTool, setRoiTool] = useState(false)
+  const [showAnnotations, setShowAnnotations] = useState(false)
   const [selections, setSelections] = useState<(RoiRect | null)[]>([null])
   const roi = selections[selections.length - 1]
   const setRoi = useCallback((next: RoiRect | null) => {
@@ -218,6 +222,16 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
   const [located, setLocated] = useState<{ jobId: string } | null>(null)
   const fullscreen = useViewerFullscreen()
   const coverage = savedResultCoverage(result, slide)
+  const pinnedPartial = Boolean(isProject && requestedJob && coverage?.partial)
+  const clearScope = useCallback(() => {
+    setRoi(null)
+    if (!pinnedPartial) return
+    const next = new URLSearchParams(searchParams)
+    next.delete('analysis_job')
+    if (activeModel) next.set('model', activeModel.key)
+    navigate({search:'?' + next.toString(), hash: location.hash}, {replace:true})
+    apiRef.current?.goHome()
+  }, [pinnedPartial, setRoi, searchParams, activeModel, navigate, location.hash])
   useEffect(() => {
     if (!located) return
     if (located.jobId !== result?.job_id || viewMode !== 'overlay') {
@@ -280,6 +294,11 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
   )
 
   // 切换切片时重置视图状态
+  useEffect(() => {
+    if (!isProject) return
+    setSelections([null])
+    setRoiTool(false)
+  }, [isProject, activeModel?.kind])
   useEffect(() => {
     setSelections([null])
     setRoiTool(false)
@@ -403,12 +422,13 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
   const handleSelectResult = (id: string) => {
     if (!records.some(row => row.item.job_id === id) || id === result?.job_id) return
     stopPlayback()
+    setRoi(null)
     setViewMode('overlay')
     source?.selectResult?.(id)
     const next = new URLSearchParams(searchParams)
     next.set('analysis_job', id)
     navigate({ search: '?' + next.toString(), hash: location.hash }, { replace: true })
-    reload()
+    if (!isProject) reload()
   }
 
   const handleCreateJob = (body: JobCreate) => {
@@ -498,10 +518,10 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
       })
       if (!action) return
       if (action === 'clearRoi' || action === 'undoRoi') {
-        if (action === 'clearRoi' ? !roi : selections.length < 2) return
+        if (action === 'clearRoi' ? !roi && !pinnedPartial && !roiTool : selections.length < 2) return
         event.preventDefault()
         stopPlayback()
-        if (action === 'clearRoi') setRoi(null)
+        if (action === 'clearRoi') clearScope()
         else undoRoi()
         return
       }
@@ -535,7 +555,7 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [togglePlayback, stopPlayback, roi, selections.length, setRoi, undoRoi])
+  }, [togglePlayback, stopPlayback, roi, selections.length, clearScope, undoRoi, pinnedPartial, roiTool])
 
   const handleToggleClass = useCallback((key: string) => {
     stopPlayback()
@@ -609,7 +629,7 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
         visibleClasses={visibleClasses}
         intensityRange={intensityRange}
         vector={vector}
-        annotations={annotations}
+        annotations={!isProject || showAnnotations ? annotations : []}
         compare={viewMode === 'compare'}
         split={split}
         onSplitChange={setSplit}
@@ -647,7 +667,7 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
       vector={vector}
       vectorLoading={vectorLoading}
       roi={roi}
-      onClearRoi={() => setRoi(null)}
+      onClearRoi={clearScope}
       onFitRoi={() => roi && apiRef.current?.fitRect(roi)}
       onLocateEvidence={(geometry, kind) => {
         const target = models.find((item) => item.kind === kind)
@@ -743,7 +763,7 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
         kinds={kinds} defaultKind={activeModel?.kind || ''} roi={roi} roiTool={roiTool} slide={slide}
         onScopeChange={scope => {
           stopPlayback()
-          if (scope === 'whole_slide') setRoi(null)
+          if (scope === 'whole_slide') clearScope()
           else setRoiTool(true)
         }}
         creating={creatingJob} pendingJob={pendingJob} result={result} error={jobQueryError}
@@ -772,9 +792,12 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
           onViewModeChange={handleViewModeChange}
           roiTool={roiTool}
           onRoiToolToggle={() => { stopPlayback(); setRoiTool((value) => !value) }}
-          onClearRoi={() => { stopPlayback(); setRoi(null) }}
+          onClearRoi={() => { stopPlayback(); clearScope() }}
+          onExitPartial={pinnedPartial ? () => { stopPlayback(); clearScope() } : undefined}
+          showAnnotations={showAnnotations}
+          onToggleAnnotations={isProject && annotations.length ? () => setShowAnnotations(value => !value) : undefined}
           onUndoRoi={selections.length > 1 ? () => { stopPlayback(); undoRoi() } : undefined}
-          hasRoi={Boolean(roi)}
+          hasRoi={Boolean(roi || roiTool)}
           onZoomIn={() => { stopPlayback(); apiRef.current?.zoomIn() }}
           onZoomOut={() => { stopPlayback(); apiRef.current?.zoomOut() }}
           onGoHome={() => { stopPlayback(); apiRef.current?.goHome() }}
@@ -784,6 +807,9 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
           disabled={!slide}
         />
 
+        {isProject && !loading && !result && !requestedJob && !roi && !pendingJob && records.some(row =>
+          row.item.summary?.scope && row.item.summary.scope.type !== 'whole_slide') &&
+          <p className="px-3 py-2 text-xs text-ink-500">{t('暂无整片结果，局部记录可在“历史与导出”查看。')}</p>}
         {coverage && (!canAnalyze || historicalOnly || kindsLoading || (!kinds.length && !pendingJob)) ? <div role="status" aria-label={t('结果覆盖范围')} className="viewer-result-coverage flex flex-wrap items-center justify-between gap-2 border-b border-sand-300 bg-pine-50 px-3 py-2 text-xs text-pine-700">
           <div className="space-y-1">
             <p><strong>{t(coverage.partial ? '局部结果已保存' : '整片结果已保存')}</strong> · {coverage.bounds.width} × {coverage.bounds.height} px · {t('覆盖全片')} {(coverage.fraction * 100).toFixed(4)}%</p>

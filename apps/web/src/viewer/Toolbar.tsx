@@ -2,6 +2,7 @@
 import {
   Columns2,
   Eraser,
+  Eye,
   Undo2,
   Home,
   Layers,
@@ -28,6 +29,9 @@ interface ToolbarProps {
   onClearRoi: () => void
   onUndoRoi?: () => void
   hasRoi: boolean
+  showAnnotations?: boolean
+  onToggleAnnotations?: () => void
+  onExitPartial?: () => void
   onZoomIn: () => void
   onZoomOut: () => void
   onGoHome: () => void
@@ -75,6 +79,9 @@ export default function Toolbar({
   onClearRoi,
   onUndoRoi,
   hasRoi,
+  showAnnotations,
+  onToggleAnnotations,
+  onExitPartial,
   onZoomIn,
   onZoomOut,
   onGoHome,
@@ -128,7 +135,9 @@ export default function Toolbar({
         disabled={disabled}
         onClick={onRoiToolToggle}
       />
-      {hasRoi ? <ToolButton
+      {onExitPartial && <ToolButton label={t('退出局部结果')} icon={<ScanEye className="h-4 w-4" />}
+        disabled={disabled} onClick={onExitPartial} />}
+      {hasRoi && !onExitPartial ? <ToolButton
         label={t("删除选区")}
         hint="清除 ROI"
         icon={<Eraser className="h-4 w-4" />}
@@ -137,6 +146,8 @@ export default function Toolbar({
       /> : null}
       {onUndoRoi && <ToolButton label={t('撤销')} hint="撤销选区操作" icon={<Undo2 className="h-4 w-4" />}
         disabled={disabled} onClick={onUndoRoi} />}
+      {onToggleAnnotations && <ToolButton label={t(showAnnotations ? '隐藏标注' : '显示标注')}
+        active={showAnnotations} icon={<Eye className="h-4 w-4" />} disabled={disabled} onClick={onToggleAnnotations} />}
 
       <span className="mx-1 h-5 w-px shrink-0 bg-sand-300" />
 

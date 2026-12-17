@@ -245,6 +245,7 @@ export function createProjectSource(projectId: string, slideId: string, selected
   let annotations: Promise<AnnotationItem[]> | null = null
   let preferredId = selectedJobId
   let jobs: Promise<JobBrief[]> | null = null
+  const needsWholeSlide = (kind: string) => kind !== 'similar_patches' && kind !== 'tissue_mask'
   const loadJobs = () => {
     if (!jobs) jobs = (async () => {
       const items: JobBrief[] = []
@@ -289,24 +290,30 @@ export function createProjectSource(projectId: string, slideId: string, selected
     },
     async getResults() {
       const list = await loadJobs()
-      // 同一 kind 取最新一条（列表按创建时间倒序）
+      // A recent crop belongs in history, never in the default whole-slide view.
+      // Keep the selection stable across async artifact reads.
+      const pinned = preferredId
       const newest = new Map<string, string>()
       for (const item of list) {
         if (!SHOWCASE_KINDS.includes(item.kind) || newest.has(item.kind)) continue
+        if (needsWholeSlide(item.kind) &&
+          (item.input?.roi || (item.input?.scope && item.input.scope.type !== 'whole_slide'))) continue
         newest.set(item.kind, item.id)
       }
-      const selected = list.find(item => item.id === preferredId)
+      const selected = list.find(item => item.id === pinned)
       if (selected) newest.set(selected.kind, selected.id)
       const loaded = await Promise.all(
         Array.from(newest.entries()).map(async ([kind, id]) => {
           try {
             const path = `/projects/${projectId}/jobs/${id}/result`
-            const detail = await (id === preferredId ? api.get : api.artifact)<Record<string, any>>(path)
+            const detail = await (id === pinned ? api.get : api.artifact)<Record<string, any>>(path)
             const brief = list.find(item => item.id === id)
-            return normalizeResult({ ...detail, model_identity: detail.model_identity ?? brief?.model_identity, model_version_id: detail.model_version_id ?? brief?.model_version_id, created_at: brief?.created_at, job_id: detail.job_id || id, kind: detail.kind || kind })
+            const scope = detail.summary?.scope ?? brief?.input?.roi ?? brief?.input?.scope
+            if (id !== pinned && needsWholeSlide(kind) && scope && scope.type !== 'whole_slide') return null
+            return normalizeResult({ ...detail, summary: {...detail.summary, scope}, model_identity: detail.model_identity ?? brief?.model_identity, model_version_id: detail.model_version_id ?? brief?.model_version_id, created_at: brief?.created_at, job_id: detail.job_id || id, kind: detail.kind || kind })
           } catch (error) {
             // Never silently replace a selected historical run with another result.
-            if (id === preferredId) throw error
+            if (id === pinned) throw error
             return null
           }
         }),
