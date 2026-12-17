@@ -6,6 +6,17 @@
     <meta name="theme-color" content="#1D4ED8" />
     <meta name="description" content="癌症AI平台：在浏览器中查看和分析全切片，仅供科研使用。" />
     <title>癌症AI平台</title>
+    <script>
+      // Start the public overview alongside the application bundle on a direct visit.
+      if (/^\/viewer(?:\/|$)/.test(location.pathname)) {
+        const overview = document.createElement('link')
+        overview.rel = 'preload'
+        overview.as = 'fetch'
+        overview.crossOrigin = 'anonymous'
+        overview.href = '/demo-static/index.json'
+        document.head.append(overview)
+      }
+    </script>
   </head>
   <body class="bg-sand-100 text-ink antialiased">
     <div id="root"></div>

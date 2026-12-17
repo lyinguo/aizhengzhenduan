@@ -79,7 +79,7 @@ function FixedDemo({ requestedSlide }: { requestedSlide?: string }) {
     async function load() {
       try {
         const response = await fetch('/demo-static/index.json', {
-          credentials: 'omit', cache: 'no-store', signal: controller.signal,
+          signal: controller.signal,
         })
         if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
           const snapshot: DemoSnapshot = await response.json()
