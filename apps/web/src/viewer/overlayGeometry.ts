@@ -53,6 +53,7 @@ export function savedResultCoverage(result: JobResult | null, slide: Pick<Viewer
 
 export function savedResultLabel(result: JobResult, slide: Pick<ViewerSlide, 'width' | 'height'> | null): string {
   const coverage=savedResultCoverage(result,slide)
+  if (coverage && !coverage.partial && result.summary?.overview) return '整片概览（旧版）'
   return coverage ? coverage.partial ? '局部结果已保存' : '整片结果已保存' : '结果已保存（范围未确认）'
 }
 

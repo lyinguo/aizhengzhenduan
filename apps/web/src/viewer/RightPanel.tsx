@@ -842,7 +842,7 @@ export default function RightPanel({
                   {current ? <span className="shrink-0 font-medium text-pine-700">{t('当前查看')}</span> : <ChevronRight className="h-4 w-4 shrink-0 text-ink-400" />}
                 </span>
                 <span className="mt-2 block text-ink-500">
-                  {t('结果序号')} {version.replace(/^V/, '')} · {created || t('时间未知')} · {!scope || scope.type === 'whole_slide' ? t('整张切片') : t('局部 ROI')}
+                  {t('结果序号')} {version.replace(/^V/, '')} · {created || t('时间未知')} · {scope && scope.type !== 'whole_slide' ? t('局部 ROI') : item.summary?.overview ? t('整片概览（旧版）') : t('整张切片')}
                 </span>
               </button>
               {current && isProject ? <div className="px-3 pb-3">

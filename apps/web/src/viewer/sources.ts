@@ -238,6 +238,14 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null,
   }
 }
 
+// Retired quick overviews have whole-slide geometry but a different inference
+// contract. Some older jobs only recorded the mode on the plan or algorithm.
+function isOverview(job: JobBrief) {
+  return job.input?.params?.partition_mode === 'overview-v1' ||
+    job.input?.streaming_plan?.mode === 'overview-v1' ||
+    job.algorithm_version?.endsWith('@overview-v1') === true
+}
+
 /** 项目模式数据源：需要登录，瓦片等 <img> 资源附带 access_token。 */
 export function createProjectSource(projectId: string, slideId: string, selectedJobId?: string | null, environment: 'portal_demo' | 'production' = 'production'): ViewerSource {
   const slideBase = `/projects/${projectId}/slides/${slideId}`
@@ -246,6 +254,11 @@ export function createProjectSource(projectId: string, slideId: string, selected
   let preferredId = selectedJobId
   let jobs: Promise<JobBrief[]> | null = null
   const needsWholeSlide = (kind: string) => kind !== 'similar_patches' && kind !== 'tissue_mask'
+  // Scoped to this viewer, slide and environment. A reused job keeps its old
+  // creation time. Remember it across tabs until a newer full result arrives.
+  const lastWhole = new Map<string, { id: string; latest: string }>()
+  const rank = (job: JobBrief) => (isOverview(job) ? 2 : 0) +
+    ((job.input?.params?.model_environment ?? 'production') === environment ? 0 : 1)
   const loadJobs = () => {
     if (!jobs) jobs = (async () => {
       const items: JobBrief[] = []
@@ -289,28 +302,44 @@ export function createProjectSource(projectId: string, slideId: string, selected
       return slide
     },
     async getResults() {
-      const list = await loadJobs()
+      const snapshot = loadJobs()
+      const list = await snapshot
       // A recent crop belongs in history, never in the default whole-slide view.
       // Keep the selection stable across async artifact reads.
       const pinned = preferredId
-      const newest = new Map<string, string>()
+      const defaults = new Map<string, JobBrief>()
+      const byId = new Map(list.map(item => [item.id, item]))
       for (const item of list) {
-        if (!SHOWCASE_KINDS.includes(item.kind) || newest.has(item.kind)) continue
         if (needsWholeSlide(item.kind) &&
           (item.input?.roi || (item.input?.scope && item.input.scope.type !== 'whole_slide'))) continue
-        newest.set(item.kind, item.id)
+        const best = defaults.get(item.kind)
+        if (!best || rank(item) < rank(best)) defaults.set(item.kind, item)
       }
-      const selected = list.find(item => item.id === pinned)
-      if (selected) newest.set(selected.kind, selected.id)
+      const targets = new Map(defaults)
+      for (const [kind, saved] of lastWhole) {
+        const previous = byId.get(saved.id)
+        if (previous?.kind === kind && defaults.get(kind)?.id === saved.latest) targets.set(kind, previous)
+        else if (jobs === snapshot) lastWhole.delete(kind)
+      }
+      const selected = pinned && byId.get(pinned)
+      if (selected) targets.set(selected.kind, selected)
       const loaded = await Promise.all(
-        Array.from(newest.entries()).map(async ([kind, id]) => {
+        Array.from(targets.values()).map(async brief => {
+          const { kind, id } = brief
           try {
             const path = `/projects/${projectId}/jobs/${id}/result`
             const detail = await (id === pinned ? api.get : api.artifact)<Record<string, any>>(path)
-            const brief = list.find(item => item.id === id)
-            const scope = detail.summary?.scope ?? brief?.input?.roi ?? brief?.input?.scope
+            const scope = detail.summary?.scope ?? brief.input?.roi ?? brief.input?.scope
             if (id !== pinned && needsWholeSlide(kind) && scope && scope.type !== 'whole_slide') return null
-            return normalizeResult({ ...detail, summary: {...detail.summary, scope}, model_identity: detail.model_identity ?? brief?.model_identity, model_version_id: detail.model_version_id ?? brief?.model_version_id, created_at: brief?.created_at, job_id: detail.job_id || id, kind: detail.kind || kind })
+            const latest = defaults.get(kind)
+            if (id === pinned && preferredId === id && jobs === snapshot && latest && needsWholeSlide(kind) &&
+                scope?.type === 'whole_slide' && !brief.input?.roi && !isOverview(brief) && !detail.summary?.overview) {
+              lastWhole.set(kind, { id, latest: latest.id })
+            }
+            return normalizeResult({ ...detail, summary: {...detail.summary, scope},
+              model_identity: detail.model_identity ?? brief.model_identity,
+              model_version_id: detail.model_version_id ?? brief.model_version_id,
+              created_at: brief.created_at, job_id: detail.job_id || id, kind: detail.kind || kind })
           } catch (error) {
             // Never silently replace a selected historical run with another result.
             if (id === pinned) throw error
@@ -322,7 +351,7 @@ export function createProjectSource(projectId: string, slideId: string, selected
     },
     async getResultHistory() {
       return (await loadJobs()).slice().reverse().map(item => normalizeResult({
-        ...item, summary: { scope: item.input?.roi || item.input?.scope || { type: 'whole_slide' } },
+        ...item, summary: { scope: item.input?.roi || item.input?.scope || { type: 'whole_slide' }, overview: isOverview(item) },
       }))
     },
     selectResult(jobId) { preferredId = jobId },

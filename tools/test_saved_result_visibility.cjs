@@ -25,6 +25,7 @@ assert.equal(savedResultCoverage({...result,summary:{}},slide),null) // Grid ext
 assert.equal(savedResultLabel({...result,summary:{}},slide),'结果已保存（范围未确认）')
 const full={...result,summary:{scope:{type:'whole_slide'}}}
 assert.equal(savedResultLabel(full,slide),'整片结果已保存')
+assert.equal(savedResultLabel({...full,summary:{...full.summary,overview:{mode:'overview-v1'}}},slide),'整片概览（旧版）')
 assert.equal(savedResultCoverage({...result,summary:{region:{x:Infinity,y:0,width:4,height:4}}},slide),null)
 const calls=[]
 const controls={roi:null,stopPlayback:()=>calls.push('stop'),stopDrawing:()=>calls.push('end-draw'),resetFilters:opacity=>calls.push(['filters',opacity]),showOverlay:()=>calls.push('overlay'),fitRect:r=>calls.push(['fit',r])}

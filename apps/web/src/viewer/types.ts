@@ -216,8 +216,8 @@ export interface JobBrief {
   id: string
   slide_id?: string
   created_at?: string
-  input?: { roi?: Record<string, any>; scope?: Record<string, any>; params?: {partition_count?:number;partition_mode?:string}
-    streaming_plan?: { chunks?: number; chunk_size?: number; feature_mode?: string; feature_downsample?: number; downsample?: number; inference_mode?: string }
+  input?: { roi?: Record<string, any>; scope?: Record<string, any>; params?: {partition_count?:number;partition_mode?:string;model_environment?:string}
+    streaming_plan?: { mode?: string; chunks?: number; chunk_size?: number; feature_mode?: string; feature_downsample?: number; downsample?: number; inference_mode?: string }
   }
   kind: string
   kind_label?: string

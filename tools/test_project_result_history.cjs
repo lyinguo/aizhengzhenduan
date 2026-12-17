@@ -44,5 +44,31 @@ vm.runInNewContext(compile('sources'),source)
     viewer.selectResult(null)
     assert.equal((await current()).job_id,kind+'-whole')
   }
-  console.log('PASS: paginated history, shared requests, old-run restoration, scope metadata, reset, authorization boundary and failed selection')
+  const tissue=(id,params={},scope={type:'whole_slide'})=>({id,kind:'tissue_semantic',slide_id:'slide',state:'succeeded',input:{scope,params}})
+  jobs.unshift(tissue('local',{}, {type:'rect'}),tissue('overview',{partition_mode:'overview-v1'}),
+    {...tissue('old-plan'),input:{streaming_plan:{mode:'overview-v1'}}},
+    {...tissue('old-algorithm'),algorithm_version:'tissue_semantic@overview-v1'},
+    tissue('demo',{model_environment:'portal_demo'}),tissue('complete'),tissue('reused'))
+  const workbench=source.exports.createProjectSource('p','slide')
+  const show=async (id,expected,source=workbench)=>{
+    source.selectResult(id)
+    const selected=(await source.getResults()).find(x=>x.kind==='tissue_semantic')
+    assert.equal(selected.job_id,expected)
+  }
+  await show(null,'complete')
+  await show('local','local')
+  await show(null,'complete')
+  await show('overview','overview')
+  await show(null,'complete')
+  assert.equal((await workbench.getResultHistory()).find(x=>x.job_id==='overview').summary.overview,true)
+  await show('reused','reused')
+  workbench.invalidate()
+  await show(null,'reused')
+  await show('local','local')
+  await show(null,'reused')
+  await show(null,'demo',source.exports.createProjectSource('p','slide',null,'portal_demo'))
+  jobs.unshift(tissue('next'))
+  workbench.invalidate()
+  await show(null,'next')
+  console.log('PASS: paginated history, scope, environment, retired overviews, reused whole results, newer jobs and failed selection')
 })().catch(e=>{console.error(e);process.exitCode=1})
