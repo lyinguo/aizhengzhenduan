@@ -369,14 +369,17 @@ def run(ctx,kind):
     reader = None if source else get_reader(str(ctx.slide_path))
     ox, oy, right, bottom = roi_bounds(ctx.roi, ctx.width0, ctx.height0)
     width,height=right-ox,bottom-oy
-    direct = bool(ctx.params.get('shg_direct'))
-    if direct and (kind != 'virtual_shg' or ctx.roi):
-        raise ValueError("整块推理只适用于 SHG 整片")
+    direct = (kind == 'virtual_shg' and bool(ctx.params.get('shg_direct'))
+              or kind == 'virtual_her2' and ctx.params.get('partition_mode') == 'direct-input-v1')
+    if direct and ctx.roi:
+        raise ValueError("分片推理仅适用于整片")
     if direct and ctx.assisting:
         return
     scale = shg_scale(kind, not ctx.roi, ctx.params)
     if direct:
-        p = plan(kind,width,height,shg_downsample=scale,shg_count=ctx.params['partition_count'])
+        from app.services.wsi_streaming import direct_stain_plan
+        p = direct_stain_plan(kind,width,height,ctx.params['partition_count'],scale if kind == 'virtual_shg' else None)
+        scale = p['downsample']
     else:
         p = plan(kind,width,height,shg_downsample=scale) if scale>1 else plan(kind,width,height)
     if scale > 1:
@@ -502,7 +505,8 @@ def run(ctx,kind):
         summary['algorithm_version'] = f'uw-loci-shg@input{scale}x-linear96-v1'
         summary['warnings'].append(f'整片输入和输出均按 {scale} 倍下采样，细微结构可能丢失。')
     if direct:
-        summary['algorithm_version'] = f'uw-loci-shg@direct-{scale}x-v1'
+        name = 'uw-loci-shg' if kind == 'virtual_shg' else 'bci-attention-unet32'
+        summary['algorithm_version'] = f'{name}@direct-{scale}x-v1'
         if ctx.device == 'cuda':
             gpu_blocks = {ctx.worker_name: tiles.calls}
         summary['model'].pop('patch_size')

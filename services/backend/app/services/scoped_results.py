@@ -99,7 +99,7 @@ def _saved_stain_histogram(summary: dict, overlay: dict, slide) -> tuple[np.ndar
     if ds != 1:
         from app.services.wsi_streaming import SHG_SCALES
         if (type(ds) is not int or ds not in SHG_SCALES or not isinstance(streaming, dict)
-                or streaming.get("mode") != "scaled-shg-v1" or streaming.get("downsample") != ds
+                or streaming.get("mode") not in ("scaled-shg-v1", "scaled-her2-v1") or streaming.get("downsample") != ds
                 or streaming.get("source_width") != width or streaming.get("source_height") != height):
             return None
         width, height = math.ceil(width/ds), math.ceil(height/ds)
@@ -248,9 +248,11 @@ def summarize_job(job, slide, scope: dict | None = None) -> dict:
             summary["intensity_histogram"] = {"counts": hist.astype(int).tolist(), "unit": "saved_heatmap_grid"}
             summary["intensity_sampled_pixels"] = total
             summary["intensity_mean"] = round(float(np.dot(hist, np.arange(256))) / total, 6) if total else None
+            version = str(summary.get("algorithm_version", ""))
+            classifier = version.startswith("patch_classifier@") or version == "tumor_heatmap@direct-input-v1"
             summary["value_contract"] = {
-                "source": "patch_classifier_softmax_uint8" if str(summary.get("algorithm_version", "")).startswith("patch_classifier@") else "unverified_saved_scalar_uint8",
-                "encoding": "round(positive_class_softmax * 255)" if str(summary.get("algorithm_version", "")).startswith("patch_classifier@") else "uint8; upstream score definition unverified",
+                "source": "patch_classifier_softmax_uint8" if classifier else "unverified_saved_scalar_uint8",
+                "encoding": "round(positive_class_softmax * 255)" if classifier else "uint8; upstream score definition unverified",
                 "positive_label": summary.get("positive_label"),
                 "denominator": "available_saved_heatmap_grid_including_zero",
                 "high_score_threshold_uint8": 128,

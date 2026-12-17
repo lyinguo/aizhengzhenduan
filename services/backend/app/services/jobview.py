@@ -52,6 +52,13 @@ def progress_fields(job: Job) -> dict:
     """Keep inference counts stable. Only the percentage follows the current stage."""
     done, total = job.done_units or 0, job.total_units or 0
     raw = {"done_units": done, "total_units": total}
+    params = (getattr(job, "input_json", None) or {}).get("params") or {}
+    if params.get("partition_mode") == "direct-input-v1" or params.get("shg_direct"):
+        n = params.get("partition_count")
+        if type(n) is int and n > 0:
+            finished = job.state == "succeeded" or job.phase in ("assemble", "pyramid")
+            completed = n if finished else min(n,done) if job.phase == "compute" and total == n else 0
+            return {"done_units": completed, "total_units": n, "progress_unit": "partition"}
     if job.state == "succeeded" and job.kind in {"tissue_semantic", "tumor_heatmap"}:
         parts = (job.result_json or {}).get("partition_count")
         if type(parts) is int and parts > 0:

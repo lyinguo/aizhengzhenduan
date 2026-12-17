@@ -210,8 +210,12 @@ def create_job(
 
     scope = _resolve_scope(db, slide, payload.scope)
     from app.services.analysis.semantic_grid import SAMPLED
+    from app.services.analysis.overview import DIRECT, DIRECT_KINDS
+    direct = (payload.kind in DIRECT_KINDS and "partition_count" in payload.params
+              and payload.params.get("partition_mode", DIRECT) == DIRECT
+              and not payload.params.get("nuclei_adaptive"))
     sampled = payload.kind in NEEDS_CLASSIFIER and payload.params.get("partition_mode") == SAMPLED
-    if "partition_mode" in payload.params and (not sampled or "partition_count" not in payload.params
+    if "partition_mode" in payload.params and ((not sampled and not direct) or "partition_count" not in payload.params
             or payload.params.get("nuclei_adaptive") or payload.params.get("lung_adaptive")):
         raise AppError("INVALID_PARAMETER", "分片模式不可用，请刷新页面后重新选择识别方式", 422)
     adaptive_nuclei = payload.params.pop("nuclei_adaptive", False)
@@ -231,6 +235,10 @@ def create_job(
             raise AppError("INVALID_PARAMETER", "仅支持整片识别时设置分片数量，不能同时更改分类尺度", 422)
         if type(payload.params["partition_count"]) is not int or payload.params["partition_count"] < 1:
             raise AppError("INVALID_PARAMETER", "分片数量须为正整数", 422)
+        if direct:
+            payload.params["partition_mode"] = DIRECT
+            if payload.params["partition_count"] > min(slide.width0*slide.height0,65536) and payload.kind != "virtual_her2":
+                raise AppError("INVALID_PARAMETER", "分片数超过可用范围", 422)
         if payload.kind == "virtual_shg":
             shg_count = payload.params["partition_count"]
             scale = direct_shg_plan(slide.width0,slide.height0,shg_count,payload.params.get("shg_downsample"))["downsample"]
@@ -317,7 +325,15 @@ def create_job(
             streaming_plan.update(feature_downsample=2, feature_mode="hovernext-deep-v1")
         if payload.params["partition_count"] > maximum:
             raise AppError("INVALID_PARAMETER", f"当前图片最多可分为 {maximum} 片", 422)
-        if payload.params["partition_count"] == recommended and shg_count is None:
+        if direct and payload.kind == "virtual_her2":
+            from app.services.wsi_streaming import direct_stain_plan
+            streaming_plan = direct_stain_plan(payload.kind,width,height,payload.params["partition_count"])
+        if direct and payload.kind == "nuclei_segmentation":
+            n = payload.params["partition_count"]
+            # One compressed vector block per 224px retained center, plus index and scratch.
+            streaming_plan.update(inference_mode=DIRECT, partition_count=n, chunks=n,
+                                  estimated_disk_bytes=128*1024**2+n*256*1024)
+        if payload.params["partition_count"] == recommended and shg_count is None and not direct:
             payload.params.pop("partition_count")
     device = choose_device(payload.kind, bool(streaming_plan))
     input_json = {
@@ -368,7 +384,7 @@ def create_job(
             raise AppError("INVALID_PARAMETER", f"当前图片最多可分为 {maximum} 片", 422)
         if sampled and count >= recommended:
             raise AppError("INVALID_PARAMETER", "多点采样仅用于少于推荐片数的整片分析", 422)
-        if count == recommended:
+        if count == recommended and not direct:
             # Preserve old request hashes and the default block layout.
             payload.params.pop("partition_count")
 
@@ -455,7 +471,7 @@ def create_job(
         from app.services.wsi_streaming import preflight
         checked=preflight(db,settings,payload.kind,width,height,device,
                           patch_size=streaming_plan.get('patch_size'),allow_wait=True,lung_params=lung_params,
-                          shg_downsample=scale,shg_count=shg_count)
+                          overview=streaming_plan if direct else None, shg_downsample=scale,shg_count=shg_count)
         admission_state=checked.pop('_admission_state')
         storage_snapshot=checked.pop('_capacity')
     job = Job(
@@ -584,6 +600,7 @@ def retry_job(
         from app.services.wsi_streaming import preflight
         size=job.input_json['streaming_plan']
         checked=preflight(db,settings,job.kind,size.get('source_width',size['width']),size.get('source_height',size['height']),device,
+                          overview=size if size.get("inference_mode") in ("her2-direct-v1","direct-input-v1") else None,
                           shg_downsample=job.input_json.get("params", {}).get("shg_downsample", 1),
                           shg_count=size.get("partition_count") if size.get("inference_mode") == "shg-direct-v1" else None,
                           patch_size=size.get('patch_size'),allow_wait=True,

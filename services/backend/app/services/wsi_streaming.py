@@ -71,28 +71,39 @@ def shg_scale(kind, whole_slide, params):
 
 
 def direct_shg_plan(width, height, count, scale=None):
+    return direct_stain_plan("virtual_shg", width, height, count, scale)
+
+
+def direct_stain_plan(kind, width, height, count, scale=None):
     """One full forward per rectangle. TIFF tile count only determines storage."""
     from app.services.analysis.partition_grid import limits
     from app.services.analysis.semantic_grid import partitions
-    if type(count) is not int or not 1 <= count <= limits(width, height, 2032, 254)[1]:
-        raise AppError("INVALID_PARAMETER", "SHG 分片数量超出切片范围", 422)
+    if kind not in ("virtual_shg", "virtual_her2"):
+        raise AppError("INVALID_PARAMETER", "不支持此染色模型", 422)
+    shg = kind == "virtual_shg"
+    step, unit = (2032, 254) if shg else (1024, 256)
+    if type(count) is not int or not 1 <= count <= limits(width, height, step, unit)[1]:
+        raise AppError("INVALID_PARAMETER", "染色分片数量超出切片范围", 422)
     for factor in SHG_SCALES:
         w,h = math.ceil(width/factor),math.ceil(height/factor)
-        recommended, maximum = limits(w,h,2032,254)
+        recommended, maximum = limits(w,h,step,unit)
         if count > maximum:
             break
         if scale and factor != scale:
             continue
         if count < recommended:
             continue
-        if count != recommended and any(max(bw,bh)>2032 for _,_,bw,bh in partitions(w,h,count)):
+        if count != recommended and any(max(bw,bh)>step for _,_,bw,bh in partitions(w,h,count)):
             continue
-        p = plan("virtual_shg",width,height,shg_downsample=factor)
-        p.update(inference_mode="shg-direct-v1", partition_count=count)
+        p = plan(kind,w,h)
+        if factor > 1:
+            p.update(downsample=factor, source_width=width, source_height=height,
+                     mode="scaled-shg-v1" if shg else "scaled-her2-v1", source_level=None)
+        p.update(inference_mode="shg-direct-v1" if shg else "her2-direct-v1", partition_count=count)
         # Only predictions crossing a TIFF boundary need temporary storage.
         # Tiles are written in row order, so at most three tile rows are live.
         if recommended > 1 and recommended != count:
-            p['estimated_disk_bytes'] += 4*w*min(h,3*2032) + count*8192
+            p['estimated_disk_bytes'] += (4 if shg else 3)*w*min(h,3*step) + count*8192
         return p
     raise AppError("INVALID_PARAMETER", "当前分片无法整块送入模型，请增加片数或选择更大的下采样倍率", 422)
 

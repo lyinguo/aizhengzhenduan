@@ -172,7 +172,7 @@ class WorkerLoop:
         )
         if not self.mixed_scopes:
             mode = func.coalesce(Job.input_json["streaming_plan"]["mode"].as_string(), "")
-            streamed = mode.in_(("native-streaming-v1", "scaled-shg-v1"))
+            streamed = mode.in_(("native-streaming-v1", "scaled-shg-v1", "scaled-her2-v1"))
             stmt = stmt.where(streamed if self.streaming_only else ~streamed)
         if self.max_region_pixels is not None:
             whole=Job.input_json['slide']['width'].as_integer()*Job.input_json['slide']['height'].as_integer()
@@ -343,8 +343,9 @@ class WorkerLoop:
                         raise RuntimeError("INDEX_NOT_FOUND")
                     ctx.params["_index_dir"] = index_job.artifact_dir
 
-            if params.get("partition_mode") == "overview-v1" and kind != "nuclei_segmentation":
-                from app.services.analysis import overview
+            from app.services.analysis import overview
+            if ((params.get("partition_mode") == overview.MODE and kind != "nuclei_segmentation")
+                    or (params.get("partition_mode") == overview.DIRECT and kind in ("tissue_semantic", "tumor_heatmap"))):
                 result = overview.run(ctx, kind)
             elif kind == "tissue_mask":
                 result = tissue_mask.run(ctx)

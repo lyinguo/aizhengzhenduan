@@ -71,7 +71,7 @@ def window_logits(model, tensor, scale):
     return torch.cat([head(decoder(*features)) for head, decoder in zip(model.heads, model.decoders)], 1)
 
 
-def probabilities(model, rgb, profile=None, device="cpu", feature_downsample=1):
+def probabilities(model, rgb, profile=None, device="cpu", feature_downsample=1, counters=None):
     profile = profile or PANNUKE
     count = len(profile["types"])
     height, width = rgb.shape[:2]
@@ -89,6 +89,9 @@ def probabilities(model, rgb, profile=None, device="cpu", feature_downsample=1):
             patches = np.stack([padded[y:y+window, x:x+window] for y,x in positions])
             tensor = torch.from_numpy(patches).to(device).permute(0,3,1,2).float() / 255
             logits = window_logits(model, tensor, scale)
+            if counters is not None:
+                counters["forward_calls"] += 1
+                counters["model_inputs"] += tensor.shape[0]
             if logits.device.type != device:
                 raise RuntimeError("HOVERNEXT_DEVICE_MISMATCH")
             if logits.shape != (len(positions), count+6, window, window) or not torch.isfinite(logits).all():
@@ -152,10 +155,11 @@ def infer(image, path, mpp_x=None, mpp_y=None, profile_name="pannuke", device="c
     working, sx, sy, calibrated = resize_for_scale(image, mpp_x, mpp_y, profile)
     if working.width * working.height > profile["inference_pixels"]:
         raise ValueError("HOVERNEXT_UNCALIBRATED_REGION_TOO_LARGE")
+    counters = dict(forward_calls=0, model_inputs=0)
     predictions = probabilities(load_model(path, profile_name, device), np.asarray(working.convert("RGB")),
-                                profile, device, feature_downsample)
+                                profile, device, feature_downsample, counters)
     instances = instances_from_probabilities(predictions, sx, sy, calibrated, profile)
-    return {"types": profile["types"], "instances": instances, "model": {"name": profile["model_name"], "profile": profile_name,
+    return {"types": profile["types"], "instances": instances, "model": {**counters, "name": profile["model_name"], "profile": profile_name,
         "weights_sha256": profile["sha256"], "source": "https://zenodo.org/records/10635618", "weights_license": "CC BY-NC-SA 4.0",
         "code_license": "GPL-3.0-only", "input": "RGB / 255", "target_mpp": profile["mpp"], "threshold_source": profile["threshold_source"], "foreground_thresholds": profile["foreground"], "seed_thresholds": profile["seed"], "calibrated": calibrated,
         "input_mpp": [mpp_x, mpp_y], "actual_scale": [sx, sy], "inference_size": list(working.size),

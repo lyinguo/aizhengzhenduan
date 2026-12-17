@@ -49,6 +49,21 @@ def context():
     engine.dispose()
 
 
+@pytest.mark.parametrize("kind", ["virtual_shg", "virtual_her2", "nuclei_segmentation", "tissue_semantic", "tumor_heatmap"])
+def test_direct_progress_agrees_in_viewer_and_notifications(context, kind):
+    from app.services.jobview import job_brief
+    job = context.running
+    job.kind = kind
+    params = {"shg_direct": True} if kind == "virtual_shg" else {"partition_mode": "direct-input-v1"}
+    job.input_json = {"streaming_plan": {"chunks": 30}, "params": dict(params, partition_count=8)}
+    for phase,done,total,expected in [("decode",0,0,0), ("compute",3,8,3), ("assemble",2,30,8), ("pyramid",3,592,8)]:
+        job.phase,job.done_units,job.total_units = phase,done,total
+        context.db.commit()
+        item = context.client.get("/notifications/jobs").json()["active"][0]
+        for view in (job_brief(job),item):
+            assert (view["done_units"], view["total_units"], view["progress_unit"]) == (expected,8,"partition")
+
+
 @pytest.mark.parametrize("kind", ["virtual_her2", "virtual_shg"])
 def test_whole_stain_progress_matches_viewer_and_inbox(context, kind):
     from app.services.jobview import job_brief

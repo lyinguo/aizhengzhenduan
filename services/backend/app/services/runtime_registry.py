@@ -79,10 +79,23 @@ def sync_runtime_registry(db):
 
 def matches_version(kind, summary, algorithm):
     actual = summary.get("algorithm_version")
+    if kind in ("virtual_shg", "virtual_her2"):
+        shg_model = kind == "virtual_shg"
+        base = "uw-loci-shg@native128-linear96-v1" if shg_model else "bci-attention-unet32@1.0.0"
+        stream = summary.get("streaming") or {}
+        scale = stream.get("downsample")
+        mode = "shg-direct-v1" if shg_model else "her2-direct-v1"
+        if (algorithm == base and stream.get("inference_mode") == mode and type(scale) is int
+                and scale in (1,2,4,8,16,32,64,128)):
+            return actual == base.split("@")[0] + f"@direct-{scale}x-v1"
     # Algorithm and checkpoint are separate. A wider field is an inference
     # setting of the same checkpoint, but only accept a complete, known variant.
     if kind == "nuclei_segmentation" and isinstance(actual, str) and isinstance(algorithm, str):
         suffix = "@cpu256-center224-v1"
+        if algorithm.endswith(suffix) and actual == algorithm[:-len(suffix)] + "@direct224-v1":
+            model = summary.get("model") or {}
+            return ((summary.get("direct_inputs") or {}).get("mode") == "direct-input-v1"
+                    and model.get("retained_center") == 224 and model.get("patch_size") == 256)
         if algorithm.endswith(suffix) and actual == algorithm[:-len(suffix)] + "@cuda512-deep2-center448-v1":
             model = summary.get("model") or {}
             return (model.get("feature_downsample") == 2 and model.get("patch_size") == 512

@@ -1,4 +1,4 @@
-"""A selected SHG region is one network input, independent of TIFF encoding."""
+"""A selected stain region is one network input, independent of TIFF encoding."""
 from collections import defaultdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -93,7 +93,9 @@ class DirectInputs:
         step = self.step
         left, top = index%self.cols*step, index//self.cols*step
         right, bottom = min(left+step,self.plan['width']), min(top+step,self.plan['height'])
-        tile = np.empty((bottom-top,right-left),dtype=np.float32)
+        her2 = self.plan.get('kind') == 'virtual_her2'
+        channels = (3,) if her2 else ()
+        tile = np.empty((bottom-top,right-left,*channels),dtype=np.uint8 if her2 else np.float32)
         filled = 0
         for i in self.members[index]:
             if self.ctx.cancelled():
@@ -101,14 +103,19 @@ class DirectInputs:
             x,y,w,h = self.regions[i]
             spill = Path(self.temp.name)/str(i)
             if i in self.trace:
-                output = np.fromfile(spill,dtype=np.float32).reshape(h,w)
+                output = np.fromfile(spill,dtype=tile.dtype).reshape(h,w,*channels)
                 if self.last[i] == index:
                     spill.unlink()
             else:
                 image = self.reader.read_region(x,y,w,h,0)[...,:3]
                 if image.shape != (h,w,3):
-                    raise RuntimeError("SHG 分片读取不完整")
-                output, shape = predict_one(self.model,image,self.ctx.device)
+                    raise RuntimeError("染色分片读取不完整")
+                if her2:
+                    from .virtual_stain import predict as predict_her2
+                    output = predict_her2(self.model, image, self.ctx.device)
+                    shape = [(d+31)//32*32 for d in (w,h)]
+                else:
+                    output, shape = predict_one(self.model,image,self.ctx.device)
                 self.calls += 1
                 if self.last[i] != index:
                     output.tofile(spill)
@@ -116,6 +123,6 @@ class DirectInputs:
             l,t,r,b = max(left,x),max(top,y),min(right,x+w),min(bottom,y+h)
             tile[t-top:b-top,l-left:r-left] = output[t-y:b-y,l-x:r-x]
             filled += (r-l)*(b-t)
-        if filled != tile.size:
-            raise RuntimeError('SHG 分片拼接不完整')
+        if filled != (bottom-top)*(right-left):
+            raise RuntimeError('染色分片拼接不完整')
         return tile

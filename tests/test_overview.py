@@ -27,7 +27,8 @@ def test_plan_covers_each_source_pixel_once(kind, width, height, n):
         assert pieces[0][0] == (0,0,32352,35072)
 
 
-def test_real_raster_each_region_one_input_and_progress(tmp_path):
+@pytest.mark.parametrize("mode", [overview.MODE, overview.DIRECT])
+def test_real_raster_each_region_one_input_and_progress(tmp_path,mode):
     # An instrumented scorer tests orchestration. No pretrained accuracy claim.
     path = tmp_path / "raster.tif"
     image = np.full((317, 5041, 3), 128, np.uint8)
@@ -42,13 +43,17 @@ def test_real_raster_each_region_one_input_and_progress(tmp_path):
             inputs.extend(images)
             return np.array([[.25, .75]])
 
-    params = dict(partition_mode=overview.MODE, partition_count=8, _classifier=Spy(), _labels=['other','tumor'])
+    params = dict(partition_mode=mode, partition_count=8, _classifier=Spy(), _labels=['other','tumor'])
     ctx = AnalysisContext('test','slide',path,5041,317,13,None,None,tmp_path,params=params,
                           progress=lambda phase,d,n: progress.append((d,n)))
     result = overview.run(ctx,'tumor_heatmap')
     assert len(inputs) == len(json.loads((tmp_path/'partitions.json').read_text())) == 8
     assert progress == [(i,8) for i in range(9)]
     assert result.summary['positive_cells'] == 8
+    if mode == overview.DIRECT:
+        assert "overview" not in result.summary
+        assert result.summary["direct_inputs"]["model_inputs"] == 8
+        assert result.summary["model"]["forward_calls"] == 8
     assert (tmp_path/'overlay/0/0_0.png').is_file()
     params['partition_count'] = 1
     overview.run(ctx,'tumor_heatmap')

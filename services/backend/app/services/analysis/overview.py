@@ -11,6 +11,9 @@ from .base import AnalysisResult, OverlayWriter, write_json
 from .semantic_grid import partitions
 
 MODE = "overview-v1"
+DIRECT = "direct-input-v1"
+DIRECT_KINDS = {"tissue_semantic", "tumor_heatmap", "nuclei_segmentation", "virtual_her2"}
+DIRECT_NOTE = "每片独立推理一次。减少片数会降低空间分辨率，分片边界可能不连续。"
 CLASSIFIERS = {"tissue_semantic", "tumor_heatmap", "fine_tissue"}
 # The SHG and lung runners pad a single 96px stride to their 128px window.
 EDGES = {"virtual_shg": 96, "virtual_her2": 256, "lung_segmentation": 96,
@@ -85,13 +88,16 @@ def read_input(reader, box, edge, cancelled):
 def run(ctx, kind):
     from . import fine_tissue, lung, semantic, shg, virtual_stain
     from app.services.intensity import image_intensity_statistics
-    if ctx.roi or ctx.params.get("partition_mode") != MODE:
+    direct = ctx.params.get("partition_mode") == DIRECT and kind in ("tissue_semantic", "tumor_heatmap")
+    if ctx.roi or (not direct and ctx.params.get("partition_mode") != MODE):
         raise ValueError("快速概览仅支持整片")
     settings = get_settings()
     start = time.monotonic()
     bundle = ctx.params.get("_classifier")
     count = ctx.params["partition_count"]
     plan = layout(ctx.width0, ctx.height0, count, kind, getattr(bundle, "input_size", None))
+    if direct:
+        plan["mode"] = DIRECT
     reader = get_reader(str(ctx.slide_path))
     info = dict(ctx.params.get("_model_info") or {})
     root = ctx.artifact_dir
@@ -111,6 +117,8 @@ def run(ctx, kind):
         palette = fine_tissue.COLORS if kind == "fine_tissue" else [
             semantic._color_for(label, i) for i, label in enumerate(labels)]
         positive = ctx.params.get("positive_label", "tumor")
+        if direct and heatmap and positive not in labels:
+            raise ValueError("此模型没有指定的肿瘤类别")
         pos = labels.index(positive) if positive in labels else 0
         counts = [0] * len(labels)
         output = np.zeros(shape, np.uint8)
@@ -175,6 +183,11 @@ def run(ctx, kind):
     summary = dict(kind=kind, algorithm_version=kind + "@overview-v1", partition_count=count,
                    scope={"type": "whole_slide"}, region=dict(x=0,y=0,width=ctx.width0,height=ctx.height0),
                    model=info, overview=plan, warnings=[WARNING], note=WARNING, device={"type":ctx.device})
+    if direct:
+        del summary["overview"]
+        summary.update(algorithm_version=kind+"@"+DIRECT, direct_inputs=plan,
+                       warnings=[DIRECT_NOTE], note=DIRECT_NOTE)
+        info.update(model_inputs=count, forward_calls=count)
     files = {}
     if classified or kind == "lung_segmentation":
         if not classified:
@@ -220,7 +233,7 @@ def run(ctx, kind):
         summary["warnings"].append(provider.NOTE)
     summary["result_name"] = {"virtual_shg": "虚拟 SHG 成像", "virtual_her2": "HER2 虚拟染色",
         "tissue_semantic": "组织分析", "tumor_heatmap": "肿瘤分析", "fine_tissue": "结直肠组织分类",
-        "lung_segmentation": "肺腺癌区域分割"}[kind] + " · 快速概览"
+        "lung_segmentation": "肺腺癌区域分割"}[kind] + ("" if direct else " · 快速概览")
     if ctx.cancelled():
         raise RuntimeError("CANCELLED")
     summary["elapsed_seconds"] = round(time.monotonic()-start,3)

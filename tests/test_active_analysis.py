@@ -213,7 +213,8 @@ def test_partition_count_is_checked_against_actual_model_and_scope(monkeypatch):
                 row=db.get(Job,created.json()["id"])
                 assert row.input_json["params"]["partition_count"] == 7
                 assert row.model_version_id == "cls"
-                assert "partition_count" not in submit(1,kind).json()["input"]["params"]
+                single = submit(1,kind).json()["input"]["params"]
+                assert single["partition_count"] == 1 and single["partition_mode"] == "direct-input-v1"
                 for count in (1, 8):
                     params = {"partition_mode": "overview-v1", "partition_count": count}
                     fast = submit(count, kind, params=params)
@@ -285,6 +286,16 @@ def test_whole_stream_count_validation_and_reuse(tmp_path,monkeypatch):
                     assert spec['inference_mode'] == 'shg-direct-v1'
                     assert spec['partition_count'] == recommended and spec['downsample'] == 1
                     assert (spec['width'], spec['height']) == (6001, 4503)
+                elif kind in ('virtual_her2','nuclei_segmentation'):
+                    assert default['input']['params']['partition_count'] == recommended
+                    assert default['input']['params']['partition_mode'] == 'direct-input-v1'
+                    spec = default['input']['streaming_plan']
+                    assert spec['partition_count'] == recommended
+                    if kind == 'virtual_her2':
+                        assert spec['inference_mode'] == 'her2-direct-v1' and spec['downsample'] == 1
+                        assert saved['input']['streaming_plan']['downsample'] == 2
+                    else:
+                        assert spec['chunks'] == recommended
                 else:
                     assert 'partition_count' not in default['input']['params']
                 params = {'partition_mode': 'overview-v1', 'partition_count': 8}
@@ -312,7 +323,15 @@ def test_whole_stream_count_validation_and_reuse(tmp_path,monkeypatch):
                 assert data['roi']['geometry'] == scope['geometry']
                 spec = data['streaming_plan']
                 assert (spec['width'],spec['height']) == (5401,3960)
-                assert spec['estimated_disk_bytes'] < default['input']['streaming_plan']['estimated_disk_bytes']
+                full = default['input']['streaming_plan']
+                if kind == 'nuclei_segmentation':
+                    # Compare ROI and whole slide at the same resolution. Direct mode
+                    # stores only N vector blocks irrespective of the level-0 area.
+                    native = wsi_streaming.plan(kind,6001,4503)
+                    assert full['estimated_disk_bytes'] == 128*1024**2 + recommended*256*1024
+                    assert full['estimated_disk_bytes'] < spec['estimated_disk_bytes'] < native['estimated_disk_bytes']
+                else:
+                    assert spec['estimated_disk_bytes'] < full['estimated_disk_bytes']
                 assert data['slide']['width'] == 6001
                 scope['geometry']['max_x'] = 150
                 scope['geometry']['max_y'] = 210

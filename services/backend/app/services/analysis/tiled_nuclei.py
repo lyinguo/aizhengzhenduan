@@ -184,9 +184,12 @@ def run(ctx):
     count = ctx.params.get('partition_count')
     scale = 2 if ctx.params.get('nuclei_adaptive') else 1
     from . import overview
-    quick = ctx.params.get("partition_mode") == overview.MODE
+    direct = ctx.params.get("partition_mode") == overview.DIRECT
+    quick = direct or ctx.params.get("partition_mode") == overview.MODE
     if quick:
         plan = overview.layout(ctx.width0, ctx.height0, count, "nuclei_segmentation")
+        if direct:
+            plan["mode"] = overview.DIRECT
         work = [(box, box) for box, _ in overview.boxes(plan)]
     else:
         def absolute(box):
@@ -222,6 +225,10 @@ def run(ctx):
                 raise RuntimeError("细胞核推理进程未按任务要求执行特征下采样")
             if quick:
                 h, w = rgb.shape[:2]
+                if direct and (data["model"].get("forward_calls") != 1 or data["model"].get("model_inputs") != 1
+                               or data["model"].get("inference_size") != [w, h] or max(w,h) > 224
+                               or data["model"].get("retained_center") != 224):
+                    raise RuntimeError("细胞核分片未按单次模型窗口处理")
                 window = (0, 0, w, h)
                 cells = project(data, window, window, None, None, profile, params["preset"])
                 sx, sy = (r-x)/w, (b-y)/h
@@ -276,7 +283,7 @@ def merge(ctx, work, start):
             yield from rows
     summary = stats(stream(),head["types"])
     model = dict(head["model"])
-    for key in ("inference_size","actual_scale"):
+    for key in ("inference_size","actual_scale","model_inputs","forward_calls"):
         model.pop(key,None)
     name = hovernext.PROFILES[model["weights_sha256"]][0]
     area = width*height*ctx.mpp_x*ctx.mpp_y/1e6 if ctx.mpp_x and ctx.mpp_y else None
@@ -294,6 +301,14 @@ def merge(ctx, work, start):
                                    model_inputs=len(work))
         summary["warnings"].append(overview.WARNING)
         summary.update(note=overview.WARNING, density_per_mm2=None)
+    if ctx.params.get("partition_mode") == overview.DIRECT:
+        layout = overview.layout(ctx.width0,ctx.height0,len(work),"nuclei_segmentation")
+        layout.update(mode=overview.DIRECT, model_inputs=len(work))
+        note = overview.DIRECT_NOTE + "缩小后可能漏检小细胞，不计算物理密度。"
+        summary.update(direct_inputs=layout, note=note, density_per_mm2=None,
+                       algorithm_version=f"hovernext-{name}@direct224-v1")
+        summary["warnings"].append(note)
+        model.update(model_inputs=len(work), forward_calls=len(work), calibrated=False, input_mpp=None)
     summary["tiling"]["feature_downsample"] = scale
     if scale > 1:
         summary["algorithm_version"] = f"hovernext-{name}@cuda512-deep2-center448-v1"
