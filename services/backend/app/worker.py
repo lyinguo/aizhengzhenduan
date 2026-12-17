@@ -172,7 +172,8 @@ class WorkerLoop:
         )
         if not self.mixed_scopes:
             mode = func.coalesce(Job.input_json["streaming_plan"]["mode"].as_string(), "")
-            stmt = stmt.where(mode == "native-streaming-v1" if self.streaming_only else mode != "native-streaming-v1")
+            streamed = mode.in_(("native-streaming-v1", "scaled-shg-v1"))
+            stmt = stmt.where(streamed if self.streaming_only else ~streamed)
         if self.max_region_pixels is not None:
             whole=Job.input_json['slide']['width'].as_integer()*Job.input_json['slide']['height'].as_integer()
             geometry=Job.input_json['roi']['geometry']

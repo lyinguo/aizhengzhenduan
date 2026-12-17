@@ -57,7 +57,27 @@ def lung_options(kind, whole_slide, params):
             **({"lung_adaptive": True} if adaptive else {})}
 
 
-def plan(kind,width,height,patch_size=None,*,lung_params=None):
+SHG_SCALES = (1, 2, 4, 8, 16, 32, 64, 128)
+
+
+def shg_scale(kind, whole_slide, params):
+    if "shg_downsample" not in params:
+        return 1
+    scale = params["shg_downsample"]
+    if (kind != "virtual_shg" or not whole_slide or type(scale) is not int
+            or scale not in SHG_SCALES):
+        raise AppError("INVALID_PARAMETER", "SHG 下采样仅适用于整片，倍率须为 1 至 128 的 2 的整数次幂", 422)
+    return scale
+
+
+def plan(kind,width,height,patch_size=None,*,lung_params=None,shg_downsample=1):
+    if shg_downsample != 1:
+        scale = shg_scale(kind, True, {"shg_downsample": shg_downsample})
+        # All storage and inference coordinates below this point are output pixels.
+        output = plan(kind, math.ceil(width / scale), math.ceil(height / scale))
+        output.update(downsample=scale, source_width=width, source_height=height,
+                      mode="scaled-shg-v1", source_level=None)
+        return output
     if kind == 'nuclei_segmentation':
         # Gzipped vector blocks and a sparse viewport index, no dense WSI output.
         return dict(schema_version=1,kind=kind,width=width,height=height,source_level=0,
@@ -89,12 +109,12 @@ def plan(kind,width,height,patch_size=None,*,lung_params=None):
             'mode':'native-streaming-v1','skips_background':False}
 
 
-def preflight(db,settings,kind,width,height,device='cpu',exclude_job=None,patch_size=None,allow_wait=False,lung_params=None,overview=None):
+def preflight(db,settings,kind,width,height,device='cpu',exclude_job=None,patch_size=None,allow_wait=False,lung_params=None,overview=None,shg_downsample=1):
     if not settings.wsi_streaming_enabled or kind not in KINDS or (not (allow_wait and device == "cuda") and not worker_available(db,kind,device)):
         raise AppError('WSI_WORKER_UNAVAILABLE','整片分块工作进程尚未就绪，请稍后重试；没有截取局部代替整片。',503)
     if width*height>settings.wsi_streaming_max_pixels:
         raise AppError('WSI_TOO_LARGE','切片超过已配置的整片处理容量',422)
-    output=dict(overview) if overview else plan(kind,width,height,patch_size,lung_params=lung_params)
+    output=dict(overview) if overview else plan(kind,width,height,patch_size,lung_params=lung_params,shg_downsample=shg_downsample)
     if not overview and kind=='fine_tissue' and output['total_patches']>settings.fine_tissue_max_grid_cells:
         raise AppError('WSI_GRID_CAPACITY','整片分类图块数量超过当前处理容量',422,{'requested_cells':output['total_patches'],'max_grid_cells':settings.fine_tissue_max_grid_cells})
     from app.services.wsi_storage import capacity,WAITING

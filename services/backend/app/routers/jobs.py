@@ -218,7 +218,10 @@ def create_job(
     if type(adaptive_nuclei) is not bool or (adaptive_nuclei and (
             payload.kind != "nuclei_segmentation" or "partition_count" not in payload.params)):
         raise AppError("INVALID_PARAMETER", "细胞核特征下采样仅适用于自定义整片分片", 422)
-    from app.services.wsi_streaming import lung_options
+    from app.services.wsi_streaming import lung_options, shg_scale
+    scale = shg_scale(payload.kind, settings.wsi_streaming_enabled and scope["type"] == "whole_slide", payload.params)
+    if scale == 1:
+        payload.params.pop("shg_downsample", None)
     if "partition_count" in payload.params:
         stream_kinds = {"virtual_shg", "virtual_her2", "nuclei_segmentation", "fine_tissue", "lung_segmentation"}
         if ((payload.kind not in NEEDS_CLASSIFIER and
@@ -255,7 +258,7 @@ def create_job(
                    "lung_segmentation": settings.lung_max_pixels, "virtual_shg": settings.shg_max_pixels,
                    "fine_tissue": settings.fine_tissue_max_pixels}[payload.kind]
         requested = width * height
-        whole_stream = not rect and ('partition_count' in payload.params or lung_params
+        whole_stream = not rect and (scale > 1 or 'partition_count' in payload.params or lung_params
                                      or payload.kind=='fine_tissue' or payload.params.get('whole_slide_streaming') is True)
         if settings.wsi_streaming_enabled and (whole_stream or requested > maximum):
             from app.services.wsi_streaming import plan
@@ -263,7 +266,7 @@ def create_job(
             try:patch=fine_tissue.patch_size(slide.mpp_x,slide.mpp_y)[0] if payload.kind=='fine_tissue' else None
             except RuntimeError as exc:raise AppError('INVALID_CALIBRATION',str(exc),422) from exc
             lock_storage(db)
-            streaming_plan=plan(payload.kind,width,height,patch_size=patch,lung_params=lung_params)
+            streaming_plan=plan(payload.kind,width,height,patch_size=patch,lung_params=lung_params,shg_downsample=scale)
         elif requested > maximum:
             raise AppError("SCOPE_TOO_LARGE", f"模型分析区域 {requested:,} 像素，超过单次上限 {maximum:,} 像素；请缩小 ROI。没有启动新任务，也没有截取部分区域代替分析。", 422,
                            {"requested_pixels": requested, "max_region_pixels": maximum})
@@ -298,7 +301,7 @@ def create_job(
             else:
                 step = streaming_plan['chunk_size']
             cell = partition_grid.unit(payload.kind, step)
-        recommended, maximum = partition_grid.limits(slide.width0, slide.height0, step, cell)
+        recommended, maximum = partition_grid.limits(streaming_plan['width'], streaming_plan['height'], step, cell)
         if adaptive_nuclei:
             if payload.params["partition_count"] >= recommended:
                 raise AppError("INVALID_PARAMETER", "当前分片无需下采样，请使用原尺度", 422)
@@ -443,7 +446,8 @@ def create_job(
         # has since fallen. Only new jobs need another admission decision.
         from app.services.wsi_streaming import preflight
         checked=preflight(db,settings,payload.kind,width,height,device,
-                          patch_size=streaming_plan.get('patch_size'),allow_wait=True,lung_params=lung_params)
+                          patch_size=streaming_plan.get('patch_size'),allow_wait=True,lung_params=lung_params,
+                          shg_downsample=scale)
         admission_state=checked.pop('_admission_state')
         storage_snapshot=checked.pop('_capacity')
     job = Job(
@@ -571,7 +575,8 @@ def retry_job(
     if (job.input_json or {}).get('streaming_plan'):
         from app.services.wsi_streaming import preflight
         size=job.input_json['streaming_plan']
-        checked=preflight(db,settings,job.kind,size['width'],size['height'],device,
+        checked=preflight(db,settings,job.kind,size.get('source_width',size['width']),size.get('source_height',size['height']),device,
+                          shg_downsample=job.input_json.get("params", {}).get("shg_downsample", 1),
                           patch_size=size.get('patch_size'),allow_wait=True,
                           lung_params=job.input_json.get("params") if job.kind == "lung_segmentation" else None)
         admission_state=checked.pop('_admission_state')

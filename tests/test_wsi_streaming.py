@@ -158,10 +158,106 @@ def test_api_queues_full_native_scope_offline_with_disk_checks(tmp_path,monkeypa
             response=client.post(endpoint,json=body);assert response.status_code==202
             job=db.get(Job,response.json()['id'])
             assert job.input_json['roi'] is None and job.input_json['streaming_plan']['output_pixels']==95615*74462
+            job.state = "canceled"
+            slide.width0,slide.height0 = 87647,74788
+            db.commit()
+            for bad in [0, False, 3, 2.5, 256, "4"]:
+                assert client.post(endpoint,json={**body,'params':{'shg_downsample':bad}}).status_code==422
+            scaled = {**body,'params':{'shg_downsample':4, 'partition_count':100}}
+            response = client.post(endpoint,json=scaled)
+            assert response.status_code==202, response.text
+            job = db.get(Job,response.json()['id'])
+            plan = job.input_json['streaming_plan']
+            assert (plan['width'],plan['height'],plan['chunks']) == (21912,18697,110)
+            assert job.input_json['params']['partition_count']==100 and job.input_json['slide']['width']==87647
+            job.state = "canceled"
+            db.commit()
+            retried = client.post(f'/projects/{project.id}/jobs/{job.id}/retry')
+            assert retried.status_code==202 and db.get(Job,retried.json()['id']).input_json['streaming_plan']==plan
             slide.width0=768;slide.height0=768;db.commit()
             response=client.post(endpoint,json={**body,'params':{'whole_slide_streaming':True}})
             assert response.status_code==202 and db.get(Job,response.json()['id']).input_json['streaming_plan']['output_pixels']==768*768
             assert client.get(f'/projects/{project.id}/kinds').json()['items'][0] is not None
+
+
+def test_scaled_admission_and_level_selection(tmp_path):
+    from app.services.analysis.streaming_stain import ScaledReader
+    for kind,whole in [('virtual_her2', True), ('virtual_shg', False)]:
+        with pytest.raises(AppError):
+            queue.shg_scale(kind,whole,{'shg_downsample':2})
+    plans=[queue.plan('virtual_shg',87647,74788,shg_downsample=n) for n in [1,2,4,32]]
+    assert [p['chunks'] for p in plans]==[1628,418,110,4]
+    assert plans[0]['estimated_disk_bytes']==37699595601
+    assert [p['estimated_disk_bytes'] < 29.1*2**30 for p in plans]==[False,True,True,True]
+    ctx=AnalysisContext('test','slide',tmp_path,87647,74788,17,None,None,tmp_path)
+    class Pyramid:
+        level_dimensions=[(87647,74788),(43824,37394),(21912,18697)]
+        def level_downsample(self,level):return 2**level
+        def read_region(self,x,y,w,h,level):
+            assert (x,y,w,h,level)==(87640,74780,7,8,2)
+            return np.ones((2,2,3),dtype=np.uint8)
+    reader=ScaledReader(Pyramid(),4,ctx)
+    assert reader.read_region(21910,18695,2,2,0).shape==(2,2,3)
+    class Rounded(Pyramid):
+        backend='openslide'
+        level_dimensions=[(87647,74788),(21911,18697),(5477,4674),(2738,2337)]
+        def level_downsample(self,level):return 87647/self.level_dimensions[level][0]
+        def read_region(self,x,y,w,h,level):
+            assert x+w<=87647 and y+h<=74788
+            if level==3:
+                assert (x,y,w,h)==(2737*32,2336*32,32,32)
+                return np.full((1,1,3),15,dtype=np.uint8)
+            assert level==0 and (x==2738*32 or y==2337*32)
+            return np.full((h,w,3),76,dtype=np.uint8)
+    rounded=ScaledReader(Rounded(),32,ctx)
+    assert rounded.level==3
+    np.testing.assert_array_equal(rounded.read_region(2737,2336,2,2,0)[...,0],[[15,76],[76,76]])
+    ctx.is_cancelled=lambda:True
+    with pytest.raises(RuntimeError,match='CANCELLED'):
+        reader.read_region(21910,18695,2,2,0)
+
+
+@pytest.mark.parametrize("real",[False,True])
+def test_scaled_shg_tiff_matches_reduced_input(tmp_path,monkeypatch,real):
+    from app.services.analysis import shg
+    from app.services.scoped_results import _saved_stain_histogram
+    settings=stream.get_settings()
+    monkeypatch.setattr(settings,'wsi_streaming_disk_reserve_bytes',0)
+    weights=os.environ.get('LAMINA_TEST_SHG_WEIGHTS')
+    if real and not weights:pytest.skip('Supply the verified SHG checkpoint')
+    width,height=(1031,535) if real else (4501,521)
+    rgb=np.random.default_rng(4).integers(0,256,(height,width,3),dtype=np.uint8)
+    path=tmp_path/'input.tiff'
+    tifffile.imwrite(path,rgb,photometric='rgb')
+    reduced=np.asarray(Image.fromarray(rgb).reduce(2))
+    if real:
+        import torch
+        torch.set_num_threads(1)
+        monkeypatch.setattr(settings,'research_models_enabled',True)
+        monkeypatch.setattr(settings,'shg_weights_path',weights)
+        expected=shg.predict(shg.load_generator(weights,'cpu'),reduced)
+    else:
+        monkeypatch.setattr(shg,'available',lambda:True)
+        monkeypatch.setattr(shg,'load_generator',lambda *args:object())
+        def predict(model,image,*args,extent):
+            return image[:extent[0],:extent[1],0].astype(np.float32)/255
+        monkeypatch.setattr(shg,'predict',predict)
+        expected=reduced[...,0].astype(np.float32)/255
+    for attempt in (0,1):
+        out=tmp_path/str(attempt)
+        out.mkdir()
+        ctx=AnalysisContext('test','slide',path,width,height,13,None,None,out,
+                            params={'shg_downsample':2,'partition_count':3,'_whole_slide_streaming':True})
+        result=shg.run(ctx)
+        s=result.summary
+        spec=s['streaming']
+        assert spec['reused_chunks']==attempt*spec['chunks']
+        assert result.overlay['downsample']==2 and s['partition_count']==3
+        assert s['region']==dict(x=0,y=0,width=width,height=height)
+        assert s['output_pixels']==s['intensity_sampled_pixels']==expected.size
+        hist,metadata=_saved_stain_histogram(s,result.overlay,ctx)
+        assert hist.sum()==expected.size and metadata['downsample']==2
+        np.testing.assert_allclose(tifffile.imread(out/spec['raw_file']),expected,atol=2e-6)
 
 
 def test_bigtiff_and_every_pyramid_tile_preserve_odd_native_edges(tmp_path):

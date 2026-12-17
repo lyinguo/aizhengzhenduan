@@ -91,17 +91,25 @@ def _histogram(job, overlay: dict, scope: dict, slide, luminance: bool = False) 
 
 
 def _saved_stain_histogram(summary: dict, overlay: dict, slide) -> tuple[np.ndarray, dict] | None:
-    """Streaming writers count every native display pixel while saving the pyramid."""
+    """Reuse a verified histogram only at the saved output resolution."""
     width, height = slide.width0, slide.height0
-    pixels = width * height
     region = {"x": 0, "y": 0, "width": width, "height": height}
     streaming = summary.get("streaming")
+    ds = overlay.get("downsample")
+    if ds != 1:
+        from app.services.wsi_streaming import SHG_SCALES
+        if (type(ds) is not int or ds not in SHG_SCALES or not isinstance(streaming, dict)
+                or streaming.get("mode") != "scaled-shg-v1" or streaming.get("downsample") != ds
+                or streaming.get("source_width") != width or streaming.get("source_height") != height):
+            return None
+        width, height = math.ceil(width/ds), math.ceil(height/ds)
+    pixels = width * height
     histogram = summary.get("intensity_histogram")
     if (not isinstance(streaming, dict) or streaming.get("coverage") != 1
             or summary.get("intensity_statistics_version") != "saved-rgb-luminance-v1"
             or summary.get("region") != region or (overlay.get("source_bounds") or region) != region
             or overlay.get("width") != width or overlay.get("height") != height
-            or overlay.get("origin_x", 0) or overlay.get("origin_y", 0) or overlay.get("downsample") != 1
+            or overlay.get("origin_x", 0) or overlay.get("origin_y", 0)
             or pixels <= 0 or summary.get("output_pixels") != pixels
             or summary.get("intensity_sampled_pixels") != pixels
             or not isinstance(histogram, dict) or histogram.get("pixels") != pixels):
@@ -112,7 +120,7 @@ def _saved_stain_histogram(summary: dict, overlay: dict, slide) -> tuple[np.ndar
         return None
     return np.asarray(counts, dtype=np.int64), {
         "basis": "saved_prediction_luminance_pixels", "source": "saved_streaming_histogram",
-        "downsample": 1, "transparent_pixels_excluded": 0, "grid_bounds": [0, 0, width, height],
+        "downsample": ds, "transparent_pixels_excluded": 0, "grid_bounds": [0, 0, width, height],
         "resolution_note": "使用整片生成时保存的 8 位亮度统计，亮度不代表阳性率或临床概率。",
     }
 

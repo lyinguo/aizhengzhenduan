@@ -20,13 +20,77 @@ from app.core.config import get_settings
 from app.services.analysis.base import AnalysisResult,roi_bounds,write_json
 from app.services.intensity import intensity_statistics
 from app.services.slide_io import get_reader,dzi_max_level
-from app.services.wsi_streaming import plan, stain_budget
+from app.services.wsi_streaming import plan, stain_budget, shg_scale
 from app.services.analysis.stain_checkpoint import checkpoint
 from app.services.analysis.partition_grid import tile_parts
 
 
 def check_cancel(ctx):
     if ctx.cancelled():raise RuntimeError('CANCELLED')
+
+
+class ScaledReader:
+    """Expose a smaller whole-slide grid, including the last partial pixel.
+
+    Select an aligned pyramid level or reduce bounded RGB regions. OpenSlide
+    accepts level-0 locations even when the SVS vendor rounded level sizes down.
+    """
+    def __init__(self, reader, scale, ctx):
+        self.reader, self.scale, self.ctx = reader, scale, ctx
+        self.source_provenance = getattr(reader, "source_provenance", None)
+        self.level, self.stride = 0, 1
+        self.rounded = False
+        for level in range(1, len(getattr(reader, "level_dimensions", ()))):
+            ds = reader.level_downsample(level)
+            stride = round(ds)
+            if stride > scale:
+                break
+            if stride < 2 or scale % stride:
+                continue
+            dims = reader.level_dimensions[level]
+            exact = ds == stride and dims == (math.ceil(ctx.width0/stride), math.ceil(ctx.height0/stride))
+            rounded = (getattr(reader, 'backend', None) == 'openslide'
+                       and dims == (ctx.width0//stride, ctx.height0//stride)
+                       and abs(ds/stride-1) <= 0.0004)
+            if exact or rounded:
+                self.level, self.stride, self.rounded = level, stride, not exact
+
+    def read_region(self, x, y, width, height, level):
+        if level != 0:
+            raise ValueError("scaled input uses a single output grid")
+        output = np.empty((height, width, 3), dtype=np.uint8)
+        if not self.rounded:
+            self._fill(output, x, y, self.level, self.stride)
+            return output
+        # The last partial row/column may be absent from a rounded SVS level.
+        # Read those pixels from level zero, never synthesize an edge by padding.
+        w = max(0, min(width, self.ctx.width0//self.scale-x))
+        h = max(0, min(height, self.ctx.height0//self.scale-y))
+        self._fill(output[:h,:w], x, y, self.level, self.stride)
+        if w < width:
+            self._fill(output[:h,w:], x+w, y, 0, 1)
+        if h < height:
+            self._fill(output[h:], x, y+h, 0, 1)
+        return output
+
+    def _fill(self, output, x, y, level, stride):
+        scale = self.scale
+        factor = scale // stride
+        edge = 2048 // factor
+        height, width = output.shape[:2]
+        for top in range(0, height, edge):
+            for left in range(0, width, edge):
+                check_cancel(self.ctx)
+                w, h = min(width-left, edge), min(height-top, edge)
+                sx, sy = (x+left)*scale, (y+top)*scale
+                sw = min(w*scale, self.ctx.width0-sx)
+                sh = min(h*scale, self.ctx.height0-sy)
+                rgb = self.reader.read_region(sx, sy, sw, sh, level)[..., :3]
+                if rgb.shape != (math.ceil(sh/stride), math.ceil(sw/stride), 3):
+                    raise RuntimeError("SHG 下采样时原片读取不完整")
+                if factor > 1:
+                    rgb = np.asarray(Image.fromarray(rgb).reduce(factor))
+                output[top:top+h, left:left+w] = rgb
 
 
 def source_window(reader, kind, x, y, w, h, width, height, *, scale=1):
@@ -102,7 +166,10 @@ class TileInference:
         y *= self.step
         w = min(self.step, self.plan['width']-x)
         h = min(self.step, self.plan['height']-y)
-        window = source_window(self.reader, self.plan['kind'], x+self.ox, y+self.oy, w, h, self.ctx.width0, self.ctx.height0)
+        scaled = self.plan.get('downsample', 1) > 1
+        window = source_window(self.reader, self.plan['kind'], x+self.ox, y+self.oy, w, h,
+                               self.plan['width'] if scaled else self.ctx.width0,
+                               self.plan['height'] if scaled else self.ctx.height0)
         rgb, dx, dy = window
         if rgb.shape[0] < dy+h or rgb.shape[1] < dx+w:
             raise RuntimeError("原片分块读取不完整")
@@ -302,7 +369,15 @@ def run(ctx,kind):
     reader = None if source else get_reader(str(ctx.slide_path))
     ox, oy, right, bottom = roi_bounds(ctx.roi, ctx.width0, ctx.height0)
     width,height=right-ox,bottom-oy
-    p=plan(kind,width,height);step=p['chunk_size']
+    scale = shg_scale(kind, not ctx.roi, ctx.params)
+    if scale > 1:
+        p = plan(kind, width, height, shg_downsample=scale)
+        reader = ScaledReader(reader, scale, ctx)
+        p['source_level'] = reader.level
+        width, height = p['width'], p['height']
+    else:
+        p = plan(kind, width, height)
+    step=p['chunk_size']
     if ctx.roi:
         p['origin'] = [ox, oy]
     if source:
@@ -398,7 +473,7 @@ def run(ctx,kind):
         raw = cache/'prediction.part'
         overlay,statistics=build_pyramid(cache,raw,width,height,kind,ctx)
         check_cancel(ctx)
-        overlay.update(origin_x=ox, origin_y=oy)
+        overlay.update(origin_x=ox, origin_y=oy, downsample=scale)
         raw_path.hardlink_to(raw)
         (cache/'overlay').rename(ctx.artifact_dir/'overlay')
         (cache/'preview.png').replace(ctx.artifact_dir/'preview.png')
@@ -409,6 +484,10 @@ def run(ctx,kind):
              'note':provider.NOTE,'warnings':[provider.NOTE],'elapsed_seconds':round(time.monotonic()-start,3),'device':{'type':ctx.device},
              'model':{'name':'UW-LOCI residual SHG generator' if kind=='virtual_shg' else 'BCI released attention_unet_32','source':provider.SOURCE,'weights_sha256':provider.WEIGHTS_SHA256,'patch_size':128 if kind=='virtual_shg' else 1024},
              'display':{'raw_file':raw_name,'display_file':'preview.png','preview_only':True},**statistics}
+    if scale > 1:
+        summary['region'].update(width=ctx.width0, height=ctx.height0)
+        summary['algorithm_version'] = f'uw-loci-shg@input{scale}x-linear96-v1'
+        summary['warnings'].append(f'整片输入和输出均按 {scale} 倍下采样，细微结构可能丢失。')
     if gpu_blocks:
         summary['gpu_blocks'] = gpu_blocks
     if kind=='virtual_shg':summary['predicted_intensity']={'min':raw_min,'max':raw_max,'mean':raw_sum/(width*height),'unit':'unitless model output in [0,1]; not collagen fraction'}
