@@ -67,16 +67,18 @@ export function resultClipBounds(result: JobResult | null, slide: Pick<ViewerSli
 
 /** Explicit viewing action only: no inference, result mutation or automatic zoom. */
 export function showSavedResult(result: JobResult | null, slide: Pick<ViewerSlide,'width'|'height'> | null, controls: {
-  stopPlayback: () => void; clearSelection: () => void; resetFilters: (opacity:number) => void;
+  roi: RoiRect | null;
+  stopPlayback: () => void; stopDrawing: () => void; resetFilters: (opacity:number) => void;
   showOverlay: () => void; fitRect: (bounds:RoiRect) => void;
 }): boolean {
   const coverage=savedResultCoverage(result,slide)
   if (!coverage) return false
   const opacity=result?.overlay?.default_opacity
   controls.stopPlayback()
-  controls.clearSelection()
+  controls.stopDrawing()
   controls.resetFilters(typeof opacity==='number' && Number.isFinite(opacity) && opacity>0 ? Math.min(100,Math.round(opacity*100)) : 60)
   controls.showOverlay()
-  controls.fitRect(coverage.bounds)
+  // The camera follows the selection. Only the overlay is clipped to saved coverage.
+  controls.fitRect(controls.roi ?? coverage.bounds)
   return true
 }

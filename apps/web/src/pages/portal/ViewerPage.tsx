@@ -240,7 +240,8 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
     if (!result) return
     showSavedResult(result,slide,{
       stopPlayback,
-      clearSelection:()=>{setRoi(null);setRoiTool(false)},
+      roi,
+      stopDrawing: () => setRoiTool(false),
       resetFilters:nextOpacity=>{setVisibleClasses(resultClassKeys(result));setIntensityRange(null);setOpacity(nextOpacity)},
       showOverlay: () => {
         setViewMode('overlay')

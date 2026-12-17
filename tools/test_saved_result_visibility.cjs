@@ -27,18 +27,26 @@ const full={...result,summary:{scope:{type:'whole_slide'}}}
 assert.equal(savedResultLabel(full,slide),'整片结果已保存')
 assert.equal(savedResultCoverage({...result,summary:{region:{x:Infinity,y:0,width:4,height:4}}},slide),null)
 const calls=[]
-const controls={stopPlayback:()=>calls.push('stop'),clearSelection:()=>calls.push('clear'),resetFilters:opacity=>calls.push(['filters',opacity]),showOverlay:()=>calls.push('overlay'),fitRect:r=>calls.push(['fit',r])}
+const controls={roi:null,stopPlayback:()=>calls.push('stop'),stopDrawing:()=>calls.push('end-draw'),resetFilters:opacity=>calls.push(['filters',opacity]),showOverlay:()=>calls.push('overlay'),fitRect:r=>calls.push(['fit',r])}
 assert.equal(showSavedResult(result,slide,controls),true)
-assert.equal(JSON.stringify(calls),JSON.stringify(['stop','clear',['filters',55],'overlay',['fit',result.summary.region]]))
+assert.equal(JSON.stringify(calls),JSON.stringify(['stop','end-draw',['filters',55],'overlay',['fit',result.summary.region]]))
 assert.equal(JSON.stringify(result),original)
 calls.length=0;assert.equal(showSavedResult(null,slide,controls),false);assert.equal(calls.length,0)
+// Focus the selected box even when only part (or none) of it has saved predictions.
+const roi=Object.freeze({x:47000,y:35500,width:1000,height:1000})
+for(const saved of [full,{...full,kind:'nuclei_segmentation'},result,{...result,summary:{region:{x:0,y:0,width:80,height:80}}}]){
+ calls.length=0
+ assert.equal(showSavedResult(saved,slide,{...controls,roi}),true)
+ assert.deepEqual(calls,['stop','end-draw',['filters',55],'overlay',['fit',roi]])
+}
+assert.equal(JSON.stringify(result),original)
 // An already visible full stain must still respond to each explicit click.
 const stainSlide={width:6001,height:4503}
 const stain={kind:'virtual_shg',job_id:'shg',overlay:{...stainSlide,type:'rgb',default_opacity:1}}
 for(let click=0;click<2;click++){
  calls.length=0
  assert.equal(showSavedResult(stain,stainSlide,controls),true)
- assert.deepEqual(JSON.parse(JSON.stringify(calls)),['stop','clear',['filters',100],'overlay',['fit',{x:0,y:0,...stainSlide}]])
+ assert.deepEqual(JSON.parse(JSON.stringify(calls)),['stop','end-draw',['filters',100],'overlay',['fit',{x:0,y:0,...stainSlide}]])
 }
 const i18n={t:v=>v,useI18n:()=>({locale:'zh'})}
 const Tabs=compile('viewer/ModelTabs.tsx',{'../lib/clinicalPresentation':compile('lib/clinicalPresentation.ts'),'../lib/i18n':i18n,'./modelSelection':selection,'./overlayGeometry':geometry}).default
