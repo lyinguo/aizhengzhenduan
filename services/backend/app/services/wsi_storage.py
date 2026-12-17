@@ -50,6 +50,50 @@ def allocated_bytes(path,seen=None):
     return total
 
 
+def _nuclei_remaining(job, plan, root, original):
+    """Finished vector blocks are read in place. Reserve only unfinished cores.
+
+    The model's largest possible core bounds every remaining block, including
+    those completed out of order. Keep the entire index/merge allowance.
+    """
+    if (job.kind != 'nuclei_segmentation' or job.state != 'running' or not root
+            or job.phase != 'compute' or not job.attempt or not job.done_units
+            or plan.get('output_type') != 'nucleus_vectors' or job.input_json.get('roi')
+            or (job.input_json.get('params') or {}).get('partition_mode')):
+        return original
+    attempt = root / f'attempt-{job.attempt}'
+    folder = attempt / 'blocks'
+    marker = folder / 'active'
+    try:
+        if (attempt.is_symlink() or folder.is_symlink() or marker.is_symlink()
+                or marker.stat().st_size > 4096):
+            return original
+        count, fingerprint = json.loads(marker.read_text())
+        params, profile, w, h, first = fingerprint[:5]
+        if (type(count) is not int or not 0 < job.done_units <= count == job.total_units
+                or (w,h) != (plan['width'],plan['height'])
+                or plan['estimated_disk_bytes'] != 2*w*h + 1024**3):
+            return original
+        from app.services.analysis.partition_grid import nucleus_geometry
+        from app.services.analysis.hovernext import CONTRACTS
+        # A lower configured pixel limit can only reduce this upper bound.
+        edge, _ = nucleus_geometry(params['mpp_x'], params['mpp_y'], profile, CONTRACTS[profile][2])
+        left, top, right, bottom = first[0]
+        if left or top or not 0 < right <= edge or not 0 < bottom <= edge:
+            return original
+        sealed = 0
+        for item in folder.glob('???????.json.gz'):
+            if (item.name[:7].isascii() and item.name[:7].isdigit() and int(item.name[:7]) < count
+                    and not item.is_symlink() and item.is_file() and item.stat().st_size > 0):
+                sealed += 1
+                if sealed == job.done_units:
+                    break
+        unfinished = count - sealed
+        return min(original, 2 * unfinished * edge**2 + 1024**3)
+    except (OSError, ValueError, KeyError, IndexError, TypeError, ArithmeticError):
+        return original
+
+
 def capacity(db,settings,plan,exclude_job=None,lock=False):
     if lock:lock_storage(db)
     statement=select(Job).where(Job.state.in_(ACTIVE))
@@ -62,7 +106,8 @@ def capacity(db,settings,plan,exclude_job=None,lock=False):
         # Old failed attempts cannot count as space already invested in this run.
         seen=set()
         written=sum(allocated_bytes(root/name,seen) for name in ['stream-cache','fine-cache',f'attempt-{max(1,job.attempt or 0)}']) if root else 0
-        remaining=max(0,int(p['estimated_disk_bytes'])-written);reserved+=remaining
+        remaining=_nuclei_remaining(job,p,root,max(0,int(p['estimated_disk_bytes'])-written))
+        reserved+=remaining
         blockers.append({'job_id':job.id,'project_id':job.project_id,'kind':job.kind,'state':job.state,'done_units':job.done_units or 0,'total_units':job.total_units or 0,'written_bytes':written,'remaining_bytes':remaining})
     usage=shutil.disk_usage(settings.results_path)
     requested=int(plan['estimated_disk_bytes']);safety=settings.wsi_streaming_disk_reserve_bytes

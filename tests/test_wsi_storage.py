@@ -1,5 +1,6 @@
 """Resource admission engineering tests; no claim about pathology accuracy."""
 import hashlib
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -46,6 +47,37 @@ def test_reservation_subtracts_current_physical_files_but_not_failed_attempt(db,
     public=disk.public_status(snapshot,'another')
     assert 'job_id' not in public['blocking_jobs'][0] and 'project_id' not in public['blocking_jobs'][0]
     assert disk.public_status(snapshot,'private')['blocking_jobs'][0]['job_id']==job.id
+
+
+def test_completed_vectors_release_only_sealed_core_budget(db,tmp_path,monkeypatch):
+    w,h=87647,74788
+    plan=stream.plan('nuclei_segmentation',w,h)
+    job=Job(project_id='p',kind='nuclei_segmentation',state='running',phase='compute',attempt=2,
+            done_units=670,total_units=1000,input_json={'streaming_plan':plan})
+    db.add(job);db.commit()
+    s=settings(tmp_path)
+    s.wsi_streaming_disk_reserve_bytes=10*1024**3
+    monkeypatch.setattr(disk.shutil,'disk_usage',lambda _:SimpleNamespace(free=int(52.3*1024**3)))
+    shg=stream.plan('virtual_shg',w,h)
+    root=tmp_path/job.id/'attempt-2'/'blocks'
+    root.mkdir(parents=True)
+    marker=root/'active'
+    spec=[1000,[{'mpp_x':.2527,'mpp_y':.2527},'lizard-mitosis',w,h,[[0,0,2659,2659]],8]]
+    marker.write_text(json.dumps(spec))
+    (root/'0000000.json.part').write_bytes(b'partial')
+    assert not disk.capacity(db,s,shg)['can_start']
+    for i in range(100,770):
+        (root/f'{i:07d}.json.gz').write_bytes(b'sealed')
+    snapshot=disk.capacity(db,s,shg)
+    assert snapshot['can_start']
+    assert snapshot['reserved_remaining_bytes']==330*2*2659**2+1024**3
+    for bad in ['broken',json.dumps([999,spec[1]])]:
+        marker.write_text(bad)
+        assert not disk.capacity(db,s,shg)['can_start']
+    marker.write_text(json.dumps(spec))
+    job.attempt=3
+    db.commit()
+    assert not disk.capacity(db,s,shg)['can_start']
 
 
 def test_waiting_is_not_started_until_capacity_is_really_available(db,tmp_path,monkeypatch):
