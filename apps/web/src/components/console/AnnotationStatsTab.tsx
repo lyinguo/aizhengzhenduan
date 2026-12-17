@@ -53,12 +53,12 @@ export function AnnotationStatsTab({
     if (!editing) return
     const instanceCount = Number(instances)
     const categoryCount = Number(categories)
-    if (instances.trim() === '' || !Number.isFinite(instanceCount) || instanceCount < 0) {
-      setFormError('标注实例需要是不小于 0 的数字')
+    if (instances.trim() === '' || !Number.isSafeInteger(instanceCount) || instanceCount < 0) {
+      setFormError('标注实例必须为非负整数')
       return
     }
-    if (categories.trim() === '' || !Number.isFinite(categoryCount) || categoryCount < 0) {
-      setFormError('类别数需要是不小于 0 的数字')
+    if (categories.trim() === '' || !Number.isSafeInteger(categoryCount) || categoryCount < 0) {
+      setFormError('类别数必须为非负整数')
       return
     }
     if (asOf.trim().length > 32) {
@@ -88,7 +88,7 @@ export function AnnotationStatsTab({
       <div>
         <h2 className="text-base font-semibold text-ink">{t("标注统计")}</h2>
         <p className="mt-1 text-xs leading-relaxed text-ink-400">
-          {t("按器官统计的标注实例与类别数，用于门户「有效标注实例」区域；保存即覆盖该器官的统计记录。")}</p>
+          {t("这里填写的数量用于首页图表，切片识别不会自动更新。")}</p>
       </div>
 
       <DataTable
@@ -99,7 +99,7 @@ export function AnnotationStatsTab({
             render: (row) => (
               <div>
                 <p className="font-medium text-ink">{t(row.organ.name_zh)}</p>
-                <p className="font-mono text-xs text-ink-400">{t(row.organ.code)}</p>
+                <p className="font-mono text-xs text-ink-400">{row.organ.code}</p>
               </div>
             ),
           },
@@ -119,7 +119,7 @@ export function AnnotationStatsTab({
             key: 'as_of',
             label: '统计口径',
             className: 'w-32',
-            render: (row) => <span className="font-mono text-xs text-ink-400">{t(row.stat?.as_of || '—')}</span>,
+            render: (row) => <span className="font-mono text-xs text-ink-400">{row.stat?.as_of || '—'}</span>,
           },
         ]}
         rows={rows}

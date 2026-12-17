@@ -10,6 +10,33 @@ function compile(file,imports={}){
 }
 const i18n={t:v=>v,useI18n:()=>({locale:'zh'}),registerContentTranslations:()=>{}}
 const labels=compile('lib/clinicalPresentation.ts'),ui=compile('components/ui.tsx',{'../lib/i18n':i18n})
+// CMS shows only explicitly public results, never the entire candidate catalog.
+const titles=compile('lib/portalTitles.ts')
+const cms=compile('components/console/PortalContent.tsx',{
+  '../../lib/clinicalPresentation':labels, '../../lib/branding':compile('lib/branding.ts'),
+  '../../lib/portalTitles':titles, '../../lib/api':{}, '../../lib/i18n':i18n, '../ui':ui, './utils':{},
+})
+function renderCms(component,props) {
+  return renderToStaticMarkup(React.createElement(StaticRouter,{},React.createElement(component,props)))
+}
+const raw={settings:{brand:{name_zh:'名称测试',tagline:'隐藏设置'},footer:{copyright:'测试页脚'}},
+  sections:[{id:'1',key:'coverage',visible:true,title:'看见覆盖，也看见积累'},
+    {id:'2',key:'annotations',visible:true,title:'有效标注实例',subtitle:'副标题测试'}],
+  demo_slides:[{slide_id:'candidate',visible:true}]}
+const published=renderCms(cms.PublishedExamples,{data:{raw,demo_slides:[
+  {slide_id:'public',title:'公开演示',result_kinds:['tissue_semantic','tissue_mask']},
+]}})
+assert.match(published,/viewer\/public\?model=tissue_semantic/)
+assert.doesNotMatch(published,/candidate|model=tissue_mask|model=virtual_shg/)
+assert.equal((published.match(/暂无结果/g)||[]).length,4)
+assert.match(renderCms(cms.PublishedExamples,{data:{raw,demo_slides:[]}}),/暂无公开切片/)
+const portalText=renderCms(cms.PortalText,{raw})
+assert.match(portalText,/名称测试/);assert.match(portalText,/测试页脚/)
+assert.doesNotMatch(portalText,/隐藏设置|tagline|name_zh/)
+const overview=renderCms(cms.OverviewText,{raw})
+assert.match(overview,/器官、癌种与可浏览切片/)
+assert.match(overview,/标注实例分布（配置统计）/);assert.match(overview,/副标题测试/)
+assert.equal(titles.portalTitle('coverage','自定义名称'),'自定义名称')
 const slides=JSON.parse(fs.readFileSync(path.join(root,'services/backend/app/services/gdc_catalog.json'),'utf8'))
 const InfoBar=compile('viewer/InfoBar.tsx',{'../lib/clinicalPresentation':labels,'../lib/i18n':i18n,'../components/ui':ui}).default
 const shortTitles=slides.map(s=>labels.slideLabel(s.file_name,['TCGA-'+s.cohort]))

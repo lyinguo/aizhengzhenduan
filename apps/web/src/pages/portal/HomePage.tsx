@@ -23,7 +23,14 @@ export default function HomePage() {
       registerContentTranslations(payload); setData(payload); setLoading(false)
     }).catch(err => { setError(err); setLoading(false) })
   }, [])
-  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    load()
+    const refresh = (event: StorageEvent) => {
+      if (event.key === 'portal-menu-updated') load()
+    }
+    window.addEventListener('storage', refresh)
+    return () => window.removeEventListener('storage', refresh)
+  }, [load])
   useEffect(() => {
     if (['#coverage', '#annotations', '#data'].includes(location.hash)) setOverviewOpen(true)
     if (!loading) return schedulePortalScroll(location.hash)

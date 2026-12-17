@@ -146,6 +146,17 @@ export function ModelShowcase({ manage = false }: { manage?: boolean }) {
   const [error, setError] = useState<unknown>(null)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
+    if (manage) return
+    const refresh = (event: StorageEvent) => {
+      if (event.key === 'portal-examples-updated') {
+        setError(null)
+        setAttempt(n => n + 1)
+      }
+    }
+    window.addEventListener('storage', refresh)
+    return () => window.removeEventListener('storage', refresh)
+  }, [manage])
+  useEffect(() => {
     let active = true
     api.get<{ items: ModelCard[] }>(endpoint).then(data => {
       const ordered = orderedCards(data)

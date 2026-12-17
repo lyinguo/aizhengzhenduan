@@ -33,6 +33,7 @@ export interface CrudTabConfig<T extends CrudRow> {
   columns: DataColumn<T>[]
   fields: CrudField[]
   hasVisible?: boolean
+  visibilityLabel?: string
   rowLabel: (row: T) => string
 }
 
@@ -71,9 +72,10 @@ function kindOptions(ctx: CmsContext): SelectOption[] {
 }
 
 export function sectionsTab(raw: PortalRaw): CrudTabConfig<PortalSectionRow> {
+  // Keep the saved text verbatim in management, including English names and technical codes.
   return {
     title: '区块',
-    description: '门户各区块的标题、副标题、正文与行动按钮。标识创建后不可修改。',
+    description: '首页仅使用数据概况和标注统计的栏目文字。其他区块为旧版配置。',
     endpoint: '/admin/portal/sections',
     rows: raw.sections,
     hasVisible: true,
@@ -83,15 +85,15 @@ export function sectionsTab(raw: PortalRaw): CrudTabConfig<PortalSectionRow> {
         key: 'key',
         label: '标识',
         className: 'w-32',
-        render: (row) => <span className="font-mono text-xs text-ink">{t(row.key)}</span>,
+        render: (row) => <span className="font-mono text-xs text-ink">{row.key}</span>,
       },
       {
         key: 'title',
         label: '标题',
         render: (row) => (
           <div>
-            <p className="font-medium text-ink">{t(row.title)}</p>
-            {t(row.subtitle ? <p className="mt-0.5 text-xs leading-relaxed text-ink-400">{t(row.subtitle)}</p> : null)}
+            <p className="font-medium text-ink">{row.title}</p>
+            {t(row.subtitle ? <p className="mt-0.5 text-xs leading-relaxed text-ink-400">{row.subtitle}</p> : null)}
           </div>
         ),
       },
@@ -102,8 +104,8 @@ export function sectionsTab(raw: PortalRaw): CrudTabConfig<PortalSectionRow> {
         render: (row) =>
           row.cta_label ? (
             <div className="text-xs">
-              <p className="text-ink">{t(row.cta_label)}</p>
-              <p className="font-mono text-ink-400">{t(row.cta_href || '—')}</p>
+              <p className="text-ink">{row.cta_label}</p>
+              <p className="font-mono text-ink-400">{row.cta_href || '—'}</p>
             </div>
           ) : (
             <span className="text-xs text-ink-300">—</span>
@@ -118,7 +120,7 @@ export function sectionsTab(raw: PortalRaw): CrudTabConfig<PortalSectionRow> {
         required: true,
         maxLength: 64,
         createOnly: true,
-        hint: '门户按此标识渲染对应区块',
+        hint: '新建标识不会自动增加首页栏目',
       },
       { name: 'title', label: '标题', type: 'text', required: true, maxLength: 255 },
       { name: 'subtitle', label: '副标题', type: 'text', maxLength: 512 },
@@ -135,7 +137,7 @@ export function sectionsTab(raw: PortalRaw): CrudTabConfig<PortalSectionRow> {
 export function statsTab(raw: PortalRaw): CrudTabConfig<PortalStatRow> {
   return {
     title: '统计卡',
-    description: '门户「数据与能力概览」区域的统计卡片。',
+    description: '旧版统计卡，当前首页不展示。',
     endpoint: '/admin/portal/stats',
     rows: raw.stats,
     hasVisible: true,
@@ -144,7 +146,7 @@ export function statsTab(raw: PortalRaw): CrudTabConfig<PortalStatRow> {
       {
         key: 'label',
         label: '标签',
-        render: (row) => <span className="font-medium text-ink">{t(row.label)}</span>,
+        render: (row) => <span className="font-medium text-ink">{row.label}</span>,
       },
       {
         key: 'value',
@@ -152,15 +154,15 @@ export function statsTab(raw: PortalRaw): CrudTabConfig<PortalStatRow> {
         className: 'w-40',
         render: (row) => (
           <span className="tabular-nums text-ink">
-            {t(row.value)}
-            {t(row.unit ? <span className="ml-1 text-xs text-ink-400">{t(row.unit)}</span> : null)}
+            {row.value}
+            {t(row.unit ? <span className="ml-1 text-xs text-ink-400">{row.unit}</span> : null)}
           </span>
         ),
       },
       {
         key: 'note',
         label: '备注',
-        render: (row) => <span className="text-xs text-ink-400">{t(row.note || '—')}</span>,
+        render: (row) => <span className="text-xs text-ink-400">{row.note || '—'}</span>,
       },
     ],
     fields: [
@@ -177,7 +179,7 @@ export function statsTab(raw: PortalRaw): CrudTabConfig<PortalStatRow> {
 export function organsTab(raw: PortalRaw): CrudTabConfig<OrganRow> {
   return {
     title: '器官',
-    description: '器官方向列表，癌种与标注统计都挂载在器官下。',
+    description: '先添加器官，再在下方添加对应癌种。',
     endpoint: '/admin/portal/organs',
     rows: raw.organs,
     hasVisible: true,
@@ -187,7 +189,7 @@ export function organsTab(raw: PortalRaw): CrudTabConfig<OrganRow> {
         key: 'code',
         label: '代码',
         className: 'w-32',
-        render: (row) => <span className="font-mono text-xs text-ink">{t(row.code)}</span>,
+        render: (row) => <span className="font-mono text-xs text-ink">{row.code}</span>,
       },
       {
         key: 'name',
@@ -195,14 +197,14 @@ export function organsTab(raw: PortalRaw): CrudTabConfig<OrganRow> {
         render: (row) => (
           <div>
             <p className="font-medium text-ink">{t(row.name_zh)}</p>
-            <p className="text-xs text-ink-400">{t(row.name_en)}</p>
+            <p className="text-xs text-ink-400">{row.name_en}</p>
           </div>
         ),
       },
       {
         key: 'description',
         label: '描述',
-        render: (row) => <span className="text-xs text-ink-400">{t(row.description || '—')}</span>,
+        render: (row) => <span className="text-xs text-ink-400">{row.description || '—'}</span>,
       },
     ],
     fields: [
@@ -233,7 +235,7 @@ export function cancerTypesTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfig<C
         key: 'code',
         label: '代码',
         className: 'w-28',
-        render: (row) => <span className="font-mono text-xs text-ink">{t(row.code)}</span>,
+        render: (row) => <span className="font-mono text-xs text-ink">{row.code}</span>,
       },
       {
         key: 'name',
@@ -241,7 +243,7 @@ export function cancerTypesTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfig<C
         render: (row) => (
           <div>
             <p className="font-medium text-ink">{t(row.name_zh)}</p>
-            {t(row.name_en ? <p className="text-xs text-ink-400">{t(row.name_en)}</p> : null)}
+            {t(row.name_en ? <p className="text-xs text-ink-400">{row.name_en}</p> : null)}
           </div>
         ),
       },
@@ -250,7 +252,7 @@ export function cancerTypesTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfig<C
         label: '队列',
         render: (row) => (
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-xs text-ink-400">{t(row.cohort || '—')}</span>
+            <span className="font-mono text-xs text-ink-400">{row.cohort || '—'}</span>
             {t(row.is_private ? <Badge tone="coral">{t("私有")}</Badge> : null)}
           </div>
         ),
@@ -288,8 +290,8 @@ export function annotationCategoriesTab(raw: PortalRaw, ctx: CmsContext): CrudTa
         label: '名称',
         render: (row) => (
           <div>
-            <p className="font-medium text-ink">{t(row.name)}</p>
-            {t(row.name_en ? <p className="text-xs text-ink-400">{t(row.name_en)}</p> : null)}
+            <p className="font-medium text-ink">{row.name}</p>
+            {t(row.name_en ? <p className="text-xs text-ink-400">{row.name_en}</p> : null)}
           </div>
         ),
       },
@@ -312,7 +314,7 @@ export function annotationCategoriesTab(raw: PortalRaw, ctx: CmsContext): CrudTa
           row.color ? (
             <span className="inline-flex items-center gap-1.5">
               <span className="h-3 w-3 rounded-full border border-sand-300" style={{ backgroundColor: row.color }} />
-              <span className="font-mono text-xs text-ink-400">{t(row.color)}</span>
+              <span className="font-mono text-xs text-ink-400">{row.color}</span>
             </span>
           ) : (
             <span className="text-xs text-ink-300">—</span>
@@ -333,7 +335,7 @@ export function annotationCategoriesTab(raw: PortalRaw, ctx: CmsContext): CrudTa
 export function showcaseModelsTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfig<ShowcaseModelRow> {
   return {
     title: '模型展示',
-    description: '门户「同一切片，五重洞察」区域的模型卡片，任务类型对应分析任务 kind。',
+    description: '维护阅片器的模型说明。首页五个模型入口固定，版本请在模型上架中管理。',
     endpoint: '/admin/portal/showcase-models',
     rows: raw.showcase_models,
     hasVisible: true,
@@ -343,15 +345,15 @@ export function showcaseModelsTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfi
         key: 'key',
         label: '标识',
         className: 'w-28',
-        render: (row) => <span className="font-mono text-xs text-ink">{t(row.key)}</span>,
+        render: (row) => <span className="font-mono text-xs text-ink">{row.key}</span>,
       },
       {
         key: 'title',
         label: '标题',
         render: (row) => (
           <div>
-            <p className="font-medium text-ink">{t(row.title)}</p>
-            {t(row.subtitle ? <p className="font-mono text-xs text-ink-400">{t(row.subtitle)}</p> : null)}
+            <p className="font-medium text-ink">{row.title}</p>
+            {t(row.subtitle ? <p className="font-mono text-xs text-ink-400">{row.subtitle}</p> : null)}
           </div>
         ),
       },
@@ -364,7 +366,7 @@ export function showcaseModelsTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfi
       {
         key: 'badge',
         label: '徽标',
-        render: (row) => <span className="text-xs uppercase tracking-wide text-ink-400">{t(row.badge || '—')}</span>,
+        render: (row) => <span className="text-xs uppercase tracking-wide text-ink-400">{row.badge || '—'}</span>,
       },
     ],
     fields: [
@@ -379,7 +381,7 @@ export function showcaseModelsTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfi
         type: 'select',
         required: true,
         options: kindOptions(ctx),
-        hint: '对应分析任务 kind，决定门户演示加载哪类结果',
+        hint: '仅关联任务类型，不会更换权重或公开结果',
       },
       {
         name: 'legend_json',
@@ -397,9 +399,10 @@ export function showcaseModelsTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfi
 export function demoSlidesTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfig<DemoSlideRow> {
   return {
     title: '演示切片',
-    description: '门户与工作台可直接打开的示例切片，必须关联切片库中的切片。',
+    description: '登记为候选不会自动公开。隐藏或移除当前公开的切片会影响门户演示。',
     endpoint: '/admin/portal/demo-slides',
     rows: raw.demo_slides,
+    visibilityLabel: '允许用于演示',
     hasVisible: true,
     rowLabel: (row) => row.title,
     columns: [
@@ -408,8 +411,8 @@ export function demoSlidesTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfig<De
         label: '标题',
         render: (row) => (
           <div>
-            <p className="font-medium text-ink">{t(row.title)}</p>
-            {t(row.description ? <p className="mt-0.5 text-xs leading-relaxed text-ink-400">{t(row.description)}</p> : null)}
+            <p className="font-medium text-ink">{row.title}</p>
+            {t(row.description ? <p className="mt-0.5 text-xs leading-relaxed text-ink-400">{row.description}</p> : null)}
           </div>
         ),
       },
@@ -418,8 +421,8 @@ export function demoSlidesTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfig<De
         label: '切片',
         render: (row) => (
           <div>
-            <p className="text-xs text-ink">{t(slideName(ctx, row.slide_id))}</p>
-            <p className="font-mono text-[11px] text-ink-300">{t(shortId(row.slide_id))}</p>
+            <p className="text-xs text-ink">{slideName(ctx, row.slide_id)}</p>
+            <p className="font-mono text-[11px] text-ink-300">{shortId(row.slide_id)}</p>
           </div>
         ),
       },
@@ -427,7 +430,7 @@ export function demoSlidesTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfig<De
         key: 'organ',
         label: '器官代码',
         className: 'w-28',
-        render: (row) => <span className="font-mono text-xs text-ink-400">{t(row.organ_code || '—')}</span>,
+        render: (row) => <span className="font-mono text-xs text-ink-400">{row.organ_code || '—'}</span>,
       },
     ],
     fields: [
@@ -444,7 +447,7 @@ export function demoSlidesTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfig<De
       { name: 'description', label: '描述', type: 'textarea', maxLength: 512 },
       { name: 'organ_code', label: '器官代码', type: 'select', options: organCodeOptions(ctx) },
       { name: 'order_index', label: '排序', type: 'number', min: 0 },
-      { name: 'visible', label: '在门户显示', type: 'boolean' },
+      { name: 'visible', label: '允许用于演示', type: 'boolean' },
     ],
   }
 }
@@ -452,7 +455,7 @@ export function demoSlidesTab(raw: PortalRaw, ctx: CmsContext): CrudTabConfig<De
 export function stepsTab(raw: PortalRaw): CrudTabConfig<PortalStepRow> {
   return {
     title: '流程步骤',
-    description: '门户「从数据基础到真实切片」区域的操作步骤。',
+    description: '旧版流程步骤，当前首页不展示。',
     endpoint: '/admin/portal/steps',
     rows: raw.steps,
     hasVisible: true,
@@ -462,17 +465,17 @@ export function stepsTab(raw: PortalRaw): CrudTabConfig<PortalStepRow> {
         key: 'no',
         label: '序号',
         className: 'w-20',
-        render: (row) => <span className="font-mono text-xs text-ink">{t(row.step_no)}</span>,
+        render: (row) => <span className="font-mono text-xs text-ink">{row.step_no}</span>,
       },
       {
         key: 'title',
         label: '标题',
-        render: (row) => <span className="font-medium text-ink">{t(row.title)}</span>,
+        render: (row) => <span className="font-medium text-ink">{row.title}</span>,
       },
       {
         key: 'description',
         label: '描述',
-        render: (row) => <span className="text-xs leading-relaxed text-ink-400">{t(row.description || '—')}</span>,
+        render: (row) => <span className="text-xs leading-relaxed text-ink-400">{row.description || '—'}</span>,
       },
     ],
     fields: [

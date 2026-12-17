@@ -1,3 +1,4 @@
+import { portalTitle } from '../../lib/portalTitles'
 import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { t, useI18n } from '../../lib/i18n'
@@ -10,7 +11,7 @@ export function CoverageCatalog({ section, organs, slides }: { section?: PortalS
   const { locale } = useI18n()
   const [expanded, setExpanded] = useState<string[]>([])
   const counts = coverageSummary(organs, slides)
-  const title = section?.title && section.title !== '看见覆盖，也看见积累' ? section.title : '器官、癌种与可浏览切片'
+  const title = portalTitle('coverage', section?.title)
   return <section id="coverage" className="scroll-mt-16 border-b border-sand-300/70">
     <div className="lamina-container py-8 lg:py-10">
       <h2 className="mt-3 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{t(title)}</h2>

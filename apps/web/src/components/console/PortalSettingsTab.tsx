@@ -107,12 +107,12 @@ export function PortalSettingsTab({ settings, onChanged }: {
             key: 'key',
             label: '标识',
             className: 'w-40',
-            render: (row) => <span className="font-mono text-xs text-ink">{t(row.key)}</span>,
+            render: (row) => <span className="font-mono text-xs text-ink">{row.key}</span>,
           },
           {
             key: 'value',
             label: '内容（JSON）',
-            render: (row) => <p className="max-w-xl truncate font-mono text-xs text-ink-400">{t(preview(row.value))}</p>,
+            render: (row) => <p className="max-w-xl truncate font-mono text-xs text-ink-400">{preview(row.value)}</p>,
           },
         ]}
         rows={items}

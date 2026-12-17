@@ -1,3 +1,4 @@
+import { portalTitle } from '../../lib/portalTitles'
 import { useMemo, useState } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { Button, EmptyState } from '../ui'
@@ -54,7 +55,7 @@ export function AnnotationDistribution({
   }, [organs, totalInstances])
 
   const maxCategory = categories.reduce((acc, item) => Math.max(acc, item.instances || 0), 0)
-  const title = !section?.title || section.title === '有效标注实例' ? '标注实例分布（配置统计）' : section.title
+  const title = portalTitle('annotations', section?.title)
 
   return (
     <section id="annotations" className="scroll-mt-16 border-b border-sand-300/70">

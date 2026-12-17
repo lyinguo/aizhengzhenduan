@@ -51,6 +51,7 @@ export interface CrudSectionProps<T extends CrudRow> {
   columns: DataColumn<T>[]
   fields: CrudField[]
   hasVisible?: boolean
+  visibilityLabel?: string
   rowLabel: (row: T) => string
   onChanged: () => void | Promise<void>
 }
@@ -133,6 +134,7 @@ export function CrudSection<T extends CrudRow>({
   columns,
   fields,
   hasVisible = false,
+  visibilityLabel,
   rowLabel,
   onChanged,
 }: CrudSectionProps<T>) {
@@ -294,21 +296,21 @@ export function CrudSection<T extends CrudRow>({
     }
     const visibleColumn: DataColumn<T> = {
       key: '__visible',
-      label: '可见',
-      className: 'w-20',
+      label: visibilityLabel || '可见',
+      className: visibilityLabel ? 'w-32' : 'w-20',
       render: (row) => (
         <div className="flex justify-end md:justify-start">
           <Switch
             checked={Boolean(row.visible)}
             disabled={busy}
-            label={t(`${rowLabel(row)} 是否在门户显示`)}
-            onChange={(next) => void patchRow(row, { visible: next }, next ? '已设为可见' : '已隐藏')}
+            label={visibilityLabel ? rowLabel(row) + ' · ' + t(visibilityLabel) : t(`${rowLabel(row)} 是否在门户显示`)}
+            onChange={(next) => void patchRow(row, { visible: next }, visibilityLabel ? '已保存' : next ? '已设为可见' : '已隐藏')}
           />
         </div>
       ),
     }
     return hasVisible ? [...columns, orderColumn, visibleColumn] : [...columns, orderColumn]
-  }, [busy, columns, hasVisible, rowLabel, rows])
+  }, [busy, columns, hasVisible, rowLabel, rows, visibilityLabel])
 
   const renderField = (field: CrudField) => {
     const value = values[field.name]

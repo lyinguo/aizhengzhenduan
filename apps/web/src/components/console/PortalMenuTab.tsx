@@ -12,8 +12,9 @@ const destinations = [
 type Row = { label: string; href: string; visible: boolean }
 const known = (href: string) => destinations.some(([target]) => target === href)
 
-export function PortalMenuTab({ initial, onChanged }: {
+export function PortalMenuTab({ initial, onChanged, onDirty }: {
   initial: Row[]
+  onDirty: (dirty: boolean) => void
   onChanged: () => Promise<void>
 }) {
   useI18n()
@@ -25,6 +26,7 @@ export function PortalMenuTab({ initial, onChanged }: {
   function update(next: Row[]) {
     setError('')
     setRows(next)
+    onDirty(JSON.stringify(next) !== JSON.stringify(initial))
   }
   function edit(index: number, change: Partial<Row>) {
     update(rows.map((row, i) => i === index ? { ...row, ...change } : row))
@@ -46,7 +48,7 @@ export function PortalMenuTab({ initial, onChanged }: {
     try {
       const saved = await api.put<{value: Row[]}>('/admin/portal/settings/nav', { value: rows })
       setRows(saved.value)
-      try { localStorage.setItem('portal-menu-updated', String(Date.now())) } catch { /* Private browsing. */ }
+      onDirty(false)
       pushToast('导航菜单已发布', 'success')
       await onChanged()
     } catch (err) {
@@ -57,10 +59,7 @@ export function PortalMenuTab({ initial, onChanged }: {
   }
 
   return <Card className="space-y-5">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="font-semibold">{t('导航菜单')}</h2>
-      <a className="text-sm text-pine-700 hover:underline" href="/" target="_blank" rel="noreferrer">{t('查看门户')} ↗</a>
-    </div>
+    <h2 className="font-semibold">{t('导航菜单')}</h2>
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl bg-sand-50 px-4 py-3 text-sm">
       <span className="text-xs text-ink-400">{t('菜单预览')}</span>
       {visible.map((row, i) => <span key={i} className="break-all font-medium">{row.label || '—'}</span>)}

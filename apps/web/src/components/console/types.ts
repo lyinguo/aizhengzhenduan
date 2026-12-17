@@ -120,6 +120,7 @@ export interface PortalRaw {
 }
 
 export interface PortalPayload {
+  demo_slides?: Array<{ slide_id: string; title: string; result_kinds: string[] }>
   settings: Record<string, unknown>
   raw: PortalRaw
 }
