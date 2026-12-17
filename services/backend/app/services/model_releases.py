@@ -73,9 +73,12 @@ def binding_for(db,kind,environment,lock=False):
     stmt=select(PortalModelBinding).where(PortalModelBinding.kind==kind,PortalModelBinding.environment==environment)
     return db.scalar(stmt.execution_options(populate_existing=True).with_for_update() if lock else stmt)
 
-def release_payload(db,row):
-    version=db.get(ModelVersion,row.model_version_id);model=db.get(MLModel,version.model_id) if version else None
-    name = db.scalar(select(TrainingRun.name).where(TrainingRun.id == version.training_run_id)) if version and version.training_run_id else None
+def release_payload(db,row,related=None):
+    if related is not None:
+        version,model,name = related
+    else:
+        version=db.get(ModelVersion,row.model_version_id);model=db.get(MLModel,version.model_id) if version else None
+        name = db.scalar(select(TrainingRun.name).where(TrainingRun.id == version.training_run_id)) if version and version.training_run_id else None
     return {'id':row.id,'kind':row.kind,'training_name':name,'model_version_id':row.model_version_id,'model_name':model.name if model else None,'version':version.version if version else None,'weights_sha256':version.weights_sha256 if version else None,'evaluation_id':row.evaluation_id,'environment':row.environment,'state':row.state,'previous_release_id':row.previous_release_id,'checks':{k:v for k,v in row.checks.items() if k!='preview'},'notes':row.notes,'created_by':row.created_by,'approved_by':row.approved_by,'created_at':str(row.created_at)}
 
 def stage(db,row):
@@ -218,7 +221,7 @@ def resolve_release_version(db,kind,environment='production',requested=None):
     version,_,_,_=release_requirements(db,row,False)
     return version.id,{'id':row.id,'environment':environment,'generation':binding.generation if binding else None,'weights_sha256':version.weights_sha256}
 
-def installed_options(db,kind):
+def installed_options(db,kind,*,registry=None,shared=None):
     """Configured, hash-verified weights are usable independently of training releases."""
     from app.services.runtime_registry import contracts,resource_status
     from app.core.config import get_settings
@@ -226,11 +229,16 @@ def installed_options(db,kind):
     if settings.research_models_enabled:
         for contract in contracts(settings):
             if contract['kind']!=kind:continue
-            model=db.scalar(select(MLModel).where(MLModel.key==contract['key']))
-            version=db.scalar(select(ModelVersion).where(ModelVersion.model_id==model.id,ModelVersion.version==contract['algorithm'])) if model else None
+            if registry is None:
+                model=db.scalar(select(MLModel).where(MLModel.key==contract['key']))
+                version=db.scalar(select(ModelVersion).where(ModelVersion.model_id==model.id,ModelVersion.version==contract['algorithm'])) if model else None
+            else:
+                model,version=registry.get((contract['key'],contract['algorithm']), (None,None))
             if not version or version.status=='archived' or version.weights_sha256!=contract['sha']:continue
             available,verification=resource_status(contract)
             if available:choices.append({'release_id':None,'model_version_id':version.id,'model_name':model.name,'version':version.version,'weights_sha256':contract['sha'],'state':'installed','origin':'installed','verification':verification,'license':contract['license']})
+    if shared is not None and "classifier" in shared:
+        return choices + [dict(v) for v in shared["classifier"]]
     if kind in {'tissue_semantic','tumor_heatmap'}:
         from app.services.inference import active_deployment
         deployment=active_deployment(db,device='cpu')
@@ -239,19 +247,50 @@ def installed_options(db,kind):
             actual_sha=sha(version.weights_path)
             if version.weights_sha256 and actual_sha!=version.weights_sha256:return choices
             model=db.get(MLModel,version.model_id)
+            # Only the verified deployment is shared.
             choices.append({'release_id':None,'model_version_id':version.id,'model_name':model.name,'version':version.version,'weights_sha256':actual_sha,'state':'installed','origin':'installed','verification':'weights-sha256' if version.weights_sha256 else 'configured-deployment-file-sha256','license':model.license})
+            if shared is not None:
+                shared["classifier"] = [choices[-1]]
     return choices
 
 
-def public_bindings(db,environment='portal_demo'):
+def binding_options(db):
+    """Reuse one verified installation snapshot per request, never across releases."""
+    from app.services.runtime_registry import contracts
+    from app.core.config import get_settings
+    settings = get_settings()
+    keys = {c["key"] for c in contracts(settings)} if settings.research_models_enabled else set()
+    registry = {(m.key,v.version):(m,v) for m,v in db.execute(
+        select(MLModel, ModelVersion).join(ModelVersion,ModelVersion.model_id==MLModel.id)
+        .where(MLModel.key.in_(keys)))} if keys else {}
+    kinds = sorted(SUPPORTED | {"virtual_shg","virtual_her2","nuclei_segmentation"})
+    shared = {}
+    return {kind:installed_options(db,kind,registry=registry,
+            shared=shared if kind in ("tumor_heatmap","tissue_semantic") else None) for kind in kinds}
+
+
+def public_bindings(db,environment='portal_demo',*,installed=None):
     items=[]
-    for kind in sorted(SUPPORTED|{'virtual_shg','virtual_her2','nuclei_segmentation'}):
-        binding=binding_for(db,kind,environment);release=db.get(ModelRelease,binding.release_id) if binding and binding.release_id else None
-        presets=installed_options(db,kind)
+    installed = binding_options(db) if installed is None else installed
+    bindings = {b.kind:b for b in db.scalars(select(PortalModelBinding).where(
+        PortalModelBinding.environment==environment))}
+    records = {}
+    for row,v,m in db.execute(select(ModelRelease,ModelVersion,MLModel)
+            .join(ModelVersion,ModelRelease.model_version_id==ModelVersion.id)
+            .join(MLModel,ModelVersion.model_id==MLModel.id)
+            .where(ModelRelease.environment==environment,ModelRelease.state.in_(["published","rolled_back"]))
+            .order_by(ModelRelease.created_at.desc(),ModelRelease.id.desc())):
+        records.setdefault(row.kind,[]).append((row,v,m))
+    for kind in sorted(installed):
+        binding=bindings.get(kind)
+        versions=records.get(kind,[])
+        release=next((row for row,_,_ in versions if binding and binding.release_id==row.id),None)
+        if binding and binding.release_id and not release:
+            release=db.get(ModelRelease,binding.release_id)
+        presets=installed[kind]
         choices=[]
         seen=set()
-        for id in db.scalars(select(ModelRelease.id).where(ModelRelease.kind==kind,ModelRelease.environment==environment,ModelRelease.state.in_(['published','rolled_back'])).order_by(ModelRelease.created_at.desc())):
-            row=db.get(ModelRelease,id);v=db.get(ModelVersion,row.model_version_id);m=db.get(MLModel,v.model_id)
+        for row,v,m in versions:
             if v.status!='archived' and v.id not in seen:
                 choices.append({'release_id':row.id,'model_version_id':v.id,'model_name':m.name,'version':v.version,'weights_sha256':v.weights_sha256,'state':row.state,'origin':'published'});seen.add(v.id)
         current=next((dict(x,release_id=release.id,state=release.state) for x in choices if release and x['model_version_id']==release.model_version_id),None)

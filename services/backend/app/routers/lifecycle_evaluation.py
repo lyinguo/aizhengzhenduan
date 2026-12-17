@@ -31,7 +31,18 @@ class Evaluate(BaseModel):
     device:str=Field(default='cpu',pattern='^(cpu|cuda)$')
 def evaluation_payload(row):return {'id':row.id,'model_version_id':row.model_version_id,'baseline_version_id':row.baseline_version_id,'dataset_revision_id':row.dataset_revision_id,'state':row.state,'policy':row.policy,'result':row.result,'error':row.error,'created_at':str(row.created_at),'finished_at':str(row.finished_at) if row.finished_at else None}
 @router.get('/evaluations')
-def listing(db:DB,user:Admin):
+def listing(db:DB,user:Admin,compact:bool=False):
+    if compact:
+        r = EvaluationRun
+        query = select(r.id, r.model_version_id, r.dataset_revision_id, r.state,
+                       r.created_at, r.policy, r.result['progress'].label('progress')
+                       ).order_by(r.created_at.desc(), r.id.desc()).limit(100)
+        items = [{**dict(row), "created_at":str(row.created_at),
+                  "result":{"progress":row.progress}} for row in db.execute(query).mappings()]
+        for item in items:
+            item.pop('progress')
+        items.sort(key=lambda x:(x["created_at"],int(x["policy"].get("request_sequence",0)),x["id"]),reverse=True)
+        return {"items":items}
     rows=list(db.scalars(select(EvaluationRun).order_by(EvaluationRun.created_at.desc(),EvaluationRun.id.desc()).limit(100)))
     rows.sort(key=lambda r:(r.created_at,int(r.policy.get('request_sequence',0)),r.id),reverse=True)
     return {'items':[evaluation_payload(r) for r in rows]}

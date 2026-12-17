@@ -46,10 +46,10 @@ const i18n={t:v=>v,useI18n:()=>({locale:'zh'})},ui=compile('apps/web/src/compone
 const {StaticRouter}=require(path.join(modules,'react-router-dom/server'))
 const scope={items:[],bindings:[{kind:model.kind,environment:'portal_demo',current:{model_name:'当前模型',version:'v1',weights_sha256:'raw-secret-hash',origin:'installed'}}],slides:[],models:[model],evaluations:[],loaded:true}
 let tab,slot
-const hooks={...React,useEffect:()=>{},useState:v=>[v===null&&++slot===1?scope:v==='current'?tab:v,()=>{}]}
+const hooks={...React,useEffect:()=>{},useState:initial=>{const v=typeof initial==='function'?initial():initial;return [v===null&&++slot===1?scope:v==='current'?tab:v,()=>{}]}}
 const Page=compile('apps/web/src/pages/console/ReleaseCenter.tsx',{
  '../../lib/evaluationSelection':compile('apps/web/src/lib/evaluationSelection.ts'),
- react:hooks,'../../lib/api':{},'../../components/ui':ui,'../../lib/i18n':i18n,
+ react:hooks,'../../lib/api':{api:{recent:()=>undefined}},'../../components/ui':ui,'../../lib/i18n':i18n,
  '../../lib/lifecycleState':compile('apps/web/src/lib/lifecycleState.ts'),
  '../../components/console/data-format':{},'../../lib/releaseSteps':steps,
  '../../lib/clinicalPresentation':compile('apps/web/src/lib/clinicalPresentation.ts')

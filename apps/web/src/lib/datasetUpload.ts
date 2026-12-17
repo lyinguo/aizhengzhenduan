@@ -1,4 +1,4 @@
-import { ApiError, apiUrl, tokenStore } from './api'
+import { api, ApiError, apiUrl, tokenStore } from './api'
 import { datasetValidationMessage } from './datasetInput'
 
 export function importDatasetFiles(files: File[], target: {dataset_id:string} | {draft:object}, update:(n:number)=>void) {
@@ -34,6 +34,7 @@ export function uploadDataset(path: string, form: FormData, update: (value: numb
     request.onload = () => {
       if (request.status === 401 && tokenStore.get() === token) tokenStore.clear()
       if (request.status >= 200 && request.status < 300 && request.response?.created) {
+        api?.invalidateTraining()
         resolve(request.response)
         return
       }

@@ -42,7 +42,7 @@ const EMPTY_FORM: UserForm = {
 export default function UsersPage() {
   useI18n()
   const formId = useId()
-  const [users, setUsers] = useState<AdminUser[]>([])
+  const [users, setUsers] = useState<AdminUser[]>(() => api.recent?.('/admin/users')?.items ?? [])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [query, setQuery] = useState('')
@@ -211,7 +211,7 @@ export default function UsersPage() {
             />
           </div>
           <p className="text-xs tabular-nums text-ink-400">
-            {t("共")}{t(filtered.length)} / {t(users.length)} {t("位用户")}</p>
+            {loading && !users.length ? null : <>{t("共")}{t(filtered.length)} / {t(users.length)} {t("位用户")}</>}</p>
         </div>
 
         {t(error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null)}

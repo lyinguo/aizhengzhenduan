@@ -33,7 +33,21 @@ def managed_cards(db: DB, user: Admin):
 
 @router.get('/releases')
 def listing(db:DB,user:Admin):
-    result = {'slides':[{'id':s.id,'title':title or s.name} for s,title in db.execute(service.release_preview.sources())],'items':[service.release_payload(db,db.get(ModelRelease,id)) for id in db.scalars(select(ModelRelease.id).order_by(ModelRelease.created_at.desc()).limit(200))],'bindings':service.public_bindings(db,'portal_demo')['items']+service.public_bindings(db,'production')['items']}
+    from app.models.entities import MLModel, TrainingRun
+    from sqlalchemy.orm import load_only
+    installed = service.binding_options(db)
+    query = (select(ModelRelease, ModelVersion, MLModel, TrainingRun.name)
+             .outerjoin(ModelVersion,ModelVersion.id==ModelRelease.model_version_id)
+             .outerjoin(MLModel,MLModel.id==ModelVersion.model_id)
+             .outerjoin(TrainingRun,TrainingRun.id==ModelVersion.training_run_id)
+             .options(load_only(ModelVersion.version,ModelVersion.weights_sha256),load_only(MLModel.name))
+             .order_by(ModelRelease.created_at.desc()).limit(200))
+    result = {
+        'slides':[{'id':s.id,'title':title or s.name} for s,title in db.execute(service.release_preview.sources())],
+        'items':[service.release_payload(db,row,(v,m,name)) for row,v,m,name in db.execute(query)],
+        'bindings':[binding for env in ('portal_demo','production')
+                    for binding in service.public_bindings(db,env,installed=installed)['items']],
+    }
     from app.services.model_editions import version_identities
     # Enrich the authenticated release history only, never the anonymous bindings.
     entries = result["items"] + [b["current"] for b in result["bindings"] if b["current"]]

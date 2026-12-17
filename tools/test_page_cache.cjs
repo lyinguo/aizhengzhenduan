@@ -87,7 +87,22 @@ async function test() {
   await load('1');await load('2');await load('1');await load('3')
   assert.equal(cache.thumbnailCache.peek('2'),undefined,'evict least recently used')
   assert.equal(cache.thumbnailCache.peek('1'),'1')
+  const client = compile('lib/api', {'./pageCache':cache}, {
+    FormData,Blob,ArrayBuffer,URLSearchParams,localStorage:{getItem:()=>'test-user'},
+    fetch:async url=>Response.json({url,items:[++downloads]})}).api
+  const versionsUrl='/lifecycle/version-history?compact=true'
+  const fresh=await client.get(versionsUrl)
+  assert.equal(client.recent(versionsUrl),fresh)
+  assert.notEqual(await client.get(versionsUrl),fresh,'visits must revalidate')
+  const stats='/projects/a/slides/s/statistics'
+  const body={job_ids:['job'],scope:{type:'whole_slide'}}
+  const result=await client.post(stats,body)
+  assert.equal(await client.post(stats,body),result)
+  assert.notEqual(await client.post(stats,{...body,scope:{type:'roi'}}),result)
+  await client.post('/lifecycle/evaluations',{})
+  assert.equal(client.recent(versionsUrl),undefined)
   events.pagehide()
+  assert.notEqual(await client.post(stats,body),result)
   assert.equal(cache.thumbnailCache.peek('1'),undefined)
   console.log('PASS: portal revalidation, fresh jobs, viewer reuse, filters, errors, logout races, eviction')
 }

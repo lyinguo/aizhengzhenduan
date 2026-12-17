@@ -34,7 +34,7 @@ const rows=[{id:'passed',model_version_id:'custom-v1',state:'passed',result:{met
 function view(file,location,state,params={}){
  let i=0
  const component=compile('apps/web/src/pages/console/'+file+'.tsx',{
-  ...helpers,react:{...React,useEffect:()=>{},useState:v=>[state[i++]??v,()=>{}]},'react-router-dom':{...router,useParams:()=>params,
+  ...helpers,react:{...React,useEffect:()=>{},useState:initial=>{const v=typeof initial==='function'?initial():initial;return [state[i++]??v,()=>{}]}},'react-router-dom':{...router,useParams:()=>params,
     Navigate:({to,replace})=>React.createElement('a',{href:to,'data-replace':replace})},
   '../../lib/api':{api:{trainingSnapshot:()=>undefined}},'../../lib/i18n':i18n,'../../lib/releaseSteps':steps,
   '../../components/portal/ModelShowcase': {ModelShowcase:()=>React.createElement('div',null,'model-cards')},

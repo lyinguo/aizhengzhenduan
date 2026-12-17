@@ -47,7 +47,10 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
   const demo = environment === 'portal_demo'
   const envName = t(demo ? '门户演示' : '正式部署')
   const [tab, setTab] = useState(requested ? 'apply' : 'current')
-  const [data, setData] = useState<any>(null)
+  const [data, setData] = useState<any>(() => {
+    const cached = api.recent?.('/lifecycle/releases')
+    return cached ? {...cached,models:[],evaluations:[],loaded:false} : null
+  })
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -73,7 +76,7 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
   useEffect(() => {
     if (tab !== 'apply' || !data || data.loaded) return
     let active = true
-    void Promise.all([api.get<any>('/lifecycle/catalog'), api.get<any>('/lifecycle/evaluations')])
+    void Promise.all([api.get<any>('/lifecycle/catalog'), api.get<any>('/lifecycle/evaluations?compact=true')])
       .then(([models, evaluations]) => {
         if (active) setData({ ...data, models: models.items, evaluations: evaluations.items, loaded: true })
       })

@@ -67,10 +67,10 @@ class DiseaseTags(BaseModel):
 
 
 @router.get("/version-history")
-def version_history(db: DB, user: Admin):
+def version_history(db: DB, user: Admin, compact: bool = False, edition_id: str | None = None):
     model_editions.index_existing(db)
     db.commit()
-    return {"items": model_editions.history(db)}
+    return {"items": model_editions.history(db, compact=compact, edition_id=edition_id)}
 
 
 @router.patch("/versions/{id}/disease-tags")

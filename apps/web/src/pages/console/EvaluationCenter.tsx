@@ -29,7 +29,7 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
   const [datasetsReady, setDatasetsReady] = useState(false)
   const [models, setModels] = useState<any[]>([]),
     [datasets, setDatasets] = useState<any[]>([]),
-    [rows, setRows] = useState<any[]>([]),
+    [rows, setRows] = useState<any[]>(() => evaluationId ? [] : api.recent?.('/lifecycle/evaluations?compact=true')?.items ?? []),
     [error, setError] = useState<unknown>(null),
     [busy, setBusy] = useState(false)
   const [selected, setSelected] = useState<string>()
@@ -49,16 +49,17 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
   const [deviceChoice, setDeviceChoice] = useState('')
   const [devices, setDevices] = useState<Record<string, {available:boolean}>>({})
   const device = deviceChoice || (devices.cuda?.available ? 'cuda' : devices.cpu?.available ? 'cpu' : '')
-  const load = async () => setRows((await api.get<any>('/lifecycle/evaluations')).items)
+  const load = async () => setRows((await api.get<any>('/lifecycle/evaluations?compact=true')).items)
   const [creating, setCreating] = useState(false)
-  const [loaded, setLoaded] = useState(false)
-  const [editions, setEditions] = useState<Version[]>([])
+  const [loaded, setLoaded] = useState(() => !evaluationId && !!api.recent?.('/lifecycle/evaluations?compact=true'))
+  const [editions, setEditions] = useState<Version[]>(() =>
+    api.recent?.('/lifecycle/version-history?compact=true')?.items.filter((v:Edition) => v.version_id) ?? [])
   const [activeVersions, setActiveVersions] = useState<string[]>([])
   const [refreshing, setRefreshing] = useState(false)
   const [retry, setRetry] = useState(0)
   const form = !evaluationId && (creating || !!search.get('version') || !!kind || !!modelId)
   const loadEditions = async () => {
-    const { items } = await api.get<{ items: Edition[] }>('/lifecycle/version-history')
+    const { items } = await api.get<{ items: Edition[] }>('/lifecycle/version-history?compact=true')
     setEditions(items.filter((item): item is Version => !!item.version_id))
   }
   useEffect(() => {

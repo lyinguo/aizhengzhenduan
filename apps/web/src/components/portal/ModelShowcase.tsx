@@ -137,7 +137,7 @@ export function ModelShowcase({ manage = false }: { manage?: boolean }) {
   useI18n()
   const endpoint = manage ? '/lifecycle/model-cards' : '/portal/model-cards'
   const [items, setItems] = useState<ModelCard[] | null>(() => {
-    const cached = manage ? null : api.snapshot<{items: ModelCard[]}>('/portal/model-cards')
+    const cached = manage ? api.recent?.<{items:ModelCard[]}>(endpoint) : api.snapshot<{items: ModelCard[]}>('/portal/model-cards')
     return cached ? orderedCards(cached) : null
   })
   const [error, setError] = useState<unknown>(null)

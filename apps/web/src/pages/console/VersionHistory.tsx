@@ -223,6 +223,20 @@ function VersionRow({ row, taskKind, base, parent, same, tags, busy, checkedDige
   check: (id: string) => Promise<void>
   archive: (row: Edition) => Promise<void>
 }) {
+  const [full,setFull] = useState<Edition>()
+  const [failure,setFailure] = useState<unknown>()
+  const [fetching,setFetching] = useState(false)
+  const readDetails = async () => {
+    if (fetching) return
+    setFetching(true)
+    setFailure(null)
+    try {
+      const data = await api.get<{items:Edition[]}>('/lifecycle/version-history', {edition_id:row.id})
+      if (!data.items[0]) throw new Error(t('模型版本未登记'))
+      setFull(data.items[0])
+    } catch (err) { setFailure(err) }
+    finally { setFetching(false) }
+  }
   return (
     <article className="border-t border-sand-200">
       <details className="text-xs">
@@ -301,12 +315,15 @@ function VersionRow({ row, taskKind, base, parent, same, tags, busy, checkedDige
             <p>{t('创建时间')} · {new Date(row.created_at).toLocaleString()}</p>
             <Scores row={row} />
           </div>
-          <details className="mt-3 space-y-2 break-all text-ink-500">
+          <details className="mt-3 space-y-2 break-all text-ink-500" onToggle={event=>{
+            if (event.currentTarget.open) void readDetails()
+          }}>
           <summary className="cursor-pointer">{t('模型技术信息')}</summary>
           <p>{t('原始模型名称')} · <span translate="no">{row.model_name}</span></p>
           {row.original && <p>{t('原始版本名')} · <span translate="no">{row.original}</span></p>}
           <p>{row.weights_path || t('暂无本地权重路径')}</p>
           <p className="break-all">SHA-256 · {row.weights_sha256 || '—'}</p>
+          {failure ? <ErrorNotice error={failure} onRetry={readDetails} /> : fetching || full?.id !== row.id ? t('加载中…') :
           <pre className="mt-2 max-h-72 overflow-auto rounded bg-sand-50 p-3">
             {JSON.stringify(
               {
@@ -314,12 +331,12 @@ function VersionRow({ row, taskKind, base, parent, same, tags, busy, checkedDige
                 base_version_id: row.base_version_id,
                 dataset_revision_id: row.revision_id,
                 training: row.config,
-                metrics: row.metrics,
+                metrics: full.metrics,
               },
               null,
               2,
             )}
-          </pre>
+          </pre>}
           </details>
         </div>
       </details>
@@ -337,7 +354,7 @@ export default function VersionHistory() {
   const model = query.get('model_id') || ''
   const requested = query.get('kind') || ''
   const [tag, setTag] = useState('')
-  const [rows, setRows] = useState<Edition[] | null>(null)
+  const [rows, setRows] = useState<Edition[] | null>(() => api.recent?.('/lifecycle/version-history?compact=true')?.items ?? null)
   const [error, setError] = useState<unknown>()
   const [busy, setBusy] = useState(false)
   const [verified, setVerified] = useState<Record<string, string>>({})
@@ -356,7 +373,7 @@ export default function VersionHistory() {
   const seq = useRef(0)
   const load = useCallback(async () => {
     const call = ++seq.current
-    const data = await api.get<{ items: Edition[] }>('/lifecycle/version-history')
+    const data = await api.get<{ items: Edition[] }>('/lifecycle/version-history?compact=true')
     if (call === seq.current) {
       setRows(data.items)
       setError(undefined)

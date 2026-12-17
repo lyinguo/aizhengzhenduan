@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
-import { apiFetch, ApiError } from '../../lib/api'
+import { api, apiFetch, ApiError } from '../../lib/api'
 import { readCms } from '../../lib/cmsRead'
 import { Button, EmptyState, ErrorNotice, Spinner, Tabs, type TabItem } from '../../components/ui'
 import { ConsolePageHeader } from '../../components/console/ConsolePageHeader'
@@ -39,7 +39,7 @@ const TABS = [
 
 export default function CmsPage() {
   useI18n()
-  const [data, setData] = useState<PortalPayload | null>(null)
+  const [data, setData] = useState<PortalPayload | null>(() => api.recent?.('/admin/portal') ?? null)
   const [kinds, setKinds] = useState<{ kind: string; label: string }[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)

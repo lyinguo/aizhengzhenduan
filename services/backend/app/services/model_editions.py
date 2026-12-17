@@ -188,7 +188,7 @@ def run_identities(db, runs):
     return result
 
 
-def history(db):
+def history(db, *, compact=False, edition_id=None):
     families = model_families(db)
     # Avoid loading dataset manifests, image data and unbounded logs into the list.
     # One checkpoint can serve more than one card. Keep the exact version bindings.
@@ -207,6 +207,8 @@ def history(db):
              .outerjoin(ModelVersion, ModelVersion.id == ModelEdition.version_id)
              .outerjoin(TrainingRun, TrainingRun.id == ModelEdition.run_id)
              .order_by(MLModel.name, ModelEdition.model_id, ModelEdition.ordinal.desc()))
+    if edition_id:
+        query = query.where(ModelEdition.id == edition_id)
     rows = []
     for item, name, kind, version, run in db.execute(query.options(defer(TrainingRun.logs), defer(TrainingRun.history_json))):
         params = (version.params_json or {}) if version else {}
@@ -214,6 +216,12 @@ def history(db):
         dataset = version.dataset_id if version else run.dataset_id if run else None
         revision = params.get("dataset_revision_id") or config.get("dataset_revision_id")
         metrics = (version.metrics_json or {}) if version else (run.metrics_json or {}) if run else {}
+        if compact:
+            report = metrics.get('independent_evaluation') or {}
+            scores = report.get('metrics') or metrics.get('validation') or metrics
+            summary = {k:v for k,v in scores.items() if isinstance(v,(float,int))}
+            metrics = ({'independent_evaluation':{'metrics':summary}} if report.get('metrics')
+                       else {'validation':summary} if metrics.get('validation') else summary)
         bindings = presets.get(item.version_id, {})
         task_kind = params.get("lifecycle_kind") or config.get("task_kind") or kind
         local = bindings.get(task_kind) or next(iter(bindings.values()), None)

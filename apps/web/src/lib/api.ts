@@ -3,7 +3,7 @@
  * 后端错误格式：{"error": {"code", "message", "request_id", "details"}}
  */
 
-import { clearPageCaches, jsonSize, portalCache, resultCache, trainingCache } from './pageCache'
+import { consoleCache, clearPageCaches, jsonSize, portalCache, resultCache, trainingCache } from './pageCache'
 
 export const API_BASE: string = (import.meta.env.VITE_API_BASE as string) || '/api/v1'
 
@@ -124,7 +124,10 @@ function connectionError(status: number, read: boolean): ApiError {
 
 export async function apiFetch<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
   const { body, query, raw, headers, retryRead = true, ...rest } = options
-  const url = `${API_BASE}${path}${buildQuery(query)}`
+  const key = path + buildQuery(query)
+  const url = API_BASE + key
+  const generation = consoleCache?.epoch
+  const immutable = resultCache?.epoch
   const isRawBody =
     body instanceof FormData ||
     body instanceof Blob ||
@@ -145,6 +148,15 @@ export async function apiFetch<T = unknown>(path: string, options: RequestOption
     init.body = isRawBody ? (body as BodyInit) : JSON.stringify(body)
   }
   const read = (init.method || 'GET').toUpperCase() === 'GET'
+  // Only statistics of explicit, completed jobs are immutable. Include the
+  // complete selection (project, slide, job ids and ROI geometry) in the key.
+  const stats = token && init.method === 'POST' && /^\/projects\/[^/]+\/slides\/[^/]+\/statistics$/.test(path)
+    && (body as {job_ids?:string[]})?.job_ids?.length ? key + JSON.stringify(body) : ''
+  if (stats) {
+    init.signal?.throwIfAborted()
+    const saved = resultCache?.peek<T>(stats)
+    if (saved !== undefined) return saved
+  }
   const safeToRetry = read && body === undefined && !raw && retryRead
   const showRetry = read || path === '/auth/login'
   let response: Response
@@ -183,18 +195,36 @@ export async function apiFetch<T = unknown>(path: string, options: RequestOption
     }
     throw new ApiError(response.status, { code: 'HTTP_ERROR', message: response.statusText })
   }
+  // Snapshots speed up a return visit. A fresh authorized GET still runs.
+  if (!read && !path.endsWith('/statistics') && path !== '/translations') consoleCache?.clear()
   if (raw) return response as unknown as T
   if (response.status === 204) return undefined as T
   const contentType = response.headers.get('content-type') || ''
-  if (contentType.includes('application/json')) return (await response.json()) as T
+  if (contentType.includes('application/json')) {
+    const data = await response.json()
+    if (stats && data?.items?.length && tokenStore.get() === token && !init.signal?.aborted && immutable === resultCache?.epoch)
+      resultCache?.remember(stats,data,jsonSize(data))
+    if (read && token && generation === consoleCache?.epoch && token === tokenStore.get() &&
+        (listPaths.has(key) || key.startsWith('/notifications/tasks?') ||
+         /^\/projects\/[^/]+\/slides\?/.test(key))) {
+      consoleCache?.remember(key, data, jsonSize(data))
+    }
+    return data as T
+  }
   return (await response.text()) as unknown as T
 }
 
+const listPaths = new Set(['/admin/portal','/admin/users','/projects','/lifecycle/datasets?compact=true',
+  '/lifecycle/categories','/lifecycle/model-cards','/lifecycle/releases',
+  '/lifecycle/version-history?compact=true','/lifecycle/evaluations?compact=true'])
+
 export const api = {
+  recent: <T = any,>(path: string, query?: Record<string, QueryValue>) =>
+    consoleCache?.peek<T>(path + buildQuery(query)),
   trainingSnapshot: (path: string) => trainingCache.peek<any>(path),
   trainingRead: <T = any,>(path: string, refresh = true) =>
     trainingCache.load<T>(path, () => apiFetch<T>(path), jsonSize, refresh),
-  invalidateTraining: () => trainingCache.clear(),
+  invalidateTraining: () => { trainingCache.clear(); consoleCache?.clear() },
   snapshot: <T,>(path: '/portal' | '/portal/model-cards') => portalCache.peek<T>(path),
   get: <T = unknown>(path: string, query?: Record<string, QueryValue>) => {
     const load = () => apiFetch<T>(path, { method: 'GET', query })

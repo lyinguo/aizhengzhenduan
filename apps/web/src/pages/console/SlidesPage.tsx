@@ -45,10 +45,13 @@ export default function SlidesPage() {
   useI18n()
   const navigate = useNavigate()
   const [search]=useSearchParams()
-  const [projects, setProjects] = useState<ProjectItem[]>([])
-  const [projectId, setProjectId] = useState('')
   const requestedProject = search.get('project')
+  const initialProject = (items: ProjectItem[]) => items.find(p => p.id === requestedProject)
+    ?? items.find(p => p.slide_count > 0) ?? items[0]
+  const [projects, setProjects] = useState<ProjectItem[]>(() => api.recent?.('/projects')?.items ?? [])
+  const [projectId, setProjectId] = useState(() => initialProject(projects)?.id ?? '')
   const latestRequest = useRef(0)
+  const selection = useRef('')
   const [projectsError, setProjectsError] = useState<unknown>(null)
   const [keyword, setKeyword] = useState('')
   const [appliedKeyword, setAppliedKeyword] = useState('')
@@ -63,15 +66,13 @@ export default function SlidesPage() {
 
   useEffect(() => {
     let active = true
+    selection.current = ''
     api
       .get<{ items: ProjectItem[] }>('/projects')
       .then((res) => {
         if (!active) return
         setProjects(res.items)
-        const initial = res.items.find(p => p.id === requestedProject)
-          ?? res.items.find(p => p.slide_count > 0)
-          ?? res.items[0]
-        setProjectId(initial?.id ?? '')
+        setProjectId(res.items.find(p => p.id === selection.current)?.id ?? initialProject(res.items)?.id ?? '')
       })
       .catch((err) => { if (active) setProjectsError(err) })
     return () => { active = false }
@@ -81,12 +82,16 @@ export default function SlidesPage() {
     async (silent = false) => {
       const request = ++latestRequest.current
       if (!projectId) {
+        setData(null)
         setLoading(false)
         return
       }
       if (!silent) {
-        setData(null)
-        setLoading(true)
+        const cached = api.recent?.<SlideListResponse>(`/projects/${projectId}/slides`, {
+          q: appliedKeyword || undefined, state: stateFilter || undefined, limit: LIMIT, offset,
+        })
+        setData(cached ?? null)
+        setLoading(!cached)
         setError(null)
       }
       try {
@@ -202,6 +207,7 @@ export default function SlidesPage() {
             <Select
               value={projectId}
               onChange={(event) => {
+                selection.current = event.target.value
                 setProjectId(event.target.value)
                 clearFilters()
               }}

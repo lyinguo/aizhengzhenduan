@@ -32,6 +32,22 @@ def ready(tmp_path,monkeypatch,*,with_license=True):
  evaluation.process_evaluation(eid)
  return sessions,version,eid
 
+def test_compact_lists_preserve_details(tmp_path,monkeypatch):
+ from app.routers import lifecycle_evaluation as evaluations
+ from app.services import model_editions
+ sessions,vid,eid=ready(tmp_path,monkeypatch)
+ user=SimpleNamespace(id='admin')
+ with sessions() as db:
+  record=evaluations.listing(db,user,compact=True)['items'][0]
+  assert record['id']==eid and set(record['result'])=={'progress'}
+  assert 'metrics' in evaluations.listing(db,user)['items'][0]['result']
+  model_editions.index_existing(db)
+  entry=next(r for r in model_editions.history(db,compact=True) if r['version_id']==vid)
+  detail,=model_editions.history(db,edition_id=entry['id'])
+  assert detail['version_id']==vid and detail['metrics']
+  created=routes.create(routes.ReleaseCreate(kind='tissue_semantic',model_version_id=vid,evaluation_id=eid),db,user)
+  assert [r['id'] for r in routes.listing(db,user)['items']]==[created['id']]
+
 def test_review_real_smoke_atomic_publication_environment_and_rollback(tmp_path,monkeypatch):
  sessions,vid,eid=ready(tmp_path,monkeypatch);user=SimpleNamespace(id='admin')
  with sessions() as db:

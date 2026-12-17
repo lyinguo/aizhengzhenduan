@@ -22,13 +22,13 @@ function DatasetList() {
   const navigate = useNavigate()
   const [files, setFiles] = useState<File[]>([])
   const [progress, setProgress] = useState<number>()
-  const [items, setItems] = useState<any[]>([]),
-    [categories, setCategories] = useState<any[]>([])
+  const [items, setItems] = useState<any[]>(() => api.recent?.('/lifecycle/datasets?compact=true')?.items ?? []),
+    [categories, setCategories] = useState<any[]>(() => api.recent?.('/lifecycle/categories')?.items ?? [])
   const [params, setParams] = useSearchParams()
   const creating = params.get('new') === '1'
   const requestedKind = creating ? params.get('kind') : null
   const setCreating = (open: boolean) => setParams(open ? { new: '1' } : {}, { replace: true })
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => !api.recent?.('/lifecycle/datasets?compact=true'))
   const [error, setError] = useState<unknown>(null),
     [busy, setBusy] = useState(false)
   const [name, setName] = useState(''),

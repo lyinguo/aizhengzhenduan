@@ -92,7 +92,7 @@ export default function JobsPage() {
   if (project) query.set('project', project)
   if (pinned) query.set('job_id', pinned)
   const url = '/notifications/tasks?' + query
-  const data = result?.url === url ? result.data : undefined
+  const data = result?.url === url ? result.data : api.recent?.<Page>(url)
   const counts = data?.counts || {}
   const total = Object.values(counts).reduce((sum, n) => sum + n, 0)
   const update = (key: string, value: string) => {
