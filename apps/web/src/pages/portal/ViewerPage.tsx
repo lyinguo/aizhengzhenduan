@@ -5,7 +5,7 @@ import { useIdentity } from '../../components/SessionGate'
  * - 项目模式：/console/viewer?project=<pid>&slide=<sid>（需要登录，可发起分析、保存标注、导出产物）
  * 两种模式共用同一套 UI，仅数据源实现不同（见 src/viewer/sources.ts）。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { PanelRightOpen } from 'lucide-react'
 import { api, ApiError } from '../../lib/api'
@@ -223,6 +223,17 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
   const fullscreen = useViewerFullscreen()
   const coverage = savedResultCoverage(result, slide)
   const pinnedPartial = Boolean(isProject && requestedJob && coverage?.partial)
+  // The viewer stays mounted across tabs. Removing the overlay clip alone
+  // leaves the camera zoomed in on the previous ROI.
+  const localView = Boolean(roi || pinnedPartial)
+  const wasLocal = useRef(false)
+  useLayoutEffect(() => {
+    if (wasLocal.current && !localView) {
+      apiRef.current?.goHome()
+      setLocated(null)
+    }
+    wasLocal.current = localView
+  }, [localView])
   const clearScope = useCallback(() => {
     setRoi(null)
     if (!pinnedPartial) return
@@ -230,7 +241,6 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
     next.delete('analysis_job')
     if (activeModel) next.set('model', activeModel.key)
     navigate({search:'?' + next.toString(), hash: location.hash}, {replace:true})
-    apiRef.current?.goHome()
   }, [pinnedPartial, setRoi, searchParams, activeModel, navigate, location.hash])
   useEffect(() => {
     if (!located) return
@@ -294,7 +304,7 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
   )
 
   // 切换切片时重置视图状态
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isProject) return
     setSelections([null])
     setRoiTool(false)
@@ -671,6 +681,8 @@ function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: D
       onFitRoi={() => roi && apiRef.current?.fitRect(roi)}
       onLocateEvidence={(geometry, kind) => {
         const target = models.find((item) => item.kind === kind)
+        // An explicit evidence location wins over the default whole-slide camera.
+        if (target && target.kind !== activeModel?.kind) wasLocal.current = false
         if (target) handleModelSelect(target.key)
         apiRef.current?.fitRect({ x: geometry.min_x, y: geometry.min_y,
           width: geometry.max_x - geometry.min_x, height: geometry.max_y - geometry.min_y })
