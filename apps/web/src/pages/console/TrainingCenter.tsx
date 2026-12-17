@@ -462,7 +462,7 @@ export default function TrainingCenter() {
             </div>
           ) : null)}
           {!trainable.length && (
-            <Link className="block text-pine-700" to={'/console/catalog?kind=' + encodeURIComponent(kind)}>
+            <Link className="block text-pine-700" to={'/console/catalog?view=maintenance&kind=' + encodeURIComponent(kind)}>
               {t('本类别暂不可训练，查看模型要求')}
             </Link>
           )}

@@ -504,6 +504,12 @@ export default function VersionHistory() {
               {other.map(renderGroup)}
             </details>
           )}
+          {!model && coreKinds.includes(kind) && (
+            <Link className="inline-block text-xs text-ink-500 hover:text-pine-700"
+              to={'/console/catalog?view=maintenance&kind=' + encodeURIComponent(kind)}>
+              {t('模型维护')}
+            </Link>
+          )}
           {unmapped.length > 0 && (
             <details className="text-sm text-ink-500">
               <summary className="cursor-pointer">{t('未分类模型')}</summary>

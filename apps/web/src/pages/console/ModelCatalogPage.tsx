@@ -13,9 +13,9 @@ export default function ModelCatalogPage() {
   const { modelId } = useParams()
   const [search] = useSearchParams()
   const requestedKind = search.get('kind') || ''
-  const requested = !!modelId || !!requestedKind
-  const [expanded, setExpanded] = useState(requested)
-  useEffect(() => { setExpanded(requested) }, [modelId, requestedKind, requested])
+  const maintenance = !!modelId || search.get('view') === 'maintenance'
+  const versions = '/console/model-versions' + (modelId ? '?model_id=' + encodeURIComponent(modelId)
+    : requestedKind ? '?kind=' + encodeURIComponent(requestedKind) : '')
   // Older bookmarks used the technical registry as a second version browser.
   if (!modelId && search.get('view') === 'all') {
     const filters = new URLSearchParams(search)
@@ -25,16 +25,15 @@ export default function ModelCatalogPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">{t('预置模型库')}</h1>
+        <h1 className="text-2xl font-semibold">{t(maintenance ? '模型维护' : '预置模型库')}</h1>
         <Link className="rounded-lg border border-sand-300 bg-white px-3 py-2 text-sm font-medium text-pine-700 hover:border-pine-600"
-          to="/console/model-versions">{t('模型版本管理')}</Link>
+          to={versions}>{t('模型版本管理')}</Link>
       </div>
-      <ModelShowcase manage />
-      <details open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}
-        className="rounded-xl border border-sand-300 bg-white p-4">
-        <summary className="cursor-pointer text-sm font-medium text-pine-700">{t('模型登记与技术检查')}</summary>
-        {expanded && <CatalogRecords key={modelId} modelId={modelId} requestedKind={requestedKind} />}
-      </details>
+      {maintenance ? (
+        <Card>
+          <CatalogRecords key={modelId || requestedKind} modelId={modelId} requestedKind={requestedKind} />
+        </Card>
+      ) : <ModelShowcase manage />}
     </div>
   )
 }
@@ -97,6 +96,7 @@ function CatalogRecords({ modelId, requestedKind }: { modelId?: string; requeste
         <details>
           <summary className="cursor-pointer text-sm text-pine-700">{t('从预置架构创建模型')}</summary>
           <Card className="space-y-3">
+            <p className="text-xs text-ink-500">{t('仅登记模型名称和架构，不会生成权重或开始训练。')}</p>
             <div className="flex flex-wrap gap-3">
               <input
                 aria-label={t('新模型名称')}
@@ -143,7 +143,7 @@ function CatalogRecords({ modelId, requestedKind }: { modelId?: string; requeste
           aria-label={t('筛选功能类别')}
           value={selectedGroup}
           onChange={(e) => {
-            setSearch({ kind: e.target.value }, { replace: true })
+            setSearch({ view: 'maintenance', kind: e.target.value }, { replace: true })
             setKind(e.target.value)
           }}
         >
