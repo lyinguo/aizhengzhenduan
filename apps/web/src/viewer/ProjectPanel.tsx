@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { Play, Package, RefreshCw } from 'lucide-react'
 import { Button, Field, Select, Spinner } from '../components/ui'
-import { streamingGrid, stainPreview, directGrid, classifierGrid, partitionLines, lungGrid, analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
+import { streamingGrid, directRecommendation, stainPreview, directGrid, classifierGrid, partitionLines, lungGrid, analysisBody, analysisIssue, analysisRegion, analysisStatus, canCancelAnalysis, isAnalysisBusy, requestedAnalysisVersion, analysisVersions } from './analysisRequest'
 import { savedResultCoverage, savedResultLabel } from './overlayGeometry'
 import type { JobBrief, JobCreate, JobKindItem, JobResult, RoiRect, ViewerSlide } from './types'
 import { clinicalTask, modelCategory, modelLabel, phasePercent, progressText } from '../lib/clinicalPresentation'
@@ -86,9 +86,16 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
   const her2 = kind === 'virtual_her2'
   const singleInput = partitioned && (classifier || nuclei || her2)
   const base = streamLayout || classifierGrid(slide, selected?.patch_size_level0)
-  const layout = classifier || nuclei
-    ? {...base, recommended: Math.min(65536, base.maximum, base.cols*base.rows), maximum: Math.min(65536,base.maximum)}
-    : base
+  const limit = current?.suggested_limit
+  const maxDirect = Math.min(65536,base.maximum)
+  const targetEdge = nuclei ? base.ds : Math.max(selected?.patch_size_level0 || 0, selected?.input_size || 224)
+  const normal = classifier || nuclei
+    ? directRecommendation(slide.width, slide.height, targetEdge, maxDirect)
+    : base.recommended
+  const suggested = !limit || limit >= normal ? normal : nuclei
+    ? directRecommendation(slide.width, slide.height, targetEdge, limit)
+    : limit
+  const layout = {...base, recommended:suggested, maximum:classifier || nuclei ? maxDirect : base.maximum}
   const [customCount, setCustomCount] = useState<string | null>(null)
   const [preview, setPreview] = useState<'closed' | 'open' | 'failed'>('closed')
   useEffect(() => { setCustomCount(null); setPreview('closed') }, [kind, slide.id, selected?.model_version_id, result?.job_id])
@@ -210,9 +217,10 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
       <button type="button" className="text-pine-700 underline" disabled={busy}
         onClick={()=>{ setCustomCount(String(layout.recommended)); setDynamic(false) }}>{t('使用推荐值')} · {number(layout.recommended)} {t('片')}</button>
       <span className={invalid ? 'text-coral-600' : 'text-ink-500'}>1 – {number(maxCount)} {t('片')}</span>
-      {!invalid && count <= 4096 && <details className="text-pine-700" open={preview !== 'closed'}
+      {!invalid && <details className="text-pine-700" open={preview !== 'closed'}
         onToggle={event => setPreview(event.currentTarget.open ? 'open' : 'closed')}>
         <summary className="cursor-pointer">{t('分片预览')}</summary>
+        {count > 4096 && <p>{t('简略网格，仅显示部分分界线')} · {number(count)} {t('片')}</p>}
         {preview !== 'closed' && (!thumbnailUrl || preview === 'failed' ? <div className="mt-2" role="status">
           {t('切片缩略图加载失败')}
           {thumbnailUrl && <button type="button" className="ml-2 underline" onClick={() => setPreview('open')}>{t('重试')}</button>}
@@ -223,6 +231,8 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
           <path d={partitionLines(localGrid || stain?.preview || layout,count)} fill="none" stroke="currentColor" strokeWidth={1} vectorEffect="non-scaling-stroke"/>
         </svg>)}
       </details>}
+      {!live && limit === 0 && <p className="text-amber-800">{t('可用空间不足，提交后可能排队。')}</p>}
+      {!live && suggested < normal && <p className="text-amber-800">{t('推荐值已按可用空间调整，细节请用选区复核。')}</p>}
       {stain ? <div className="w-full" aria-live="polite">
         {legacyStain ? <p>{t('旧任务沿用滑窗识别')}</p> : stain.fits &&
           <p className="font-medium">{count} {t('片')} · {t('每片整图推理一次')}</p>}

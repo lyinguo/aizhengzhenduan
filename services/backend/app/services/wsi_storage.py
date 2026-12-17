@@ -10,6 +10,42 @@ from app.core.config import get_settings
 from app.core.db import SessionLocal
 from app.models.entities import Job, ArtifactSet, StorageGate
 
+
+def recommendation_budget(db, settings):
+    """Cheap conservative snapshot. The locked admission check remains authoritative."""
+    try:
+        free = shutil.disk_usage(settings.results_path).free
+    except OSError:
+        return None
+    # Avoid walking potentially millions of result files just to open the viewer.
+    active = db.scalars(select(Job.input_json).where(Job.state.in_(ACTIVE)))
+    reserved = sum(int(((payload or {}).get("streaming_plan") or {}).get("estimated_disk_bytes", 0))
+                   for payload in active)
+    return max(0, free - settings.wsi_streaming_disk_reserve_bytes - reserved)
+
+
+def stain_recommendation(kind, width, height, available):
+    """Choose the finest supported output fitting the advisory budget.
+
+    Give the actual planner each candidate count. It may select a finer scale
+    on narrow slides. Never claim that an undersized disk can run a job.
+    """
+    from app.services.wsi_streaming import direct_stain_plan, SHG_SCALES
+    from app.core.errors import AppError
+    import math
+    step = 2032 if kind == "virtual_shg" else 1024
+    for factor in SHG_SCALES:
+        count = math.ceil(width / (step * factor)) * math.ceil(height / (step * factor))
+        try:
+            candidate = direct_stain_plan(kind, width, height, count)
+        except AppError:
+            continue
+        if candidate["estimated_disk_bytes"] <= available:
+            return count
+        if count == 1:
+            break
+    return 0
+
 WAITING='waiting_resources'
 ACTIVE=('queued','running','cancel_requested')
 log=logging.getLogger(__name__)

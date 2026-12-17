@@ -191,27 +191,40 @@ export function stainPreview(slide: Pick<ViewerSlide,'width'|'height'>, model: J
   return {scale,preview,fits:legacy || fits()}
 }
 
+// Cover the slide with model-sized inputs. If the native grid cannot fit,
+// choose the next coarser pyramid scale, never the arbitrary input limit.
+export function directRecommendation(width:number, height:number, edge:number, limit:number) {
+  let span = Math.max(1, edge)
+  const cells = () => Math.ceil(width/span)*Math.ceil(height/span)
+  while (cells() > Math.max(1,limit)) span *= 2
+  return cells()
+}
+
 export function partitionLines(grid: ReturnType<typeof classifierGrid> | NonNullable<ReturnType<typeof streamingGrid>>, count: number) {
   const { cols, rows, ds, recommended } = grid
+  if (!Number.isInteger(count) || count < 1 || count > grid.maximum) return ''
+  const dense = count > 4096
   if ('step' in grid && count === recommended) {
-    if (count > 4096) return ''
+    const sx = dense ? Math.ceil(grid.width/grid.step/24) : 1
+    const sy = dense ? Math.ceil(grid.height/grid.step/16) : 1
     const lines: string[] = []
-    for (let x=grid.step; x < grid.width; x+=grid.step) lines.push('M'+x+' 0V'+grid.height)
-    for (let y=grid.step; y < grid.height; y+=grid.step) lines.push('M0 '+y+'H'+grid.width)
+    for (let x=sx*grid.step; x < grid.width; x+=sx*grid.step) lines.push('M'+x+' 0V'+grid.height)
+    for (let y=sy*grid.step; y < grid.height; y+=sy*grid.step) lines.push('M0 '+y+'H'+grid.width)
     return lines.join('')
   }
   const block = 'block' in grid ? grid.block : 1
-  if (!Number.isInteger(count) || count < 1 || count > grid.maximum || count > 4096) return ''
   const standard = count === recommended
   const bands = standard ? Math.ceil(rows / block)
     : Math.max(Math.ceil(count / cols), Math.min(rows, count, Math.round(Math.sqrt(count * rows / cols))))
   const lines: string[] = []
-  for (let i=0; i<bands; i++) {
+  const stride = dense ? Math.ceil(bands / 16) : 1
+  for (let i=0; i<bands; i+=stride) {
     const top = standard ? i * block : Math.floor(i * rows / bands)
-    const bottom = standard ? Math.min(rows, top + block) : Math.floor((i+1) * rows / bands)
+    const bottom = standard ? Math.min(rows, top + block*stride) : Math.floor(Math.min(bands,i+stride) * rows / bands)
     const across = standard ? Math.ceil(cols / block) : Math.floor(count / bands) + Number(i < count % bands)
     if (top) lines.push('M0 ' + top*ds + 'H' + cols*ds)
-    for (let j=1; j<across; j++) {
+    const skip = dense ? Math.ceil(across / 24) : 1
+    for (let j=skip; j<across; j+=skip) {
       const x = standard ? j*block : Math.floor(j*cols/across)
       lines.push('M' + x*ds + ' ' + top*ds + 'V' + bottom*ds)
     }

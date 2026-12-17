@@ -869,10 +869,22 @@ def list_kinds(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
     model_environment: Annotated[str | None, Query(pattern="^(production|portal_demo)$")] = None,
+    slide_id: str | None = None,
 ) -> dict:
     require_project_access(project_id, db, user)
     from app.services.model_releases import analysis_options
     options = analysis_options(db, model_environment) if model_environment else {}
+    recommendations = {}
+    if slide_id:
+        from app.services.wsi_storage import recommendation_budget, stain_recommendation
+        dimensions = db.execute(select(Slide.width0, Slide.height0).where(
+            Slide.id == slide_id, Slide.project_id == project_id)).first()
+        if dimensions and all(dimensions):
+            budget = recommendation_budget(db, settings)
+            if budget is not None:
+                for key in ("virtual_shg", "virtual_her2"):
+                    recommendations[key] = stain_recommendation(key, *dimensions, budget)
+                recommendations["nuclei_segmentation"] = max(0, (budget - 128*1024**2) // (256*1024))
     from app.models.entities import ModelVersion
     choices = [v for key in NEEDS_CLASSIFIER for v in options.get(key, {}).get("model_versions", [])]
     if choices:
@@ -904,6 +916,7 @@ def list_kinds(
                 **options.get(kind, {}),
                 "kind": kind,
                 "label": label,
+                "suggested_limit": recommendations.get(kind),
                 "needs_classifier": kind in NEEDS_CLASSIFIER,
                 "supports_roi": kind in ROI_KINDS,
                 "supports_roi_streaming": bool(settings.wsi_streaming_enabled and (

@@ -3,6 +3,7 @@ import hashlib
 import json
 from types import SimpleNamespace
 
+
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
@@ -12,6 +13,24 @@ from app.core.db import Base
 from app.core.errors import AppError
 from app.models.entities import Job, Worker, ArtifactSet, AuditEvent, utcnow
 from app.services import wsi_storage as disk, wsi_streaming as stream
+
+
+@pytest.mark.parametrize("kind", ["virtual_shg", "virtual_her2"])
+def test_space_recommendation_preserves_floor_and_reservations(db,tmp_path,monkeypatch,kind):
+    cfg=settings(tmp_path)
+    gib=1024**3
+    db.add(Job(project_id="p",kind=kind,state="running",input_json={"streaming_plan":{"estimated_disk_bytes":gib}}))
+    db.commit()
+    monkeypatch.setattr(disk.shutil,"disk_usage",lambda _:SimpleNamespace(free=4*gib+100))
+    budget=disk.recommendation_budget(db,cfg)
+    assert budget==3*gib
+    w,h=46336,44288
+    n=disk.stain_recommendation(kind,w,h,budget)
+    chosen=stream.direct_stain_plan(kind,w,h,n)
+    assert 0<n<stream.plan(kind,w,h)["chunks"]
+    assert chosen["estimated_disk_bytes"]<=budget and chosen["partition_count"]==n
+    assert disk.stain_recommendation(kind,w,h,0)==0
+    assert disk.stain_recommendation(kind,w,h,100*gib)==stream.plan(kind,w,h)["chunks"]
 
 
 @pytest.fixture

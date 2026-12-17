@@ -382,7 +382,7 @@ export function createProjectSource(projectId: string, slideId: string, selected
     },
     async getKinds(signal = AbortSignal.timeout(15000)) {
       const data = await apiFetch<{ items: JobKindItem[] }>(`/projects/${projectId}/kinds`, {
-        method: 'GET', query: { model_environment: environment }, signal, cache: 'no-store', retryRead: false,
+        method: 'GET', query: { model_environment: environment, slide_id: slideId }, signal, cache: 'no-store', retryRead: false,
       })
       if (!Array.isArray(data?.items)) throw new Error('模型版本列表格式异常')
       return data.items

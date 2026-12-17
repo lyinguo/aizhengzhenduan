@@ -251,7 +251,7 @@ for (const kindName of ['tissue_semantic','tumor_heatmap']){
  const panel=(extra={})=>walk(render({kinds:[config],defaultKind:kindName,slide:{id:'s',width:101184,height:74432},...extra}))
  const field=()=>panel().find(e=>e.props['aria-label']==='整片分片数量')
  const launch=()=>panel().find(e=>e.type===ui.Button)
- assert.equal(field().props.value,65536)
+ assert.equal(field().props.value,37742)
  for(const bad of ['0','1.5','65537','']){
   field().props.onChange({target:{value:bad}})
   assert.ok(launch().props.disabled)
@@ -266,7 +266,7 @@ for (const kindName of ['tissue_semantic','tumor_heatmap']){
  assert.equal(submissions.at(-1).params.partition_count,8)
  panel().find(e=>e.type==='button'&&e.props.children[0]==='使用推荐值').props.onClick()
  launch().props.onClick()
- assert.equal(submissions.at(-1).params.partition_count,65536)
+ assert.equal(submissions.at(-1).params.partition_count,37742)
  field().props.onChange({target:{value:'17'}})
  const scopeField=rows=>rows.find(e=>e.props['aria-label']==='识别范围')
  let selection=null,drawing=false

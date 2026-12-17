@@ -203,6 +203,7 @@ export interface JobKindItem {
   max_region_pixels?: number | null
   max_inference_pixels?: number | null
   target_mpp?: number | null
+  suggested_limit?: number | null
 }
 
 export interface JobBrief {
