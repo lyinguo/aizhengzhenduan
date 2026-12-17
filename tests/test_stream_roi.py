@@ -77,6 +77,6 @@ def test_roi_progress_distinguishes_model_chunks_from_pyramid_files():
                           done_units=1575,total_units=12000)
     assert progress_units(job) == (1,12)
     job.phase,job.done_units,job.total_units = "pyramid",42,847
-    assert progress_units(job) == (42,847)
+    assert progress_units(job) == (12,12)
     job.state,job.done_units = "succeeded",847
     assert progress_units(job) == (12,12)

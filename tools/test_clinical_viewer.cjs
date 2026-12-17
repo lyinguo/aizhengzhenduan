@@ -121,6 +121,11 @@ const progressLabel=job=>walk(render({pendingJob:job})).flatMap(row=>React.Child
 assert.match(progressLabel(stainJob),/分片进度 12\/30 · 41%/)
 assert.match(progressLabel({...stainJob,progress_unit:'batch'}),/处理批次 12\/30/)
 assert.doesNotMatch(progressLabel({...stainJob,phase:'pyramid',total_units:592}),/592|分片进度/)
+for(const phase of ['assemble','pyramid']){
+ const post={...stainJob,phase,done_units:30,progress_percent:21,input:{streaming_plan:{chunks:30}}}
+ assert.match(progressLabel(post),/21% · 识别完成 30\/30 片/)
+ assert.equal(walk(render({pendingJob:post})).find(e=>e.props['aria-label']==='整片分片数量').props.value,30)
+}
 assert.doesNotMatch(progressLabel({...stainJob,total_units:30000,progress_unit:undefined}),/30000/)
 const stopped=walk(render({pendingJob:{id:'old',kind:kind.kind,state:'canceled',done_units:2215,total_units:2240},onCancelJob:()=>{}}))
 {

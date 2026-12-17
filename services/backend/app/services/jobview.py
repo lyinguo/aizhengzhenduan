@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+from bisect import bisect_right
+from functools import lru_cache
 from copy import deepcopy
 from app.services.job_cancellation import LEASE_GRACE
 from app.services.classifier_provenance import annotate_summary
@@ -34,39 +36,62 @@ def analysis_error_message(job: Job) -> str | None:
     return message
 
 
-def progress_units(job: Job) -> tuple[int, int]:
-    # Historical classifiers recorded scheduler batches; the published result
-    # knows the exact number of partitions even for a partial last batch.
-    if job.state == "succeeded" and job.kind in {"tissue_semantic", "tumor_heatmap"}:
-        parts = (job.result_json or {}).get("partition_count")
-        if type(parts) is int and parts > 0:
-            return parts, parts
-    if job.kind in {"virtual_shg", "virtual_her2", "lung_segmentation"}:
-        inputs = getattr(job, "input_json", None) or {}
-        plan = inputs.get("streaming_plan") or {}
-        parts = plan.get("chunks")
-        if type(parts) is int and parts > 0:
-            # Whole slides and ROIs both end on a PNG counter, not the inference grid.
-            if job.state == "succeeded":
-                return parts, parts
-            if job.phase == "compute" and job.total_units == parts * 1000:
-                return (job.done_units or 0) // 1000, parts
-    return job.done_units, job.total_units
+@lru_cache(maxsize=16)
+def _partition_ends(kind, width, height, step, count):
+    """Last required row-major storage block for each user-drawn grid cell."""
+    from app.services.analysis.partition_grid import regions, unit
+
+    cols = (width + step - 1) // step
+    boxes = regions(width, height, unit(kind, step), count)
+    return tuple(sorted((bottom - 1) // step * cols + (right - 1) // step + 1
+                        for _, _, right, bottom in boxes))
 
 
 def progress_fields(job: Job) -> dict:
-    """Expose completed blocks but preserve smooth percentage updates within a block."""
-    done, total = progress_units(job)
-    fields = {"done_units": done, "total_units": total}
-    if job.kind in {"virtual_shg", "virtual_her2", "lung_segmentation"}:
-        inputs = job.input_json or {}
-        parts = (inputs.get("streaming_plan") or {}).get("chunks")
-        if parts and parts == total and (job.phase == "compute" or job.state == "succeeded"):
-            requested = (inputs.get("params") or {}).get("partition_count")
-            fields["progress_unit"] = "batch" if requested and requested != parts else "partition"
-            if job.phase == "compute" and job.total_units != total:
-                fields["progress_percent"] = min(100, 100 * (job.done_units or 0) // job.total_units)
+    """Keep inference counts stable. Only the percentage follows the current stage."""
+    done, total = job.done_units or 0, job.total_units or 0
+    raw = {"done_units": done, "total_units": total}
+    if job.state == "succeeded" and job.kind in {"tissue_semantic", "tumor_heatmap"}:
+        parts = (job.result_json or {}).get("partition_count")
+        if type(parts) is int and parts > 0:
+            return {"done_units": parts, "total_units": parts}
+    if job.kind not in {"virtual_shg", "virtual_her2", "lung_segmentation"}:
+        return raw
+
+    inputs = getattr(job, "input_json", None) or {}
+    plan = inputs.get("streaming_plan") or {}
+    chunks = plan.get("chunks")
+    if type(chunks) is not int or chunks <= 0:
+        return raw
+    requested = (inputs.get("params") or {}).get("partition_count")
+    parts = requested if type(requested) is int and requested > 0 else chunks
+    unit = "partition"
+    # seal() verifies all blocks before any assembly or pyramid work starts.
+    if job.state == "succeeded" or job.phase in {"assemble", "pyramid"}:
+        completed = parts
+    elif job.phase == "compute" and total in (chunks, chunks * 1000):
+        completed = done // (total // chunks)
+        if parts != chunks:
+            width, height, step = (plan.get(k) for k in ("width", "height", "chunk_size"))
+            if all(type(n) is int and n > 0 for n in (width, height, step)):
+                ends = _partition_ends(job.kind, width, height, step, parts)
+                completed = bisect_right(ends, completed)
+            else:
+                # Legacy jobs without geometry can only report storage batches.
+                parts, unit = chunks, "batch"
+    else:
+        # A failed or canceled attempt may have lost its phase. Do not guess
+        # how many partitions its last PNG or sub-block counter represents.
+        return {"done_units": 0, "total_units": 0}
+    fields = {"done_units": completed, "total_units": parts, "progress_unit": unit}
+    if job.state != "succeeded" and total:
+        fields["progress_percent"] = min(100, 100 * done // total)
     return fields
+
+
+def progress_units(job: Job) -> tuple[int, int]:
+    fields = progress_fields(job)
+    return fields["done_units"], fields["total_units"]
 
 
 def job_brief(job: Job) -> dict:

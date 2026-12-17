@@ -90,7 +90,9 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
   useEffect(() => { setCustomCount(null); setWideField(null); setNativeClassifier(false); setPreview('closed') }, [kind, slide.id, selected?.model_version_id, result?.job_id])
   const savedCount = !result?.summary?.overview && !differentResult && result?.kind === kind ? result.summary?.partition_count ?? savedPlan?.partition_count : undefined
   const live = pendingJob?.kind === kind && isAnalysisBusy(pendingJob)
-  const countText = live ? pendingJob.input?.params?.partition_count ?? layout.recommended
+  const usesImageTiles = ['virtual_shg', 'virtual_her2', 'lung_segmentation'].includes(kind)
+  const plannedCount = usesImageTiles && !pendingJob?.input?.roi ? runningPlan?.chunks : undefined
+  const countText = live ? pendingJob.input?.params?.partition_count ?? plannedCount ?? layout.recommended
     : customCount ?? (tileControl && tileEdge !== null ? undefined : savedCount) ?? layout.recommended
   const count = Number(countText)
   const maxCount = layout.maximum
@@ -156,6 +158,8 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
       <h2 className="text-sm font-semibold text-pine-700">{t('模型识别')}</h2>
       {coverage && <div className="flex flex-wrap items-center gap-2 text-xs text-ink-600">
         <span>{t('覆盖全片')} {coverage.partial ? (coverage.fraction * 100).toFixed(4) : '100'}%</span>
+        {usesImageTiles && !live && !coverage.partial && savedCount > 0 && savedPlan?.completed_chunks === savedPlan?.chunks && savedPlan?.chunks > 0 &&
+          <span>{t('已保存结果')} · {savedCount}/{savedCount} {t('片')}</span>}
         {result?.summary?.model?.training_data?.demo_only && <span className="rounded bg-amber-50 px-2 py-1 text-amber-800">{t('演示权重')}</span>}
         {onViewResult && <button type="button" onClick={onViewResult} className="font-medium text-pine-700 underline">{t('查看结果')}</button>}
         {coverage.partial && !sameRegion && onUseSavedRegion && current?.supports_roi !== false && result?.summary?.scope?.type !== 'polygon' &&
@@ -290,7 +294,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
           ? <>{count} {t('片')} · {t(useWide ? '深层特征下采样 2×' : '原尺度')} · {t('下方进度按实际处理批次计算')}</>
           : t('此模型在后台处理，可切换其他模型继续识别。')}</p> : null}
       <div className="flex flex-wrap justify-between gap-2"><span>{modelLabel(pendingJob.kind, pendingJob.model_identity || alternatives.find(v => v.model_version_id === pendingJob.model_version_id), t)}</span><span>{t(analysisStatus(pendingJob, pendingJob.kind, null, false))}{progress !== null ? ` · ${progressText(pendingJob, t)}` : ''}</span></div>
-      {progress !== null ? <div role="progressbar" aria-label={t('识别进度')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-2 h-1.5 overflow-hidden rounded-full bg-sand-200"><div className="h-full bg-pine-600 transition-all" style={{width: `${progress}%`}} /></div> : null}
+      {progress !== null ? <div role="progressbar" aria-label={t(pendingJob.phase === 'pyramid' ? '正在生成图层' : pendingJob.phase === 'assemble' ? '正在拼接结果' : '识别进度')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-2 h-1.5 overflow-hidden rounded-full bg-sand-200"><div className="h-full bg-pine-600 transition-all" style={{width: `${progress}%`}} /></div> : null}
       {waitingDisk ? <div role="status" aria-label={t('磁盘空间账目')} className="mt-2 space-y-2 text-ink-600">
         {disk && disk.shortfall_bytes > 0 ? <>
           <p className="font-medium text-amber-700">{t('可用空间')} {gib(usable)} · {t('预计需要')} {gib(disk.requested_bytes)} · {t('还差约')} {gib(disk.shortfall_bytes)}</p>

@@ -39,7 +39,8 @@ function TaskStatus({ row }: { row: Task }) {
   const bad = ['failed', 'rejected'].includes(row.state)
   const done = ['succeeded', 'passed'].includes(row.state)
   const active = row.state === 'running' && !row.lease_expired
-  const label = row.lease_expired ? '任务心跳已过期' : active ? running[row.category]
+  const stage = row.category === 'slide' && (row.phase === 'pyramid' ? '正在生成图层' : row.phase === 'assemble' ? '正在拼接结果' : null)
+  const label = row.lease_expired ? '任务心跳已过期' : active ? stage || running[row.category]
     : (row.state === 'queued' && waiting[row.phase || '']) || states[row.state] || row.state
   const total = row.total_units || 0
   const finished = row.done_units || 0

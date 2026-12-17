@@ -72,10 +72,39 @@ def test_whole_stain_progress_matches_viewer_and_inbox(context, kind):
     job.input_json = {"streaming_plan": {"chunks": 30}}
     job.phase, job.done_units, job.total_units = "pyramid", 127, 592
     c.db.commit()
-    assert "progress_unit" not in active()
-    assert job_brief(job)["total_units"] == 592
+    for view in (job_brief(job), active()):
+        assert (view["done_units"], view["total_units"], view["progress_unit"]) == (30, 30, "partition")
+        assert view["progress_percent"] == 21
+    assert job.total_units == 592
     job.state, job.phase, job.done_units = "succeeded", None, 592
     assert (job_brief(job)["done_units"], job_brief(job)["total_units"]) == (30, 30)
+
+
+@pytest.mark.parametrize("kind,step", [("virtual_her2", 1024), ("virtual_shg", 2032), ("lung_segmentation", 2032)])
+def test_custom_grid_progress_counts_only_fully_processed_regions(context, kind, step):
+    from app.services.analysis.partition_grid import regions, unit
+    from app.services.jobview import job_brief
+    c, job = context, context.running
+    job.kind, job.phase = kind, "compute"
+    cols, rows = 6, 5
+    width, height = cols * step - 143, rows * step - 617
+    plan = dict(chunks=30, width=width, height=height, chunk_size=step)
+    for count in (1, 8, 37):
+        job.input_json = {"streaming_plan": plan, "params": {"partition_count": count}}
+        boxes = list(regions(width, height, unit(kind, step), count))
+        for n in range(31):
+            job.done_units, job.total_units = n, 30
+            pending = [(x*step, y*step) for y in range(rows) for x in range(cols) if y*cols+x >= n]
+            expected = sum(not any(x < r and y < b and x+step > l and y+step > t for x,y in pending)
+                           for l,t,r,b in boxes)
+            view = job_brief(job)
+            assert (view["done_units"], view["total_units"]) == (expected, count)
+    for job.phase in ("assemble", "pyramid"):
+        job.done_units, job.total_units = 1, 4
+        view = job_brief(job)
+        assert (view["done_units"], view["total_units"], view["progress_percent"]) == (37, 37, 25)
+    job.phase, job.state = None, "failed"
+    assert job_brief(job)["total_units"] == 0
 
 
 def test_inbox_estimates_only_running_attempt_and_reports_real_device(context, monkeypatch):

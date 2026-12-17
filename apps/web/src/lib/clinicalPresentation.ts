@@ -54,7 +54,12 @@ export function progressText(job: AnalysisProgress & {kind: string}, t: Translat
   const percent = phasePercent(job)
   if (percent === null) return ''
   const ratio = `${job.done_units || 0}/${job.total_units}`
-  if (job.phase === 'pyramid' || job.phase === 'assemble') return `${percent}%`
+  if (job.phase === 'pyramid' || job.phase === 'assemble') {
+    // Older APIs reported file counts here. Only show confirmed inference partitions.
+    return job.progress_unit === 'partition' && job.done_units === job.total_units
+      ? `${percent}% · ${t('识别完成')} ${ratio} ${t('片')}`
+      : `${percent}%`
+  }
   if (job.progress_unit) {
     const unit = t(job.progress_unit === 'batch' ? '处理批次' : '分片进度')
     return `${unit} ${ratio} · ${percent}%`
