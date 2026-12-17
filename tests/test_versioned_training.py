@@ -17,6 +17,9 @@ from app.routers import lifecycle_training as routes
 
 def setup(tmp_path,monkeypatch,*,with_license=True):
     monkeypatch.setattr(get_settings(),'data_root',tmp_path)
+    # An absolute MODELS_DIR would otherwise bypass the temporary data root.
+    monkeypatch.setattr(get_settings(),'models_dir','models')
+    assert get_settings().models_path.resolve().is_relative_to(tmp_path.resolve())
     engine=create_engine('sqlite://',connect_args={'check_same_thread':False},poolclass=StaticPool);Base.metadata.create_all(engine)
     sessions=sessionmaker(bind=engine,expire_on_commit=False);monkeypatch.setattr(service,'SessionLocal',sessions)
     with sessions() as db:

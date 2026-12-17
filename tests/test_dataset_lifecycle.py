@@ -21,6 +21,9 @@ from app.services.dataset_versions import KINDS,validate_items
 @pytest.fixture
 def lifecycle_app(tmp_path,monkeypatch):
     monkeypatch.setattr(get_settings(),'data_root',tmp_path)
+    # An absolute MODELS_DIR would otherwise bypass the temporary data root.
+    monkeypatch.setattr(get_settings(),'models_dir','models')
+    assert get_settings().models_path.resolve().is_relative_to(tmp_path.resolve())
     engine=create_engine('sqlite://',connect_args={'check_same_thread':False},poolclass=StaticPool);Base.metadata.create_all(engine)
     db=Session(engine);app=FastAPI();install_error_handlers(app);app.include_router(router,prefix='/api/v1')
     app.dependency_overrides[get_db]=lambda:db
