@@ -68,11 +68,13 @@ def test_local_package_gradient_and_test_split(lifecycle_app,monkeypatch,kind,mo
     sessions=sessionmaker(bind=db.get_bind(),expire_on_commit=False)
     for module in (lifecycle_training,lifecycle_evaluation):
         monkeypatch.setattr(module,"SessionLocal",sessions)
-    # This test directly claims work on a local CPU loop, independent of the host queue.
+    # Claim work locally without touching the host queue. Explicit GPU runs must not fall back.
+    device = os.getenv("TEST_PRESET_DEVICE", "cpu")
+    assert device in ("cpu", "cuda")
     monkeypatch.delenv("TRAINING_REDIS_URL", raising=False)
     from app.models.entities import Worker
     from app.worker import WorkerLoop
-    loop = WorkerLoop("test", "cpu")
+    loop = WorkerLoop("test", device)
     loop.register(db)
     worker = db.query(Worker).filter_by(name=loop.name).one()
     worker.kind = "training"
@@ -93,7 +95,7 @@ def test_local_package_gradient_and_test_split(lifecycle_app,monkeypatch,kind,mo
     assert frozen.status_code==201,frozen.text
     revision=frozen.json()["id"]
     assert p["model_id"] in client.get(endpoint).json()["revisions"][0]["training_models"]
-    body=dict(name="CPU test",model_id=p["model_id"],dataset_revision_id=revision,
+    body=dict(name=device.upper()+" test",device=device,model_id=p["model_id"],dataset_revision_id=revision,
               base_version_id=p["version_id"],preset_kind=kind,mode=mode,batch_size=2,epochs=1)
     params=dict(kind=kind,model_id=p["model_id"],base_version_id=p["version_id"],preset_kind=kind)
     response=client.get(root+"training-data",params=params)
@@ -129,10 +131,12 @@ def test_local_package_gradient_and_test_split(lifecycle_app,monkeypatch,kind,mo
     assert any(k.startswith(head) for k in changed)
     assert (mode=="head")==all(k.startswith(head) for k in changed)
     del before,after
+    assert result["config"]["device"] == device
+    loop.heartbeat(db)
     assert check_version(db,v.id)["real_forward_pass"]
-    response=client.post(root+"evaluations",json={"accuracy":0,"macro_f1":0,"psnr":0,"max_mae":1,"max_regression":1,"mean_iou":0,"mean_dice":0,"typed_pixel_accuracy":0,"model_version_id":v.id,"dataset_revision_id":revision,"min_samples":2})
+    response=client.post(root+"evaluations",json={"device":device,"accuracy":0,"macro_f1":0,"psnr":0,"max_mae":1,"max_regression":1,"mean_iou":0,"mean_dice":0,"typed_pixel_accuracy":0,"model_version_id":v.id,"dataset_revision_id":revision,"min_samples":2})
     assert response.status_code==202,response.text
-    assert lifecycle_evaluation.process_next_evaluation("cpu")
+    assert lifecycle_evaluation.process_next_evaluation(device)
     db.expire_all()
     ev=client.get(root+"evaluations/"+response.json()["id"]).json()
     assert ev["state"] in ("passed","rejected"),ev.get("error")
