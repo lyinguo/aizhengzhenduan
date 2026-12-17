@@ -95,20 +95,32 @@ function normalizeResult(raw: Record<string, any>): JobResult {
   }
 }
 
+export interface DemoSnapshot {
+  detail: SlideDetailPayload
+  models: ShowcaseModel[]
+  assets: Record<string, string>
+  vectors: Record<string, string>
+  stats: Record<string, {scope: unknown; items: Record<string, any>[]}>
+}
+
+function showcaseModels(rows: ShowcaseModel[]) {
+  const models = rows.filter(model => SHOWCASE_KINDS.includes(model.kind))
+  return [...models, ...ANALYSIS_MODELS.filter(fallback => !models.some(model => model.kind === fallback.kind))]
+}
+
 async function loadShowcaseModels(): Promise<ShowcaseModel[]> {
   try {
     const data = await api.get<PortalPayload>('/portal')
-    const models = (data.analysis_models || data.showcase_models || []).filter((model) => SHOWCASE_KINDS.includes(model.kind))
-    return [...models, ...ANALYSIS_MODELS.filter(fallback => !models.some(model => model.kind === fallback.kind))]
+    return showcaseModels(data.analysis_models || data.showcase_models || [])
   } catch {
     return ANALYSIS_MODELS
   }
 }
 
 /** 公开演示仅浏览预置切片、已保存的结果及其统计，不解析项目权限。 */
-export function createDemoSource(slideId: string, selectedJobId?: string | null): ViewerSource {
+export function createDemoSource(slideId: string, selectedJobId?: string | null, snapshot?: DemoSnapshot): ViewerSource {
   const base = `/portal/demo/slides/${slideId}`
-  let detail: Promise<SlideDetailPayload> | null = null
+  let detail: Promise<SlideDetailPayload> | null = snapshot ? Promise.resolve(snapshot.detail) : null
   let preferredId = selectedJobId
   const history = async () => ((await loadDetail()).results || [])
     .filter(item => SHOWCASE_KINDS.includes(String(item.kind))).map(normalizeResult)
@@ -122,9 +134,10 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null)
     slideId,
     invalidate() {
       detail = null
+      snapshot = undefined
     },
     async getModels() {
-      return loadShowcaseModels()
+      return snapshot ? showcaseModels(snapshot.models) : loadShowcaseModels()
     },
     async getSlide() {
       const data = await loadDetail()
@@ -136,18 +149,35 @@ export function createDemoSource(slideId: string, selectedJobId?: string | null)
     getResultHistory: history,
     selectResult(jobId) { preferredId = jobId },
     async getVector(jobId, box) {
+      if (!box && snapshot?.vectors[jobId]) {
+        try {
+          const response = await fetch(snapshot.vectors[jobId], { credentials: 'omit' })
+          if (response.ok) return await response.json() as VectorPayload
+        } catch { /* A new publication may have replaced the static generation. */ }
+      }
       return api.artifact<VectorPayload>(`/portal/demo/jobs/${jobId}/vector` + (box ? `?box=${encodeURIComponent(box)}` : ''))
     },
     async statistics(body: InterpretRequest, signal) {
+      if (body.scope?.type === 'whole_slide' && body.job_ids?.length === 1) {
+        const saved = snapshot?.stats[body.job_ids[0]]
+        if (saved) return saved
+      }
       return apiFetch(`${base}/statistics`, { method: 'POST', body, signal })
     },
     tileUrl(z, x, y) {
-      return apiUrl(`${base}/tiles/${z}/${x}_${y}.jpg`)
+      return snapshot?.assets[`base/${z}/${x}_${y}`] || apiUrl(`${base}/tiles/${z}/${x}_${y}.jpg`)
     },
     thumbnailUrl() {
-      return apiUrl(`${base}/thumbnail`)
+      return snapshot?.assets.thumbnail || apiUrl(`${base}/thumbnail`)
     },
     overlayUrl(jobId, z, x, y, classes, intensityRange) {
+      const tile = snapshot?.assets[`${jobId}/${z}/${x}_${y}`]
+      if (tile && !intensityRange) {
+        const overlay = snapshot?.detail.results?.find(row => row.job_id === jobId)?.overlay
+        const legend = overlay?.legend || []
+        if (overlay?.type !== 'classes' || (legend.length && legend.every((row: any) => classes.includes(String(row.key)))))
+          return tile
+      }
       return apiUrl(`/portal/demo/jobs/${jobId}/overlay/${z}/${x}_${y}.png`, {
         classes: classes.length ? classes.join(',') : undefined,
         intensity_min: intensityRange?.low,

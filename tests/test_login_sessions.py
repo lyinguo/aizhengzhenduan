@@ -97,6 +97,59 @@ def test_only_visible_ready_demo_media_and_saved_results(session_api, tmp_path, 
             assert client.get("portal/demo/jobs/" + jid + suffix).status_code == 404
 
 
+def test_static_overview_only_contains_published_synthetic_result(session_api, tmp_path, monkeypatch):
+    import json
+    import numpy as np
+    import tifffile
+    from app.services import demo_snapshot as snapshot, tiles, portal_demo
+    from app.services.dataset_versions import sha
+
+    client, engine, _ = session_api
+    monkeypatch.setattr(tiles.settings, "data_root", tmp_path)
+    source = tmp_path / "test.tif"
+    tifffile.imwrite(source, np.zeros((64, 64, 3), dtype=np.uint8), photometric="rgb")
+    digest = sha(source)
+    target = tmp_path / "public"
+    target.mkdir()
+    monkeypatch.setattr(snapshot, "ROOT", target)
+    monkeypatch.setattr(snapshot, "SessionLocal", lambda: Session(engine))
+    monkeypatch.setenv("DEMO_STATIC_SHA256", digest)
+    monkeypatch.setattr(snapshot, "schedule", lambda: None)
+    index = target / "index.json"
+    with Session(engine) as db:
+        db.add(SiteSetting(key=portal_demo.KEY, value_json={"slide_id":"example","jobs":{"tissue_semantic":"public"}}))
+        slide = Slide(id="example", name="example", project_id="p", source_path=str(source), source_sha256=digest,
+                      width0=64, height0=64, state="ready", is_demo=False)
+        db.add(slide)
+        db.add(DemoSlide(slide_id="example", title="Example", visible=True))
+        for name in ("public", "unpublished"):
+            db.add(Job(id=name, project_id="p", slide_id="example", kind="tissue_semantic",
+                       state="succeeded", result_json={"weights_path":"/private/path"}))
+        db.commit()
+        snapshot.refresh()
+        assert not index.exists()
+        slide.is_demo = True
+        db.commit()
+        assert snapshot.build(db, "bad-digest", target) is None
+        snapshot.refresh()
+        content = index.read_text(encoding="utf-8")
+        data = json.loads(content)
+        assert [r["job_id"] for r in data["detail"]["results"]] == ["public"]
+        assert data["assets"]["base/0/0_0"].startswith("data:image/jpeg;base64,")
+        assert "/private/path" not in content and str(source) not in content and "unpublished" not in content
+        monkeypatch.delenv("DEMO_STATIC_SHA256")
+        snapshot.startup()
+        assert not index.exists()
+        monkeypatch.setenv("DEMO_STATIC_SHA256", digest)
+        snapshot.refresh()
+        assert index.exists()
+        db.get(SiteSetting, portal_demo.KEY).value_json = {}
+        snapshot.commit_change(db)
+        assert not index.exists()
+        snapshot.refresh()
+        assert not index.exists()
+
+
 def test_logout_revokes_only_this_session(session_api):
     client, engine, credentials = session_api
     first, second = [client.post("auth/login", json=credentials).json()["access_token"] for _ in range(2)]

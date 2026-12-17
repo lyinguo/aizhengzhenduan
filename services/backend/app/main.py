@@ -35,6 +35,8 @@ async def lifespan(app: FastAPI):
         db.commit()
     from app.services.wsi_storage import resource_loop
     maintenance = asyncio.create_task(resource_loop())
+    from app.services.demo_snapshot import startup
+    startup()
     try:
         yield
     finally:

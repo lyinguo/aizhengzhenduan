@@ -25,7 +25,7 @@ import RightPanel from '../../viewer/RightPanel'
 import ProjectPanel from '../../viewer/ProjectPanel'
 import Toolbar from '../../viewer/Toolbar'
 import ViewerCanvas from '../../viewer/ViewerCanvas'
-import { createDemoSource, createProjectSource } from '../../viewer/sources'
+import { createDemoSource, createProjectSource, type DemoSnapshot } from '../../viewer/sources'
 import { useVectorData, useViewerData } from '../../viewer/useSlideData'
 import { scopeForRoi, useScopedStatistics } from '../../viewer/useScopedStatistics'
 import { TOUR_PHASES, useViewerTour } from '../../viewer/useViewerTour'
@@ -69,30 +69,48 @@ export default function ViewerPage({ workbench = false }: { workbench?: boolean 
 function FixedDemo({ requestedSlide }: { requestedSlide?: string }) {
   useI18n()
   const [query] = useSearchParams()
-  const [slideId, setSlideId] = useState<string | null>(null)
+  const [demo, setDemo] = useState<{slideId: string; snapshot?: DemoSnapshot} | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
+    const controller = new AbortController()
     let cancelled = false
-    api.get<{ demo_slides: Array<{slide_id: string; result_kinds: string[]}> }>('/portal')
-      .then(data => {
-        if (!cancelled) setSlideId(data.demo_slides.find(s => s.result_kinds.length)?.slide_id || '')
-      })
-      .catch(err => { if (!cancelled) setError(err) })
-    return () => { cancelled = true }
+    const timer = window.setTimeout(() => controller.abort(), 5000)
+    async function load() {
+      try {
+        const response = await fetch('/demo-static/index.json', {
+          credentials: 'omit', cache: 'no-store', signal: controller.signal,
+        })
+        if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
+          const snapshot: DemoSnapshot = await response.json()
+          const slideId = snapshot.detail?.slide?.id
+          if (slideId && snapshot.detail.results?.length && snapshot.assets && snapshot.models) {
+            if (!cancelled) setDemo({slideId, snapshot})
+            return
+          }
+        }
+      } catch { /* Unconfigured installations still support the public API. */ }
+      finally { window.clearTimeout(timer) }
+      if (cancelled) return
+      const data = await api.get<{demo_slides: Array<{slide_id: string; result_kinds: string[]}>}>('/portal')
+      if (!cancelled) setDemo({slideId: data.demo_slides.find(s => s.result_kinds.length)?.slide_id || ''})
+    }
+    load().catch(err => { if (!cancelled) setError(err) })
+    return () => { cancelled = true; controller.abort(); window.clearTimeout(timer) }
   }, [attempt])
   if (error) return <ErrorNotice error={error} onRetry={() => { setError(null); setAttempt(n => n + 1) }} />
-  if (slideId === null) return <Spinner label={t('正在加载切片与结果…')} />
+  if (!demo) return <Spinner label={t('正在加载切片与结果…')} />
+  const { slideId } = demo
   if (!slideId) return <EmptyState title={t('暂无演示结果')} />
   if (requestedSlide !== slideId || query.has('analysis_job')) {
     // An old link can select a model, never a slide or a workbench run.
     const model = query.get('model')
     return <Navigate replace to={'/viewer/' + encodeURIComponent(slideId) + (model ? '?model=' + encodeURIComponent(model) : '')} />
   }
-  return <SlideViewer key={slideId} isProject={false} />
+  return <SlideViewer key={slideId} isProject={false} snapshot={demo.snapshot} />
 }
 
-function SlideViewer({ isProject }: { isProject: boolean }) {
+function SlideViewer({ isProject, snapshot }: { isProject: boolean; snapshot?: DemoSnapshot }) {
   useI18n()
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }) }, [])
   const params = useParams<{ slideId?: string }>()
@@ -109,8 +127,8 @@ function SlideViewer({ isProject }: { isProject: boolean }) {
   const source = useMemo(() => {
     if (isProject) return createProjectSource(projectId as string, slideParam as string, searchParams.get('analysis_job'), modelEnvironment)
     if (!demoSlideId) return null
-    return createDemoSource(demoSlideId)
-  }, [isProject, projectId, slideParam, demoSlideId, modelEnvironment])
+    return createDemoSource(demoSlideId, null, snapshot)
+  }, [isProject, projectId, slideParam, demoSlideId, modelEnvironment, snapshot])
 
   const { models, slide, results, history, annotations, loading, error, reload } = useViewerData(source)
   const user = useIdentity()

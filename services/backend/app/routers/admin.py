@@ -7,6 +7,7 @@ from fastapi import APIRouter, Body, Depends, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.services import demo_snapshot
 from app.core.db import get_db
 from app.core.deps import record_audit, require_superuser
 from app.core.errors import AppError
@@ -95,7 +96,10 @@ def crud_router(
             resource_id=str(getattr(row, "id", "")),
             request_id=getattr(request.state, "request_id", None),
         )
-        db.commit()
+        if model is DemoSlide:
+            demo_snapshot.commit_change(db)
+        else:
+            db.commit()
         return _serialize(row)
 
     @sub.patch("/{item_id}")
@@ -118,7 +122,10 @@ def crud_router(
             resource_id=item_id,
             request_id=getattr(request.state, "request_id", None),
         )
-        db.commit()
+        if model is DemoSlide:
+            demo_snapshot.commit_change(db)
+        else:
+            db.commit()
         return _serialize(row)
 
     @sub.delete("/{item_id}")
@@ -135,7 +142,10 @@ def crud_router(
             resource_id=item_id,
             request_id=getattr(request.state, "request_id", None),
         )
-        db.commit()
+        if model is DemoSlide:
+            demo_snapshot.commit_change(db)
+        else:
+            db.commit()
         return {"ok": True}
 
     return sub
@@ -312,7 +322,10 @@ def put_setting(key: str, admin: AdminUser, db: DB, payload: dict = Body(...)) -
         db.add(row)
     else:
         row.value_json = value
-    db.commit()
+    if key == portal_demo.KEY:
+        demo_snapshot.commit_change(db)
+    else:
+        db.commit()
     return {"key": key, "value": row.value_json}
 
 

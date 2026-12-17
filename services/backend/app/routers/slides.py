@@ -211,7 +211,11 @@ def archive_slide(
         resource_id=slide_id,
         request_id=getattr(request.state, "request_id", None),
     )
-    db.commit()
+    if slide.is_demo:
+        from app.services.demo_snapshot import commit_change
+        commit_change(db)
+    else:
+        db.commit()
     return {"id": slide.id, "state": slide.state}
 
 
