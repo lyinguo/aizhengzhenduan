@@ -36,7 +36,7 @@ def folder_zip(uploads):
         raise
 
 
-def directory_manifest(files, profile):
+def directory_manifest(files, profile, *, detect_classes=False):
     """Build v2 data only for the five supported conventions. Never guess splits."""
     info = profile.source_info or {}
     if profile.kind not in NAMES or profile.data_type not in ('patch', 'image') or not files:
@@ -46,8 +46,11 @@ def directory_manifest(files, profile):
     target = 'annotations' if cells else 'targets'
     classes = labels(profile.label_schema)
     rows, partners = [], {}
+    observed = set()
     for name in sorted(files):
         path = PurePosixPath(name)
+        if classification and len(path.parts) < 3 and path.suffix.lower() in FORMATS:
+            raise ValueError(f'{name} 缺少类别标注，请按 train/类别名/图片 放置或在清单中填写 label')
         if len(path.parts) != 3 or path.parts[0] not in SPLITS:
             raise ValueError(f'{name} 路径不符合示例，请按 train、val、test 分目录，或提供 manifest.json')
         split, directory, _ = path.parts
@@ -63,12 +66,15 @@ def directory_manifest(files, profile):
             raise ValueError(f'{name} 请使用支持的图片格式，如 PNG、JPEG 或 TIFF')
         row = dict(id=sid, group_id=sid.split('__')[0], split=split, image=name)
         if classification:
-            if directory not in classes:
-                raise ValueError(f'{name} 类别目录不匹配，请使用示例中的类别或调整类别标签')
+            if not detect_classes and directory not in classes:
+                raise ValueError(f'{name} 类别「{directory}」不在当前数据集内，请核对目录或在数据集设置中添加该类')
+            observed.add(directory)
             row['label'] = directory
         elif directory != 'images':
             raise ValueError(f'{name} 请将原图放入 images，配套文件放入 {target}')
         rows.append(row)
+    if classification and detect_classes:
+        classes = labels(sorted(observed))
     if not classification:
         for row in rows:
             partner = partners.pop((row['split'], row['id']), None)

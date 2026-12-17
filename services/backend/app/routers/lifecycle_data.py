@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, File, UploadFile, Form, Query, Response,
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as MultipartFile
 from app.services.dataset_examples import example_package, folder_zip
-from app.services.dataset_format import labels, matching, preset_labels, NAMES
+from app.services.dataset_format import labels, matching, preset_labels, NAMES, CUSTOM_CLASSES
 from pydantic import BaseModel,Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -82,9 +82,9 @@ def metadata_for(body,previous=None):
         info["license"] = previous["license"]
     if body.version or (previous or {}).get("format_version")==2:
         info.update(format_version=2,draft_version=body.version or previous.get("draft_version", "v1"))
-        if KINDS[body.kind] in ("classification","instance","segmentation") and not keys:
+        if body.kind not in CUSTOM_CLASSES and KINDS[body.kind] in ("classification","instance","segmentation") and not keys:
             raise AppError("MISSING_LABELS","请填写类别表或使用预置标签",422)
-        if body.kind=="tumor_heatmap" and "tumor" not in keys:
+        if body.kind=="tumor_heatmap" and keys and "tumor" not in keys:
             raise AppError("MISSING_TUMOR","肿瘤分析类别须包含 tumor",422)
     return info
 

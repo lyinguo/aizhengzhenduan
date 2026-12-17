@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { DatasetFiles } from '../../components/console/DatasetFiles'
+import { DatasetFiles, PackageFeedback, usePackagePreview } from '../../components/console/DatasetFiles'
 import { BatchProgress } from '../../components/console/DatasetBatch'
-import { previewPackage, type PackagePreview } from '../../lib/datasetPreview'
+import { customClasses } from '../../lib/datasetPreview'
 import { importDatasetFiles } from '../../lib/datasetUpload'
 import { modelCategory, presetTitles, clinicalTask } from '../../lib/clinicalPresentation'
 import { api } from '../../lib/api'
@@ -38,25 +38,10 @@ function DatasetList() {
   const [query, setQuery] = useState(''),
     [filter, setFilter] = useState('')
   const [trash, setTrash] = useState(false)
-  const [preview, setPreview] = useState<{ files: File[]; info?: PackagePreview; error?: string }>()
-  const info = preview?.files === files ? preview.info : undefined
-  const inspecting = files.length > 0 && !info
+  const preview = usePackagePreview(kind, files)
+  const { info, inspecting } = preview
+  const dynamic = customClasses(kind)
   const dataType = info?.dataType || 'patch'
-  useEffect(() => {
-    if (!files.length) {
-      setPreview(undefined)
-      return
-    }
-    let active = true
-    previewPackage(kind, files).then(
-      result => { if (active) setPreview({ files, info: result }) },
-      err => {
-        if (active) setPreview({ files, error: err instanceof Error && /[\u4e00-\u9fff]/.test(err.message)
-          ? err.message : '文件无法读取，请检查 ZIP 和标注清单。' })
-      },
-    )
-    return () => { active = false }
-  }, [files, kind])
   useEffect(() => {
     let active = true
     Promise.all([api.get<any>('/lifecycle/datasets', { compact: true }), api.get<any>('/lifecycle/categories')])
@@ -65,11 +50,11 @@ function DatasetList() {
         setItems(list.items)
         setCategories(kinds.items)
         const requested = kinds.items.find((c: any) => c.kind === requestedKind)
-        if (!requested) setLabels(current => current || (kinds.items.find((c: any) => c.kind === kind)?.classes || []).join('\n'))
+        if (!requested && !customClasses(kind)) setLabels(current => current || (kinds.items.find((c: any) => c.kind === kind)?.classes || []).join('\n'))
         if (requested) {
           setFiles([])
           setKind(requested.kind)
-          setLabels((requested.classes || []).join('\n'))
+          setLabels(customClasses(requested.kind) ? '' : (requested.classes || []).join('\n'))
         }
       })
       .catch((e) => {
@@ -87,7 +72,7 @@ function DatasetList() {
   const [attempted, setAttempted] = useState(false)
   const detected = info?.labels
   const labelInput = detected ? JSON.stringify(detected) : labels
-  const { issues, schema } = validateDatasetDraft({ name, datasets: items, kind, task: target?.task, labels: labelInput })
+  const { issues, schema } = validateDatasetDraft({ name, datasets: items, kind, task: target?.task, labels: labelInput, deferLabels: dynamic && !files.length })
   const showIssue = (key: string) => (attempted || (key === 'name' && !!name.trim()) || (key === 'labels' && !!detected)) && !!issues[key]
   const field = (key: string) => {
     const invalid = showIssue(key)
@@ -105,7 +90,7 @@ function DatasetList() {
     setFiles([])
     setError(null)
     const classes = categories.find((c) => c.kind === value)?.classes || []
-    setLabels(classes.join('\n'))
+    setLabels(customClasses(value) ? '' : classes.join('\n'))
   }
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true)
@@ -205,26 +190,7 @@ function DatasetList() {
             {target && <DatasetFiles key={kind} kind={kind} dataType={dataType}
               classes={schema.map(item=>String(item?.key ?? item))} files={files} disabled={busy}
               onChange={batch=>{setFiles(batch);setError(null)}}/>}
-            {inspecting && (preview?.files === files && preview.error
-              ? <p role="alert" className="text-coral-600">{t(preview.error)}</p>
-              : <p role="status">{t('正在读取样本目录…')}</p>)}
-            {info?.dataType === 'wsi' && <p>{t('已识别为全切片，需提取图块后才能训练。')}</p>}
-            {info && info.counts.size > 0 && <div className="rounded-xl border border-sand-200 p-3">
-              <b>{t(info.fromManifest ? '已读取清单标注' : '已按文件夹名称识别标注')} · {info.counts.size} {t('类')}</b>
-              <div className="mt-2 max-h-44 overflow-auto">
-                <table className="w-full text-right text-xs tabular-nums">
-                  <thead><tr><th className="text-left">{t('类别')}</th><th>{t('训练')}</th><th>{t('验证')}</th><th>{t('测试')}</th></tr></thead>
-                  <tbody>{Array.from(info.counts, ([label, counts]) =>
-                    <tr key={label} className="border-t border-sand-100">
-                      <td translate="no" className="py-1 text-left break-all">{label}</td>
-                      {counts.map((n,i) => <td key={i} className={n ? '' : 'text-coral-600'}>{n}</td>)}
-                    </tr>)}</tbody>
-                </table>
-              </div>
-              {(info.counts.size < 2 || Array.from(info.counts.values()).some(row => row.includes(0))) &&
-                <p className="mt-2 text-xs text-coral-600">{t('训练至少需要两类，每类都要有训练、验证和测试样本。')}</p>}
-              {issues.labels && <p role="alert" id="dataset-error-labels" className="text-coral-600">{t(issues.labels)}</p>}
-            </div>}
+            <PackageFeedback {...preview} labelError={issues.labels} />
             <details className="space-y-3 rounded-lg border border-sand-200 p-3" open={showIssue('labels') || undefined}>
               <summary className="cursor-pointer text-ink-500">{t('高级设置（专项模型、标签和说明）')}</summary>
               <Field label="功能类别" required>
@@ -242,7 +208,10 @@ function DatasetList() {
                   className={input}
                 />
               </Field>
-              {needsLabels && (
+              {needsLabels && dynamic && !detected && <p className="text-xs text-ink-500">
+                {t('上传后自动读取类别，也可以先创建空数据集。')}
+              </p>}
+              {needsLabels && (!dynamic || !!detected) && (
                 <>
                   <Field label="类别标签（每行一个）" required>
                     <textarea

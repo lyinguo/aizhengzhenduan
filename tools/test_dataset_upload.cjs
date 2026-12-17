@@ -7,7 +7,8 @@ function compile(file,imports={}){
  return scope.exports
 }
 const helper=compile('apps/web/src/lib/datasetInput.ts')
-const {previewEntries}=compile('apps/web/src/lib/datasetPreview.ts',{'./datasetInput':helper})
+const datasetPreview=compile('apps/web/src/lib/datasetPreview.ts',{'./datasetInput':helper})
+const {previewEntries}=datasetPreview
 const preview=previewEntries('tumor_heatmap',['input/train/tumor/a.PNG','input/train/other/b.jpg','input/test/tumor/c.tif'])
 assert.equal(preview.labels.join(','),'other,tumor')
 assert.equal(preview.counts.get('tumor').join(','),'1,0,1')
@@ -22,11 +23,15 @@ assert.equal(readSpec({}).version,'V2')
 assert.equal(readSpec({}).dataType,'image')
 assert.equal(readSpec({}).counts.get('stroma').join(','),'1,0,0')
 assert.throws(()=>readSpec({kind:'tumor_heatmap'}))
-assert.throws(()=>readSpec({classes:['tumor']}))
+assert.throws(()=>readSpec({classes:['tumor']}),/stroma.*classes/)
+assert.throws(()=>readSpec({samples:[{image:'path/001.png',split:'train'}]}),/001.png.*label/)
+assert.throws(()=>previewEntries('tissue_semantic',['train/abc.jpg']),/abc.jpg.*类别标注/)
+assert.equal(readSpec({classes:undefined,samples:[{split:'train',label:'上皮'},{split:'val',label:'间质'}]}).labels.join(','),'上皮,间质')
 assert.throws(()=>readSpec({data_type:'invalid'}))
 const draftInput={name:'Test',kind:'tissue_semantic',task:'classification',labels:'a\nb'}
 const checkDraft=fields=>helper.validateDatasetDraft({...draftInput,...fields})
 assert.equal(Object.keys(checkDraft({}).issues).length,0)
+assert.equal(checkDraft({labels:'',deferLabels:true}).issues.labels,undefined)
 for(const key of ['name','labels']) assert.ok(checkDraft({[key]:'  '}).issues[key])
 const existing=[{name:' test ',id:'first',state:'ready',kind:'tissue_semantic'}]
 assert.match(checkDraft({datasets:existing}).issues.name,/已存在/)
@@ -64,8 +69,11 @@ for(const [kind,task,key] of [['tissue_semantic','classification','label'],['tum
  assert.equal(new Set(manifest.samples.map(x=>x.split)).size,3)
 }
 const display=compile('apps/web/src/lib/clinicalPresentation.ts')
-const deps={'../../lib/clinicalPresentation':display,'../../lib/api':{},'../../lib/i18n':i18n,'../ui':ui,'../../lib/datasetUpload':uploader}
+const deps={'../../lib/datasetPreview':datasetPreview,'../../lib/clinicalPresentation':display,'../../lib/api':{},'../../lib/i18n':i18n,'../ui':ui,'../../lib/datasetUpload':uploader}
 const files=compile('apps/web/src/components/console/DatasetFiles.tsx',deps)
+const labelPanel=renderToStaticMarkup(React.createElement(files.PackageFeedback,{info:preview,inspecting:false}))
+assert.match(labelPanel,/验证集.*缺少类别.*tumor、other/)
+assert.doesNotMatch(labelPanel,/adipose|necrosis/)
 const batch=compile('apps/web/src/components/console/DatasetBatch.tsx',{...deps,'./DatasetFiles':files})
 const {BatchProgress}=batch
 assert.match(renderToStaticMarkup(React.createElement(BatchProgress,{progress:46})),/46%/)

@@ -9,7 +9,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models.entities import Dataset, DatasetItem, TrainingRun, ModelVersion
 from app.models.lifecycle import DatasetProfile, DatasetRevision
-from app.services.dataset_format import (labels as class_keys, check_image, parse_manifest, annotate_errors,
+from app.services.dataset_format import (CUSTOM_CLASSES, classification_labels, labels as class_keys, check_image, parse_manifest, annotate_errors,
                                           preset_labels)
 from app.services.dataset_examples import directory_manifest
 
@@ -184,7 +184,7 @@ def validate_items(items,profile):
     if mode=='classification' and len(labels)<2:errors.append({'code':'AT_LEAST_TWO_CLASSES_REQUIRED'})
     if strict and mode=='classification' and not contains_wsi:
         for split,present in split_labels.items():
-            missing=sorted(allowed-present)
+            missing=sorted((allowed or set(labels))-present)
             if missing:
                 errors.append({'code':'MISSING_SPLIT_LABELS','split':split,'missing':missing,
                                'reason':f"{split} 缺少类别 {', '.join(missing)}，请补充独立来源样本"})
@@ -253,11 +253,35 @@ def import_archive(db,dataset,stream):
                 files={name.split('/',1)[1] for name in files}
         profile=profile_for(db,dataset)
         manifest_path=base/'manifest.json'
+        flexible = profile.kind in CUSTOM_CLASSES and (profile.source_info or {}).get('format_version') == 2
+        existing = class_keys(profile.label_schema or [])
+        # Earlier blank drafts were initialized with all preset labels. Never
+        # replace a populated dataset's schema or a user-defined category list.
+        detect = flexible and (not existing or (
+            not dataset.item_count and existing == class_keys(preset_labels(db)[profile.kind])
+            and not db.scalar(select(DatasetItem.id).where(DatasetItem.dataset_id == dataset.id).limit(1))
+        ))
         if not manifest_path.exists():
-            manifest_path.write_text(canonical(directory_manifest(files,profile)),encoding='utf-8')
+            manifest_path.write_text(canonical(directory_manifest(files,profile,detect_classes=detect)),encoding='utf-8')
         if manifest_path.stat().st_size>8*1024**2:
             raise ValueError("manifest.json 超过 8 MiB，请拆分数据包")
         manifest=json.loads(manifest_path.read_text(encoding='utf-8-sig'))
+        if flexible and isinstance(manifest, dict):
+            keys = classification_labels(manifest)
+            if detect:
+                if dataset.item_count:
+                    previous = db.scalars(select(DatasetItem.label).where(
+                        DatasetItem.dataset_id == dataset.id).distinct())
+                    keys = class_keys(sorted(set(keys).union(previous)))
+                if profile.kind == 'tumor_heatmap' and 'tumor' not in keys:
+                    raise ValueError('肿瘤热图需要 tumor 标签，请明确标注肿瘤类别')
+                profile.label_schema = keys
+            elif not set(keys).issubset(existing):
+                raise ValueError('以下类别不在当前数据集内，请核对标注或在数据集设置中添加类别：' +
+                                 '、'.join(sorted(set(keys) - set(existing))))
+            # A partial batch may contain just a subset. Keep established
+            # ordering and check coverage against the entire dataset below.
+            manifest['classes'] = profile.label_schema
         known={m.get("sample_id"):m.get("filename") for m in db.scalars(select(DatasetItem.meta_json).where(DatasetItem.dataset_id==dataset.id)) if m}
         strict,used=parse_manifest(manifest,profile,KINDS[profile.kind],known)
         if strict:

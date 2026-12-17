@@ -1,12 +1,68 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { customClasses, previewPackage, type PackagePreview } from '../../lib/datasetPreview'
 import { Download, FolderOpen, FileArchive } from 'lucide-react'
 import { apiFetch } from '../../lib/api'
 import { t } from '../../lib/i18n'
 import { presetTitles } from '../../lib/clinicalPresentation'
 import { Button, ErrorNotice } from '../ui'
 
+export function usePackagePreview(kind: string, files: File[]) {
+  const [preview, setPreview] = useState<{ files: File[]; info?: PackagePreview; error?: string }>()
+  const info = preview?.files === files ? preview.info : undefined
+  const inspecting = files.length > 0 && !info
+  useEffect(() => {
+    if (!files.length) {
+      setPreview(undefined)
+      return
+    }
+    let active = true
+    previewPackage(kind, files).then(
+      result => { if (active) setPreview({ files, info: result }) },
+      err => {
+        if (active) setPreview({ files, error: err instanceof Error && /[\u4e00-\u9fff]/.test(err.message)
+          ? err.message : '文件无法读取，请检查 ZIP 和标注清单。' })
+      },
+    )
+    return () => { active = false }
+  }, [files, kind])
+  return { info, inspecting, error: preview?.files === files ? preview.error : undefined }
+}
+
+export function PackageFeedback({ info, inspecting, error, labelError, append }: {
+  info?: PackagePreview; inspecting: boolean; error?: string; labelError?: string; append?: boolean
+}) {
+  return <>
+  {inspecting && (error
+    ? <p role="alert" className="text-coral-600">{t(error)}</p>
+    : <p role="status">{t('正在读取样本目录…')}</p>)}
+  {info?.dataType === 'wsi' && <p>{t('已识别为全切片，需提取图块后才能训练。')}</p>}
+  {info && info.counts.size > 0 && <div className="rounded-xl border border-sand-200 p-3">
+    <b>{t(info.fromManifest ? '已读取清单标注' : '已按文件夹名称识别标注')} · {info.counts.size} {t('类')}</b>
+    <div className="mt-2 max-h-44 overflow-auto">
+      <table className="w-full text-right text-xs tabular-nums">
+        <thead><tr><th className="text-left">{t('类别')}</th><th>{t('训练')}</th><th>{t('验证')}</th><th>{t('测试')}</th></tr></thead>
+        <tbody>{Array.from(info.counts, ([label, counts]) =>
+          <tr key={label} className="border-t border-sand-100">
+            <td translate="no" className="py-1 text-left break-all">{label}</td>
+            {counts.map((n,i) => <td key={i} className={n ? '' : 'text-coral-600'}>{n}</td>)}
+          </tr>)}</tbody>
+      </table>
+    </div>
+    {!append && info.counts.size < 2 && <p className="mt-2 text-xs text-coral-600">{t('分类训练至少需要两个类别。')}</p>}
+    {!append && ['训练集', '验证集', '测试集'].map((part, index) => {
+      const missing = Array.from(info.counts).filter(([, row]) => !row[index]).map(([key]) => key)
+      return missing.length > 0 && <p key={part} className="mt-1 text-xs text-coral-600">
+        {t(part)}{t('缺少类别')} <span translate="no">{missing.join('、')}</span>
+      </p>
+    })}
+    {append && <p className="mt-1 text-xs text-ink-500">{t('以上为本批次，保存后将合并已有样本校验。')}</p>}
+    {labelError && <p role="alert" id="dataset-error-labels" className="text-coral-600">{t(labelError)}</p>}
+  </div>}
+  </>
+}
+
 export const packageRules: Record<string, string> = {
-  tissue_semantic:'文件夹名就是组织标签。每张图只标一类，无需另传标注文件。',
+  tissue_semantic:'按自己的类别建立文件夹，文件夹名就是图片标签。无需沿用示例类别。',
   tumor_heatmap:'文件夹名就是图片标签。肿瘤图放入 tumor，至少再放一类非肿瘤图。',
   virtual_shg:'每张 H&E 原图配一张同尺寸、已配准的单通道 SHG 强度图。',
   virtual_her2:'每张 H&E 原图配一张同尺寸、已配准的 RGB HER2 目标图。',
@@ -19,9 +75,9 @@ export function DatasetFiles({kind, dataType, classes, files, onChange, disabled
   const [error,setError] = useState<unknown>()
   const [loading,setLoading] = useState(false)
   const simple = !!presetTitles[kind] && ['image','patch'].includes(dataType)
-  const classify = ['tissue_semantic','tumor_heatmap'].includes(kind)
-  const first = kind === 'tumor_heatmap' ? 'tumor' : classes[0] || 'normal'
-  const second = classes.find(c => c !== first) || (first === 'tumor' ? 'other' : 'tumor')
+  const classify = customClasses(kind)
+  const first = kind === 'tumor_heatmap' ? 'tumor' : classes[0] || t('类别A')
+  const second = classes.find(c => c !== first) || (first === 'tumor' ? 'other' : t('类别B'))
   const example = classify ? `train/${first}/case001.png → ${first}\ntrain/${second}/case004.png → ${second}`
     : 'train/images/case001.png + train/' + (kind==='nuclei_segmentation'?'annotations/case001.json':'targets/case001.png')
   async function download() {

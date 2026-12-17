@@ -94,7 +94,8 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
   }, [load])
   const locked = ['archived', 'deleted'].includes(detail?.state)
   const versioned = detail?.source_info?.format_version === 2 || !!detail?.source_info?.draft_version
-  const labelsRequired = versioned && requiresDatasetLabels(detail?.task_type)
+  const labelsRequired = versioned && requiresDatasetLabels(detail?.task_type) &&
+    (!['tissue_semantic', 'tumor_heatmap'].includes(detail?.kind) || !!detail?.label_schema?.length)
   const page = tab || (!locked && detail?.item_count === 0 ? 'upload' : 'samples')
   const direct = detail?.task_type === 'classification' && ['patch', 'image'].includes(detail.data_type)
   const mode = method || (direct ? 'images' : 'zip')
@@ -740,7 +741,7 @@ export default function DatasetWorkspace({ datasetId }: { datasetId: string }) {
                     />
                   </Field>
                 </div>
-                {!locked && presets.length > 0 && (
+                {!locked && !['tissue_semantic', 'tumor_heatmap'].includes(detail.kind) && presets.length > 0 && (
                   <Button
                     type="button"
                     variant="secondary"

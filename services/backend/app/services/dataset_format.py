@@ -17,6 +17,7 @@ FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".tif": "TIFF",
            ".tiff": "TIFF", ".bmp": "BMP", ".webp": "WEBP"}
 SPLITS = ("train", "val", "test")
 DEMO_TAG = 'lamina-format-example'
+CUSTOM_CLASSES = {"tissue_semantic", "tumor_heatmap"}
 
 
 def labels(schema):
@@ -62,6 +63,28 @@ def check_image(path, *, target=None):
         example_kind = image.info.get(DEMO_TAG)
         image.verify()
         return example_kind
+
+
+def classification_labels(manifest):
+    """Read supplied labels only. Never infer a diagnosis from pixels or file names."""
+    samples = manifest.get("samples")
+    if not isinstance(samples, list) or not 1 <= len(samples) <= 5000:
+        raise ValueError("manifest.json 应包含 1 至 5000 个样本")
+    declared = labels(manifest.get("classes", []))
+    allowed, observed = set(declared), set()
+    for index, row in enumerate(samples, 1):
+        if not isinstance(row, dict):
+            raise ValueError(f"manifest.json 第 {index} 个样本应为对象")
+        where = f"第 {index} 个样本（{str(row.get('image', '缺少图片路径'))[:100]}）"
+        key = row.get("label")
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError(f"{where} 缺少 label，请填写该图片的类别")
+        if key.strip() != key or len(key) > 64:
+            raise ValueError(f"{where} 的 label 须为 1 至 64 字且首尾无空格")
+        if allowed and key not in allowed:
+            raise ValueError(f"{where} 的 label「{key}」未列入 classes，请核对标注或类别表")
+        observed.add(key)
+    return declared or labels(sorted(observed))
 
 
 def parse_manifest(manifest, profile, task, existing):
@@ -171,7 +194,7 @@ def matching(db, profile, report):
             problems.append("该模型尚未接入训练，仅支持推理或数据管理")
         elif contract.get("labels") and report.get("task") == "classification":
             if set(contract["labels"]) != set(report.get("labels", {})):
-                problems.append("类别与模型固定标签不一致，请按预置标签准备所有类别")
+                problems.append("此模型的输出类别固定，请选择与当前数据集匹配的模型")
         registered.append({"id": model.id, "name": model.name, "trainable": not problems,
                            "reasons": problems, "size": contract.get("input_size"),
                            "normalization": contract.get("normalization")})

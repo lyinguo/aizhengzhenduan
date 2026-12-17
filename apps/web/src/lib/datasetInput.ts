@@ -31,13 +31,13 @@ export function datasetNameError(
 
 export function validateDatasetDraft(draft: {
   name: string; datasets?: DatasetNameRow[]
-  kind: string; task?: string; labels: string
+  kind: string; task?: string; labels: string; deferLabels?: boolean
 }) {
   const issues: Record<string, string> = {}
   const nameError = datasetNameError(draft.name, draft.datasets || [], draft.kind)
   if (nameError) issues.name = nameError
   let schema: ReturnType<typeof parseDatasetLabels> = []
-  if (requiresDatasetLabels(draft.task)) {
+  if (requiresDatasetLabels(draft.task) && !(draft.deferLabels && !draft.labels.trim())) {
     try {
       schema = parseDatasetLabels(draft.labels)
       if (!schema.length) issues.labels = '请填写类别标签或使用预置标签'

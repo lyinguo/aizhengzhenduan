@@ -172,6 +172,60 @@ def test_missing_split_class_is_saved_but_not_freezable(lifecycle_app):
     assert client.post(endpoint+"/revisions",json={"version":"v1","preprocess":{}}).status_code==422
 
 
+@pytest.mark.parametrize("previous", [[], ["normal", "tumor"]])
+@pytest.mark.parametrize("source", ["folders", "manifest"])
+def test_first_import_discovers_custom_labels_and_freezes(lifecycle_app, previous, source):
+    client, db, _ = lifecycle_app
+    draft = dict(name="Custom", kind="tissue_semantic", version="v1", label_schema=previous)
+    response = client.post(ROOT, json=draft)
+    assert response.status_code == 201
+    endpoint = ROOT + "/" + response.json()["id"]
+    labels = ["上皮", "间质"]
+    manifest = dict(schema_version=2, kind=draft["kind"], data_type="patch", classes=labels, version="v1")
+    files = package(manifest, lambda d: d.pop("classes"))
+    if source == "folders":
+        with zipfile.ZipFile(io.BytesIO(files["file"][1])) as z:
+            files = [("files", ("data/{split}/{label}/{id}.png".format(**sample), z.read(sample["image"])))
+                     for sample in manifest["samples"]]
+    result = client.post("/api/v1/lifecycle/dataset-packages", data={"dataset_id": response.json()["id"]}, files=files)
+    assert result.status_code == 201, result.text
+    assert result.json()["validation"]["state"] == "ready"
+    assert client.get(endpoint).json()["label_schema"] == labels
+    assert client.post(endpoint + "/revisions", json={"version":"v1"}).status_code == 201
+    extra = [("files", ("data/train/未知/more.png", b"broken"))]
+    result = client.post("/api/v1/lifecycle/dataset-packages", data={"dataset_id":response.json()["id"]}, files=extra)
+    assert result.status_code == 422 and "未知" in result.text
+    assert client.get(endpoint).json()["item_count"] == 6
+
+
+@pytest.mark.parametrize("bad_key", ["missing", "unknown", "blank"])
+def test_label_errors_identify_image_and_keep_draft_empty(lifecycle_app, bad_key):
+    client, _, _ = lifecycle_app
+    draft = dict(name="Custom", kind="tissue_semantic", version="v1")
+    endpoint = ROOT + "/" + client.post(ROOT, json=draft).json()["id"]
+    manifest = dict(schema_version=2, kind=draft["kind"], data_type="patch", classes=["a", "b"], version="v1")
+    def change(data):
+        row = data["samples"][1]
+        if bad_key == "missing":
+            row.pop("label")
+        else:
+            row["label"] = "c" if bad_key == "unknown" else " "
+    result = client.post(endpoint + "/import", files=package(manifest, change))
+    assert result.status_code == 422 and "images/s1.png" in result.text and "label" in result.text
+    saved = client.get(endpoint).json()
+    assert saved["item_count"] == 0 and saved["label_schema"] == []
+
+
+def test_unlabelled_folder_and_tumor_target(lifecycle_app):
+    client, _, _ = lifecycle_app
+    draft = dict(name="Batch", kind="tumor_heatmap", version="v1")
+    for path, expected in [("train/blank.png", "blank.png"), ("train/other/blank.png", "tumor")]:
+        result = client.post("/api/v1/lifecycle/dataset-packages", data={"draft": json.dumps(draft)},
+                             files=[("files", (path, b"invalid"))])
+        assert result.status_code == 422 and expected in result.text
+        assert client.get(ROOT).json()["items"] == []
+
+
 def test_name_conflicts_include_trash_and_allow_own_name(lifecycle_app):
     client, _, _ = lifecycle_app
     payload = dict(name="  Batch A  ", kind="tissue_semantic", version="v1", label_schema=["normal","tumor"])
