@@ -34,6 +34,7 @@ class AnalysisContext:
     local_weights: str | None = None
     worker_name: str = 'local'
     assisting: bool = False
+    stain_source: tuple[str, Path, dict, str] | None = None
 
     def report(self, phase: str, done: int, total: int) -> None:
         if self.progress:

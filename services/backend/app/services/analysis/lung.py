@@ -100,8 +100,6 @@ def run(ctx: AnalysisContext):
     if ctx.roi and ctx.roi.get("type") == "polygon":
         raise RuntimeError("肺分割目前支持整图与矩形 ROI")
     streaming = bool(ctx.params.get("_whole_slide_streaming"))
-    if streaming and ctx.roi:
-        raise RuntimeError("整片分块不能用于局部选区")
     if not streaming and (x1 - x0) * (y1 - y0) > settings.lung_max_pixels:
         raise RuntimeError("肺分割区域过大，请选择较小的矩形 ROI")
     info=ctx.params.get('_model_info');override=ctx.params.get('_lung_model')

@@ -173,8 +173,11 @@ def stats(cells, types):
 
 
 def run(ctx):
-    if ctx.device != "cuda" or ctx.roi:
-        raise RuntimeError("整片细胞分析仅支持 GPU 全片任务")
+    if ctx.device != "cuda" or (ctx.roi and ctx.roi.get("type") != "rectangle"):
+        raise RuntimeError("分块细胞分析仅支持 GPU 整片或矩形选区")
+    from .base import roi_bounds
+    ox, oy, right, bottom = roi_bounds(ctx.roi, ctx.width0, ctx.height0)
+    width, height = right - ox, bottom - oy
     settings = get_settings()
     profile = settings.hovernext_profile
     mx,my = ctx.mpp_x,ctx.mpp_y
@@ -186,7 +189,11 @@ def run(ctx):
         plan = overview.layout(ctx.width0, ctx.height0, count, "nuclei_segmentation")
         work = [(box, box) for box, _ in overview.boxes(plan)]
     else:
-        work = list(windows(ctx.width0,ctx.height0,mx,my,profile,settings.hovernext_max_pixels,count))
+        def absolute(box):
+            x, y, r, b = box
+            return x+ox, y+oy, r+ox, b+oy
+        work = [(absolute(core), absolute(rect)) for core,rect in
+                windows(width,height,mx,my,profile,settings.hovernext_max_pixels,count)]
     params = {"mpp_x":mx,"mpp_y":my,"preset":Path(ctx.local_weights).parent.parent.name
               if ctx.local_weights else "nuclei_segmentation"}
     if quick:
@@ -230,6 +237,8 @@ def run(ctx):
             return dict(core=core,instances=cells,types=data["types"],model=data["model"],
                         warnings=data.get("warnings",[]))
         identity = [params,profile,ctx.width0,ctx.height0,work[0]]
+        if ctx.roi:
+            identity.append((ox,oy,right,bottom))
         if quick:
             identity.append(plan)
         if count:
@@ -241,6 +250,9 @@ def run(ctx):
 
 
 def merge(ctx, work, start):
+    from .base import roi_bounds
+    ox, oy, right, bottom = roi_bounds(ctx.roi, ctx.width0, ctx.height0)
+    width, height = right - ox, bottom - oy
     root = ctx.artifact_dir / "blocks"
     head = cooperative.read_block(root,0)["data"]
     workers = Counter()
@@ -267,15 +279,15 @@ def merge(ctx, work, start):
     for key in ("inference_size","actual_scale"):
         model.pop(key,None)
     name = hovernext.PROFILES[model["weights_sha256"]][0]
-    area = ctx.width0*ctx.height0*ctx.mpp_x*ctx.mpp_y/1e6 if ctx.mpp_x and ctx.mpp_y else None
+    area = width*height*ctx.mpp_x*ctx.mpp_y/1e6 if ctx.mpp_x and ctx.mpp_y else None
     summary.update(partition_count=ctx.params.get("partition_count") or len(work), kind="nuclei_segmentation",algorithm_version=f"hovernext-{name}@cuda256-center224-v1",
-        result_name="整片细胞核分割与分型",model=model,scope={"type":"whole_slide"},
-        region=dict(x=0,y=0,width=ctx.width0,height=ctx.height0),region_area_mm2=area,
+        result_name="选区细胞核分割与分型" if ctx.roi else "整片细胞核分割与分型",model=model,scope=ctx.roi or {"type":"whole_slide"},
+        region=dict(x=ox,y=oy,width=width,height=height),region_area_mm2=area,
         density_per_mm2=round(summary["total_nuclei"]/area,3) if area else None,
         warnings=head["warnings"],truncated=False,elapsed_seconds=round(time.monotonic()-start,3),
         gpu_blocks=dict(workers),tiling=dict(chunks=len(work),completed_chunks=sum(workers.values()),
-        ownership="centroid_half_open",coverage=1,source_pixels=ctx.width0*ctx.height0),
-        note="全片按中心点归属分块统计。轮廓按视野加载，跨块边缘可能有误差。跨器官效果尚未验收。")
+        ownership="centroid_half_open",coverage=1,source_pixels=width*height),
+        note="按中心点归属分块统计。轮廓按视野加载，跨块边缘可能有误差。跨器官效果尚未验收。")
     from . import overview
     if ctx.params.get("partition_mode") == overview.MODE:
         summary["overview"] = dict(overview.layout(ctx.width0, ctx.height0, len(work), "nuclei_segmentation"),

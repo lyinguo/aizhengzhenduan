@@ -1399,6 +1399,8 @@
   "已上架训练版本": "Published trained version",
   "当前配置模型（资源未核验）": "Configured model (resource unverified)",
   "已安装的预训练权重可直接识别，无需先训练；自己训练的新版本仍需评估和上架。": "Installed pretrained weights can run directly without training. Newly trained versions still require evaluation and publication.",
+  "导出选区结果（TIFF）": "Download ROI result (TIFF)",
+  "优先复用已有结果，未命中时自动分块识别整个选区。": "Reuse a matching result or automatically process the entire ROI in tiles.",
   "导出完整整片结果（TIFF）": "Download complete whole-slide result (TIFF)",
   "整片分块识别（后台）": "Whole-slide tiled inference (background)",
   "按原始分辨率处理全部像素，后台逐块计算并输出完整 TIFF。大切片在 CPU 上可能耗时数小时；关闭页面不会中断任务，可在历史任务查看进度或取消。": "Processes every pixel at native resolution in background tiles and writes a complete TIFF. Large CPU jobs may take hours. Closing this page does not stop processing; monitor or cancel in task history.",

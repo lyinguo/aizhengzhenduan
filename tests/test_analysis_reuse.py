@@ -100,3 +100,27 @@ def test_specialist_reuse_is_bound_to_task_and_weights(publication, kind):
     assert not reusable_job(db, "p", "s", kind, "other", inputs)
     inputs["model_release"]["weights_sha256"] = "c" * 64
     assert not reusable_job(db, "p", "s", kind, "v", inputs)
+
+
+def test_covering_stain_requires_native_pixels_same_source_version_and_full_overlap(publication, tmp_path):
+    db, inputs = publication
+    job = db.get(Job, "ready")
+    job.kind = "virtual_shg"
+    raw = "virtual-shg-raw.tiff"
+    (tmp_path/raw).write_bytes(b"test metadata only")
+    job.result_json = {**job.result_json, "region": dict(x=12, y=14, width=200, height=190),
+        "streaming": dict(mode="native-streaming-v1", coverage=1, downsample=1, raw_file=raw, raw_sha256="a"*64)}
+    db.commit()
+    inputs["roi"] = dict(type="rectangle", geometry=dict(min_x=13,min_y=15,max_x=212,max_y=204))
+    def lookup():
+        return reusable_job(db,"p","s","virtual_shg","v",inputs,covering=True)
+    assert lookup().id == "ready"
+    inputs["roi"]["geometry"]["max_y"] = 205
+    assert lookup() is None
+    inputs["roi"]["geometry"]["max_y"] = 204
+    inputs["params"]["model_environment"] = "portal_demo"
+    assert lookup() is None
+    inputs["params"]["model_environment"] = "production"
+    job.result_json = {**job.result_json, "overview": {"model_inputs": 1}}
+    db.commit()
+    assert lookup() is None

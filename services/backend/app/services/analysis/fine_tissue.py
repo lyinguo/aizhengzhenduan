@@ -71,7 +71,6 @@ def run(ctx: AnalysisContext):
         raise RuntimeError("缺少真实 PathMNIST 权重，不生成细分类占位标签")
     settings = get_settings()
     tiled=bool(ctx.params.get('_whole_slide_streaming'))
-    if tiled and ctx.roi:raise RuntimeError('整片分类任务不接受局部 ROI')
     x0, y0, x1, y1 = roi_bounds(ctx.roi, ctx.width0, ctx.height0)
     if ctx.roi and ctx.roi.get("type") == "polygon":
         raise RuntimeError("细组织分类目前支持整图与矩形 ROI")

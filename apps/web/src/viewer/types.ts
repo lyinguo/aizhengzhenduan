@@ -199,6 +199,7 @@ export interface JobKindItem {
   available_devices?: string[]
   streaming_devices?: string[]
   supports_whole_slide_streaming?: boolean
+  supports_roi_streaming?: boolean
   max_region_pixels?: number | null
   max_inference_pixels?: number | null
   target_mpp?: number | null

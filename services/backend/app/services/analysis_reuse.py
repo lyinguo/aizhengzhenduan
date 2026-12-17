@@ -53,7 +53,34 @@ def _available(job, artifacts):
         return False
 
 
-def reusable_job(db, project_id, slide_id, kind, version_id, inputs):
+def _covers_stain(job, inputs):
+    """Only crop full-resolution published predictions, never a preview or overview."""
+    summary = job.result_json or {}
+    old = job.input_json or {}
+    spec = summary.get("streaming") or {}
+    if (job.kind not in {"virtual_shg", "virtual_her2"} or summary.get("overview")
+            or spec.get("mode") != "native-streaming-v1" or spec.get("coverage") != 1
+            or spec.get("downsample") != 1 or not spec.get("raw_sha256")
+            or (inputs.get("roi") or {}).get("type") != "rectangle"):
+        return False
+    slide = inputs["slide"]
+    if old.get("slide") != slide or old.get("app_version") != inputs.get("app_version"):
+        return False
+    if _signature(old)[3] != _signature(inputs)[3]:
+        return False
+    name = "virtual-shg-raw.tiff" if job.kind == "virtual_shg" else "virtual-her2.tiff"
+    if spec.get("raw_file") != name or not job.artifact_dir or not (Path(job.artifact_dir)/name).is_file():
+        return False
+    from app.services.analysis.base import roi_bounds
+    x, y, r, b = roi_bounds(inputs["roi"], slide["width"], slide["height"])
+    box = summary.get("region") or {}
+    if not all(type(box.get(k)) is int for k in ("x","y","width","height")):
+        return False
+    return (box["x"] <= x < r <= box["x"]+box["width"]
+            and box["y"] <= y < b <= box["y"]+box["height"])
+
+
+def reusable_job(db, project_id, slide_id, kind, version_id, inputs, *, covering=False):
     if kind not in VIEWER_TASKS:
         return None
     digest = (inputs.get("model_release") or {}).get("weights_sha256")
@@ -77,6 +104,14 @@ def reusable_job(db, project_id, slide_id, kind, version_id, inputs):
         model = (job.result_json or {}).get("model")
         if not isinstance(model, dict) or model.get("weights_sha256") != digest:
             continue
-        if _signature(job.input_json or {}) == signature and _available(job, artifacts):
+        if covering:
+            matches = _covers_stain(job, inputs)
+        else:
+            previous = _signature(job.input_json or {})
+            matches = previous == signature
+            # A small rectangle may have been materialized from a larger TIFF.
+            if not matches and (job.input_json or {}).get("stain_source_id") and kind in {"virtual_shg","virtual_her2"}:
+                matches = previous[:-1] == signature[:-1]
+        if matches and _available(job, artifacts):
             return job
     return None

@@ -297,6 +297,13 @@ class WorkerLoop:
                 if kind in {"virtual_shg", "virtual_her2", "nuclei_segmentation"}:
                     from app.services.local_presets import selected_path
                     ctx.local_weights = selected_path(db, kind, model_version_id)
+                    if kind in {"virtual_shg", "virtual_her2"} and input_json.get("stain_source_id"):
+                        from app.services.analysis_reuse import reusable_job
+                        source = reusable_job(db, slide.project_id, slide_id, kind, model_version_id, input_json, covering=True)
+                        if source and source.id == input_json["stain_source_id"]:
+                            info = source.result_json
+                            ctx.stain_source = (source.id, Path(source.artifact_dir)/info["streaming"]["raw_file"],
+                                                info["region"], info["streaming"]["raw_sha256"])
                 if kind in {"tissue_semantic", "tumor_heatmap"}:
                     bundle, labels, info = resolve_classifier(db, model_version_id, self.device, kind=kind)
                     ctx.params["_classifier"] = bundle

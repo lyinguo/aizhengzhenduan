@@ -78,7 +78,7 @@ def test_viewport_samples_after_filtering(tmp_path):
     assert not small["sampled"] and len(small["instances"]) == 2
 
 
-def test_full_nuclear_slide_can_queue_but_oversized_roi_cannot(tmp_path,monkeypatch):
+def test_full_slide_and_large_nuclear_roi_queue_with_separate_bounds(tmp_path,monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from sqlalchemy import create_engine
@@ -114,6 +114,14 @@ def test_full_nuclear_slide_can_queue_but_oversized_roi_cannot(tmp_path,monkeypa
             assert job.requested_device=='cuda' and not job.input_json['roi']
             assert job.input_json['streaming_plan']['output_type']=='nucleus_vectors'
             body['scope']={'type':'rect','geometry':dict(min_x=0,min_y=0,max_x=40000,max_y=40000)}
+            tiled = client.post(url,json=body)
+            assert tiled.status_code == 202, tiled.text
+            roi_job = db.get(Job,tiled.json()['id'])
+            assert roi_job.input_json['streaming_plan']['width'] == 40000
+            assert roi_job.input_json['streaming_plan']['height'] == 40000
+            roi_job.state = 'canceled'
+            db.commit()
+            monkeypatch.setattr(jobs.settings, 'wsi_streaming_enabled', False)
             assert client.post(url,json=body).status_code==422
 
             from datetime import timedelta

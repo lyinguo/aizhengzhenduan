@@ -162,7 +162,9 @@ def assist(loop, target, sessions, settings):
         slide_id = slide.id
         params = dict(job.input_json.get("params") or {})
         version = job.model_version_id
-        if job.input_json.get("roi"):
+        roi = job.input_json.get("roi")
+        if roi and (not job.input_json.get("streaming_plan") or roi.get("type") != "rectangle"
+                    or job.input_json.get("stain_source_id")):
             return
     if cancelled():
         return
@@ -176,7 +178,7 @@ def assist(loop, target, sessions, settings):
             meta = get_reader(path).metadata()
             ctx = AnalysisContext(job_id, slide_id, Path(path), meta.width0, meta.height0,
                                   dzi_max_level(meta.width0, meta.height0), meta.mpp_x, meta.mpp_y,
-                                  work, device="cuda", params=params, is_cancelled=cancelled,
+                                  work, device="cuda", roi=roi, params=params, is_cancelled=cancelled,
                                   worker_name=loop.name, assisting=True)
             with sessions() as db:
                 ctx.local_weights = selected_path(db, kind, version)
@@ -186,7 +188,7 @@ def assist(loop, target, sessions, settings):
     meta = get_reader(path).metadata()
     ctx = AnalysisContext(job_id, slide_id, Path(path), meta.width0, meta.height0,
                           dzi_max_level(meta.width0, meta.height0), meta.mpp_x, meta.mpp_y,
-                          work, device="cuda", params=params, is_cancelled=cancelled)
+                          work, device="cuda", roi=roi, params=params, is_cancelled=cancelled)
     ctx.worker_name = loop.name
     ctx.assisting = True
     if kind == "nuclei_segmentation":

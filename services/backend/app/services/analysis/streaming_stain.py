@@ -3,6 +3,7 @@
 No overview inference, synthetic output, tissue skipping or whole-WSI numpy allocation.
 SHG reads a globally stride-aligned halo so chunk seams preserve the original blend.
 """
+from contextlib import contextmanager
 import hashlib
 import json
 import io
@@ -16,7 +17,7 @@ from PIL import Image
 import tifffile
 import zarr
 from app.core.config import get_settings
-from app.services.analysis.base import AnalysisResult,write_json
+from app.services.analysis.base import AnalysisResult,roi_bounds,write_json
 from app.services.intensity import intensity_statistics
 from app.services.slide_io import get_reader,dzi_max_level
 from app.services.wsi_streaming import plan, stain_budget
@@ -77,6 +78,7 @@ class TileInference:
         self.ctx, self.plan, self.reader = ctx, plan, reader
         self.model, self.provider = model, provider
         self.step = plan['chunk_size']
+        self.ox, self.oy = plan.get('origin', (0, 0))
         self.cols = math.ceil(plan['width'] / self.step)
         count = plan.get('partition_count')
         self.parts = tile_parts(plan['kind'], plan['width'], plan['height'], self.step, count) if count else {}
@@ -98,9 +100,12 @@ class TileInference:
         y, x = divmod(index, self.cols)
         x *= self.step
         y *= self.step
-        w = min(self.step, self.ctx.width0-x)
-        h = min(self.step, self.ctx.height0-y)
-        window = source_window(self.reader, self.plan['kind'], x, y, w, h, self.ctx.width0, self.ctx.height0)
+        w = min(self.step, self.plan['width']-x)
+        h = min(self.step, self.plan['height']-y)
+        window = source_window(self.reader, self.plan['kind'], x+self.ox, y+self.oy, w, h, self.ctx.width0, self.ctx.height0)
+        rgb, dx, dy = window
+        if rgb.shape[0] < dy+h or rgb.shape[1] < dx+w:
+            raise RuntimeError("原片分块读取不完整")
         return (*window, w, h)
 
     def predict(self, index, progress=None, peers=None):
@@ -266,14 +271,42 @@ def build_pyramid(root,raw_path,width,height,kind,ctx):
     return {'type':'rgb','width':width,'height':height,'origin_x':0,'origin_y':0,'max_level':zmax,'tile_size':tile_size,'downsample':1,'legend':[],'default_opacity':1,'tile_url_template':'/overlay/{z}/{x}_{y}.png'},intensity_statistics(hist)
 
 
+@contextmanager
+def cached_pixels(source, kind):
+    if not source:
+        yield None
+        return
+    _, path, region, _ = source
+    with tifffile.TiffFile(path) as tiff:
+        store = tiff.series[0].aszarr()
+        try:
+            data = zarr.open(store, mode='r')
+            shg = kind == 'virtual_shg'
+            shape = (region['height'], region['width']) + (() if shg else (3,))
+            if data.shape != shape or data.dtype != (np.float32 if shg else np.uint8):
+                raise RuntimeError("历史预测文件与登记尺寸不一致，请重新识别")
+            yield data
+        finally:
+            store.close()
+
+
 def run(ctx,kind):
     from app.services.analysis import shg,virtual_stain
-    if ctx.roi:raise RuntimeError('WSI streaming requires whole_slide scope')
+    if ctx.roi and ctx.roi.get('type') != 'rectangle':
+        raise RuntimeError('仅支持矩形选区')
+    source = ctx.stain_source if ctx.roi else None
     settings=get_settings();provider=shg if kind=='virtual_shg' else virtual_stain
     if not provider.available():raise RuntimeError('缺少已启用并校验的真实虚拟染色权重')
     resource=settings.shg_weights_path if kind=='virtual_shg' else settings.her2_weights_path
-    model=provider.load_generator(getattr(ctx, "local_weights", None) or resource,ctx.device);reader=get_reader(str(ctx.slide_path))
-    width,height=ctx.width0,ctx.height0;p=plan(kind,width,height);step=p['chunk_size']
+    model = None if source else provider.load_generator(getattr(ctx, "local_weights", None) or resource,ctx.device)
+    reader = None if source else get_reader(str(ctx.slide_path))
+    ox, oy, right, bottom = roi_bounds(ctx.roi, ctx.width0, ctx.height0)
+    width,height=right-ox,bottom-oy
+    p=plan(kind,width,height);step=p['chunk_size']
+    if ctx.roi:
+        p['origin'] = [ox, oy]
+    if source:
+        p.update(source_job_id=source[0], source_sha256=source[3])
     count = ctx.params.get('partition_count')
     if count:
         p['partition_count'] = count
@@ -287,7 +320,7 @@ def run(ctx,kind):
     from app.services.analysis.stain_peers import Exchange
     peers = Exchange(ctx, key, p['chunks'], kind)
     # Do not multiply requests to the remote slide service.
-    peers.disabled = tiles.remote or not (settings.wsi_shg_gpu_assist if kind == 'virtual_shg'
+    peers.disabled = bool(source) or tiles.remote or not (settings.wsi_shg_gpu_assist if kind == 'virtual_shg'
                                           else settings.wsi_her2_gpu_assist)
     if ctx.assisting:
         if peers.disabled:
@@ -307,7 +340,7 @@ def run(ctx,kind):
     start=time.monotonic();done=0;reused=0;raw_sum=0.;raw_min=float('inf');raw_max=float('-inf')
     raw_name='virtual-shg-raw.tiff' if kind=='virtual_shg' else 'virtual-her2.tiff'
     raw_path=ctx.artifact_dir/raw_name
-    with checkpoint(cache, p) as store:
+    with checkpoint(cache, p) as store, cached_pixels(source, kind) as pixels:
         with ThreadPoolExecutor(max_workers=1) as encoder, tiles, peers:
             pending = None
             for y in range(0,height,step):
@@ -322,6 +355,12 @@ def run(ctx,kind):
                     else:
                         ready = None
                         output = legacy_chunk(base/legacy_key/f'{x}_{y}.deflate', store.limit, decode)
+                        if pixels is not None and output is None:
+                            left = ox+x-source[2]['x']
+                            top = oy+y-source[2]['y']
+                            output = np.asarray(pixels[top:top+h, left:left+w])
+                            if output.shape[:2] != (h,w) or not np.isfinite(output).all():
+                                raise RuntimeError('历史结果未完整覆盖选区')
                         if output is not None:
                             reused += 1
                         else:
@@ -359,12 +398,13 @@ def run(ctx,kind):
         raw = cache/'prediction.part'
         overlay,statistics=build_pyramid(cache,raw,width,height,kind,ctx)
         check_cancel(ctx)
+        overlay.update(origin_x=ox, origin_y=oy)
         raw_path.hardlink_to(raw)
         (cache/'overlay').rename(ctx.artifact_dir/'overlay')
         (cache/'preview.png').replace(ctx.artifact_dir/'preview.png')
     summary={'partition_count':count or p['chunks'],'kind':kind,'result_name':'H&E→SHG 虚拟染色（研究预测）' if kind=='virtual_shg' else 'H&E→HER2 虚拟染色（研究预测）',
              'algorithm_version':'uw-loci-shg@native128-linear96-v1' if kind=='virtual_shg' else 'bci-attention-unet32@1.0.0',
-             'scope':{'type':'whole_slide'},'region':{'x':0,'y':0,'width':width,'height':height},'output_pixels':width*height,
+             'scope':ctx.roi or {'type':'whole_slide'},'region':{'x':ox,'y':oy,'width':width,'height':height},'output_pixels':width*height,
              'streaming':{**p,'completed_chunks':done,'reused_chunks':reused,'coverage':1.0,'raw_file':raw_name,'raw_sha256':raw_sha,'storage':'inline-bigtiff-v3','preview_file':'preview.png','preview_only':True},
              'note':provider.NOTE,'warnings':[provider.NOTE],'elapsed_seconds':round(time.monotonic()-start,3),'device':{'type':ctx.device},
              'model':{'name':'UW-LOCI residual SHG generator' if kind=='virtual_shg' else 'BCI released attention_unet_32','source':provider.SOURCE,'weights_sha256':provider.WEIGHTS_SHA256,'patch_size':128 if kind=='virtual_shg' else 1024},

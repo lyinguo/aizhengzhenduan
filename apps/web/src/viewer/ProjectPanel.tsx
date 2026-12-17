@@ -65,8 +65,10 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
   }
   const differentResult = result?.kind === kind && result.model_version_id && selected && result.model_version_id !== selected.model_version_id
   const streaming = scope==='whole_slide' && current?.supports_whole_slide_streaming
-  const gpu = Boolean((streaming ? current?.streaming_devices : current?.available_devices)?.includes('cuda'))
   const region = analysisRegion(scope, roi, slide)
+  const tiledRoi = scope === 'rect' && current?.supports_roi_streaming && !!region &&
+    Boolean(analysisIssue({...current, supports_roi_streaming:false}, region, slide, scope))
+  const gpu = Boolean((streaming || tiledRoi ? current?.streaming_devices : current?.available_devices)?.includes('cuda'))
   const tileControl = kind === 'lung_segmentation' && streaming
   const [tileEdge, setTileEdge] = useState<string | null>(null)
   const [dynamic, setDynamic] = useState<boolean | null>(null)
@@ -131,7 +133,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
   const waitingDisk = pendingJob?.state === 'waiting_resources'
   if (exportOnly) {
     const raw = Boolean(result?.summary?.streaming)
-    const label = t(raw ? '导出完整整片结果（TIFF）' : '导出分析结果（ZIP）')
+    const label = t(raw ? coverage?.partial ? '导出选区结果（TIFF）' : '导出完整整片结果（TIFF）' : '导出分析结果（ZIP）')
     return <div className="space-y-2">
       <Button size="sm" variant="secondary" className="w-full" onClick={onExportJob} loading={exporting}
         disabled={!canExport} icon={<Package className="h-3.5 w-3.5" />}>{label}</Button>
@@ -300,6 +302,7 @@ export default function ProjectPanel({ kinds, defaultKind, thumbnailUrl, roi, ro
     ) : null}
     {coverage?.partial && <p className="text-xs text-ink-500">{t('未分析区域不代表阴性。')}
       {roi && !sameRegion && ' ' + t('当前框选区域与保存结果不同，需点击开始或重新识别。')}</p>}
+    {tiledRoi && !issue && !busy && !rerun && <p className="text-xs text-ink-500">{t('优先复用已有结果，未命中时自动分块识别整个选区。')}</p>}
     {issue && !isAnalysisBusy(pendingJob) ? <p role="status" className="text-xs text-coral-600">{t(issue)}</p> : null}
     {error ? <p role="alert" className="rounded-lg border border-coral-600/30 bg-white p-2 text-xs text-coral-600">{t(error)}</p> : null}
     {!busy && current && !gpu && <p role="status" className="text-xs text-ink-500">{t('GPU 暂未上线，提交后将排队等待。')}</p>}

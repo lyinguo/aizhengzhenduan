@@ -17,7 +17,9 @@ KIND = "lung_segmentation"
 
 
 def run_blocks(ctx, model, digest):
-    width, height = ctx.width0, ctx.height0
+    from .base import roi_bounds
+    ox, oy, right, bottom = roi_bounds(ctx.roi, ctx.width0, ctx.height0)
+    width, height = right - ox, bottom - oy
     options = {k: ctx.params[k] for k in ("lung_tile_size", "lung_adaptive") if k in ctx.params}
     spec = plan(KIND, width, height, lung_params=options) if options else plan(KIND, width, height)
     scale = spec.get("feature_downsample", 1)
@@ -30,6 +32,8 @@ def run_blocks(ctx, model, digest):
     identity = dict(slide=ctx.slide_id, source=str(ctx.slide_path), size=stat.st_size,
                     modified=stat.st_mtime_ns, weights=digest, width=width, height=height,
                     step=step, algorithm="lung-native128-stride96-v1")
+    if ctx.roi:
+        identity['origin'] = [ox, oy]
     if count:
         identity['partition_count'] = count
     if spec.get("feature_mode"):
@@ -51,7 +55,7 @@ def run_blocks(ctx, model, digest):
                 if labels is None:
                     # Use global stride origins on both sides of every boundary.
                     # Only the actual slide edges may have replicated padding.
-                    rgb, dx, dy = source_window(reader, KIND, x, y, w, h, width, height, scale=scale)
+                    rgb, dx, dy = source_window(reader, KIND, ox+x, oy+y, w, h, ctx.width0, ctx.height0, scale=scale)
                     if rgb.shape[0] < dy + h or rgb.shape[1] < dx + w:
                         raise RuntimeError("肺分割原图分块读取不完整")
                     def infer(image, extent, index):
@@ -72,6 +76,7 @@ def run_blocks(ctx, model, digest):
         raw_sha = store.seal(ctx)
         raw = cache / "prediction.part"
         overlay, hist = build_pyramid(cache, raw, width, height, KIND, ctx)
+        overlay.update(origin_x=ox, origin_y=oy)
         check_cancel(ctx)
         if int(hist[1:5].sum()) != width * height or hist.sum() != width * height:
             raise RuntimeError("肺分割整片覆盖或标签校验失败")

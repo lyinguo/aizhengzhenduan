@@ -9,6 +9,8 @@ const large={width:129479,height:70141,mpp_x:.2527,mpp_y:.2527}
 const region=analysisRegion('whole_slide',null,large)
 assert.equal(analysisIssue(nuclei,region,large,'whole_slide'),null)
 assert.match(analysisIssue(nuclei,region,large,'rect'),/上限/)
+assert.equal(analysisIssue({...nuclei,supports_roi_streaming:true},region,large,'rect'),null)
+assert.equal(analysisIssue({...nuclei,supports_roi_streaming:true},null,large,'rect').includes('ROI'),true)
 assert.match(analysisIssue({...nuclei,supports_whole_slide_streaming:false},region,large,'whole_slide'),/上限/)
 const shg={kind:'virtual_shg',max_region_pixels:16000000}
 assert.equal(analysisRegion('rect',null,slide),null)
@@ -28,6 +30,7 @@ for(const image of [{width:768,height:768},{width:3000,height:2000},{width:4000,
 }
 assert.match(analysisIssue(shg,analysisRegion('whole_slide',null,slide),slide,'whole_slide'),/整张切片.*未启动任务/)
 assert.match(analysisIssue(shg,{x:0,y:0,width:4001,height:4000},slide,'rect'),/选区超过/)
+assert.equal(analysisIssue({...shg,supports_roi_streaming:true},{x:11,y:2,width:6001,height:5501},slide,'rect'),null)
 const body=analysisBody('virtual_shg','rect',r)
 assert.equal(body.device,'cuda')
 assert.equal(body.scope.geometry.max_x,2600); assert.equal(body.scope.geometry.max_y,2700)

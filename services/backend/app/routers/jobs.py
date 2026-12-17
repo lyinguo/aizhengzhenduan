@@ -107,7 +107,8 @@ def _resolve_scope(db: Session, slide: Slide, scope: dict) -> dict:
             raise AppError("INVALID_PARAMETER", "rect 范围需要 min_x/min_y/max_x/max_y", 422)
         x0, y0 = float(geometry["min_x"]), float(geometry["min_y"])
         x1, y1 = float(geometry["max_x"]), float(geometry["max_y"])
-        if x1 <= x0 or y1 <= y0 or x0 < 0 or y0 < 0 or x1 > slide.width0 or y1 > slide.height0:
+        if (not all(map(math.isfinite, (x0, y0, x1, y1))) or x1 <= x0 or y1 <= y0
+                or x0 < 0 or y0 < 0 or x1 > slide.width0 or y1 > slide.height0):
             raise AppError("INVALID_PARAMETER", "rect 范围非法", 422)
         return {"type": "rect", "geometry": {k: float(geometry[k]) for k in keys}, "roi_type": "rectangle"}
     raise AppError("INVALID_PARAMETER", f"不支持的范围类型：{scope_type}", 422)
@@ -229,6 +230,16 @@ def create_job(
     for key in ("lung_tile_size", "lung_adaptive"):
         payload.params.pop(key, None)
     payload.params.update(lung_params)
+    # Round outwards exactly as the worker does. Keep the original slide geometry
+    # in the request, but budget and schedule only the requested rectangle.
+    rect = scope.get("roi_type") == "rectangle"
+    width, height = slide.width0, slide.height0
+    if rect:
+        from app.services.analysis.base import roi_bounds
+        x0, y0, x1, y1 = roi_bounds({"type":"rectangle","geometry":scope["geometry"]}, width, height)
+        width, height = x1-x0, y1-y0
+        if min(width, height) <= 0:
+            raise AppError("INVALID_SCOPE", "选区无效，请重新框选", 422)
     streaming_plan=None
     admission_state='queued'
     storage_snapshot=None
@@ -241,24 +252,33 @@ def create_job(
         maximum = {"virtual_her2": settings.virtual_stain_max_pixels,
                    "lung_segmentation": settings.lung_max_pixels, "virtual_shg": settings.shg_max_pixels,
                    "fine_tissue": settings.fine_tissue_max_pixels}[payload.kind]
-        requested = _roi_pixel_area(scope) or slide.width0 * slide.height0
-        if settings.wsi_streaming_enabled and scope.get('type')=='whole_slide' and payload.kind in {'virtual_shg','virtual_her2','fine_tissue','lung_segmentation'} and ('partition_count' in payload.params or lung_params or payload.kind=='fine_tissue' or requested > maximum or payload.params.get('whole_slide_streaming') is True):
+        requested = width * height
+        whole_stream = not rect and ('partition_count' in payload.params or lung_params
+                                     or payload.kind=='fine_tissue' or payload.params.get('whole_slide_streaming') is True)
+        if settings.wsi_streaming_enabled and (whole_stream or requested > maximum):
             from app.services.wsi_streaming import plan
             from app.services.wsi_storage import lock_storage
             try:patch=fine_tissue.patch_size(slide.mpp_x,slide.mpp_y)[0] if payload.kind=='fine_tissue' else None
             except RuntimeError as exc:raise AppError('INVALID_CALIBRATION',str(exc),422) from exc
             lock_storage(db)
-            streaming_plan=plan(payload.kind,slide.width0,slide.height0,patch_size=patch,lung_params=lung_params)
+            streaming_plan=plan(payload.kind,width,height,patch_size=patch,lung_params=lung_params)
         elif requested > maximum:
             raise AppError("SCOPE_TOO_LARGE", f"模型分析区域 {requested:,} 像素，超过单次上限 {maximum:,} 像素；请缩小 ROI。没有启动新任务，也没有截取部分区域代替分析。", 422,
                            {"requested_pixels": requested, "max_region_pixels": maximum})
-    if (payload.kind == "nuclei_segmentation" and scope["type"] == "whole_slide"
+    if (payload.kind == "nuclei_segmentation" and (scope["type"] == "whole_slide" or rect)
             and settings.wsi_streaming_enabled and settings.research_models_enabled
             and settings.hovernext_base_url and settings.hovernext_profile in hovernext.CONTRACTS):
         from app.services.wsi_streaming import plan
         from app.services.wsi_storage import lock_storage
-        lock_storage(db)
-        streaming_plan = plan(payload.kind, slide.width0, slide.height0)
+        tiled = not rect
+        if rect:
+            try:
+                hovernext.validate_region(width, height, slide.mpp_x, slide.mpp_y, settings.hovernext_profile, settings.hovernext_max_pixels)
+            except ValueError:
+                tiled = True
+        if tiled:
+            lock_storage(db)
+            streaming_plan = plan(payload.kind, width, height)
     if "partition_count" in payload.params and payload.kind not in NEEDS_CLASSIFIER:
         if not streaming_plan:
             raise AppError("INVALID_PARAMETER", "当前模型未启用整片分块识别", 422)
@@ -393,7 +413,7 @@ def create_job(
         )
         if existing:
             valid_hashes = {request_hash}
-            if streaming_plan and not quick and payload.kind in {"virtual_shg", "virtual_her2"}:
+            if not rect and streaming_plan and not quick and payload.kind in {"virtual_shg", "virtual_her2"}:
                 # An idempotent repeat across the writer upgrade has the same
                 # request except for the old two-copy reservation.
                 from app.services.wsi_streaming import stain_budget
@@ -412,11 +432,18 @@ def create_job(
         if saved:
             return {**_project_brief(saved, role, user), "kind_label": KIND_LABELS.get(saved.kind, saved.kind), "reused": True}
 
+        if rect and settings.wsi_streaming_enabled and payload.kind in {"virtual_shg", "virtual_her2"}:
+            source = reusable_job(db, project_id, slide_id, payload.kind, payload.model_version_id, input_json, covering=True)
+            if source:
+                from app.services.wsi_streaming import plan
+                input_json["stain_source_id"] = source.id
+                streaming_plan = input_json["streaming_plan"] = plan(payload.kind, width, height)
+
     if streaming_plan:
         # A repeated accepted request returns its existing job even if free space
         # has since fallen. Only new jobs need another admission decision.
         from app.services.wsi_streaming import preflight
-        checked=preflight(db,settings,payload.kind,slide.width0,slide.height0,device,
+        checked=preflight(db,settings,payload.kind,width,height,device,
                           patch_size=streaming_plan.get('patch_size'),allow_wait=True,lung_params=lung_params,
                           overview=streaming_plan if quick else None)
         admission_state=checked.pop('_admission_state')
@@ -849,6 +876,10 @@ def list_kinds(
                 "label": label,
                 "needs_classifier": kind in NEEDS_CLASSIFIER,
                 "supports_roi": kind in ROI_KINDS,
+                "supports_roi_streaming": bool(settings.wsi_streaming_enabled and (
+                    kind in {'virtual_shg', 'virtual_her2', 'fine_tissue', 'lung_segmentation'} or (
+                        kind == 'nuclei_segmentation' and settings.research_models_enabled
+                        and settings.hovernext_base_url and settings.hovernext_profile in hovernext.CONTRACTS))),
                 "available_devices": ["cuda"] if (kind,False) in routes else [],
                 "streaming_devices": ["cuda"] if (kind,True) in routes else [],
                 "scope_note": scope_notes.get(kind),

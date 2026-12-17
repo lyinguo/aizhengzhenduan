@@ -41,6 +41,16 @@ def progress_units(job: Job) -> tuple[int, int]:
         parts = (job.result_json or {}).get("partition_count")
         if type(parts) is int and parts > 0:
             return parts, parts
+    if job.kind in {"virtual_shg", "virtual_her2", "lung_segmentation"}:
+        inputs = getattr(job, "input_json", None) or {}
+        plan = inputs.get("streaming_plan") or {}
+        parts = plan.get("chunks")
+        if inputs.get("roi") and type(parts) is int and parts > 0:
+            # The final pyramid counter is a count of PNG files, not ROI blocks.
+            if job.state == "succeeded":
+                return parts, parts
+            if job.phase == "compute" and job.total_units == parts * 1000:
+                return (job.done_units or 0) // 1000, parts
     return job.done_units, job.total_units
 
 

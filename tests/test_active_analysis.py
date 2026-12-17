@@ -286,3 +286,23 @@ def test_whole_stream_count_validation_and_reuse(tmp_path,monkeypatch):
                 assert submit(8, params=params).json()['id'] == quick.json()['id']
                 assert submit(8).status_code == 409
                 assert submit(9, params=dict(params, nuclei_adaptive=True)).status_code == 422
+                # Round fractional ROI edges outwards. Force tiling on this small fixture.
+                key = dict(virtual_shg='shg_max_pixels',virtual_her2='virtual_stain_max_pixels',
+                           lung_segmentation='lung_max_pixels',fine_tissue='fine_tissue_max_pixels',
+                           nuclei_segmentation='hovernext_max_pixels')[kind]
+                monkeypatch.setattr(jobs.settings, key, 8_000_000)
+                scope = dict(type="rect", geometry=dict(min_x=99.7,min_y=141.5,max_x=5500,max_y=4100.1))
+                request = dict(kind=kind,scope=scope,params=dict(whole_slide_streaming=False))
+                response = client.post(url, json=request)
+                assert response.status_code == 202, response.text
+                data = response.json()['input']
+                assert data['roi']['geometry'] == scope['geometry']
+                spec = data['streaming_plan']
+                assert (spec['width'],spec['height']) == (5401,3960)
+                assert spec['estimated_disk_bytes'] < default['input']['streaming_plan']['estimated_disk_bytes']
+                assert data['slide']['width'] == 6001
+                scope['geometry']['max_x'] = 150
+                scope['geometry']['max_y'] = 210
+                small = client.post(url,json=request)
+                assert small.status_code == 202, small.text
+                assert not small.json()['input']['streaming_plan']
