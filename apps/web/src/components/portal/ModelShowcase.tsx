@@ -80,6 +80,9 @@ export function ModelGrid({ items, manage = false }: { items: ModelCard[]; manag
       {items.map(card => {
         const { title, summary, icon: Icon, color } = presentation[card.kind]
         const first = card.examples[0]
+        // Public cards open the published slide directly, even for trained releases.
+        // Keep the release preview in management and as a fallback when no slide exists.
+        const preview = card.release_id && (manage || !first)
         // Tissue and tumor can share a checkpoint. The clicked task determines the version tab.
         const versions = '/console/model-versions?kind=' + encodeURIComponent(card.kind)
         const warning = card.status === 'error' || card.status === 'not_loaded'
@@ -100,7 +103,7 @@ export function ModelGrid({ items, manage = false }: { items: ModelCard[]; manag
             <dd className="break-words">{card.number || t(card.version ? '版本未登记' : '未绑定')}{card.number && ' · ' + ((manage && card.training_name) || t(card.release_id ? '训练版本' : '预置模型'))}</dd>
           </dl>
           <div className="mt-4 flex items-center justify-between gap-2 border-t border-sand-200 pt-3 text-sm">
-            {card.release_id ? <button type="button" aria-label={t(title)+' · '+t('查看模型效果')} className="inline-flex items-center gap-1.5 font-medium text-pine-700 after:absolute after:inset-0" onClick={()=>setSelected(card)}>
+            {preview ? <button type="button" aria-label={t(title)+' · '+t('查看模型效果')} className="inline-flex items-center gap-1.5 font-medium text-pine-700 after:absolute after:inset-0" onClick={()=>setSelected(card)}>
               {t('查看模型效果')}<ArrowRight size={15} aria-hidden /></button> : first ? <Link to={resultLink(card.kind, first)} aria-label={t(title) + ' · ' + t(first.current ? '查看模型效果' : '查看历史效果')}
               className="inline-flex items-center gap-1.5 font-medium text-pine-700 after:absolute after:inset-0 after:rounded-2xl focus-visible:underline">
               {t(first.current ? '查看模型效果' : '查看历史效果')}<ArrowRight size={15} aria-hidden />
