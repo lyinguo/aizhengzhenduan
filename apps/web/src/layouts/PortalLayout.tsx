@@ -21,6 +21,7 @@ interface BrandSetting {
 interface NavItem {
   label: string
   href: string
+  visible?: boolean
 }
 
 interface FooterSetting {
@@ -43,10 +44,25 @@ export default function PortalLayout() {
   const [mobileOpen, setMobileOpen] = useState(false)
 
   useEffect(() => {
-    api
-      .get<{ settings: PortalSettings }>('/portal')
-      .then((data) => { registerContentTranslations(data); setSettings(data.settings || {}) })
-      .catch(() => setSettings({}))
+    let active = true
+    const load = () => {
+      api.get<{ settings: PortalSettings }>('/portal')
+        .then(data => {
+          if (!active) return
+          registerContentTranslations(data)
+          setSettings(data.settings || {})
+        })
+        .catch(() => { /* Keep the last successfully loaded header. */ })
+    }
+    const onPublished = (event: StorageEvent) => {
+      if (event.key === 'portal-menu-updated') load()
+    }
+    load()
+    window.addEventListener('storage', onPublished)
+    return () => {
+      active = false
+      window.removeEventListener('storage', onPublished)
+    }
   }, [])
 
   useEffect(() => {
@@ -54,13 +70,7 @@ export default function PortalLayout() {
   }, [location.pathname, location.hash])
 
   const brand = settings.brand || {}
-  const previousSections = new Set(['#introduction', '#coverage', '#annotations', '#workspace', '#models', '/console'])
-  const nav = [
-    { label: '预置模型库', href: '#models' },
-    { label: '数据概况', href: '#coverage' },
-    { label: '后台工作台', href: '/console' },
-    ...(settings.nav || []).filter(item => !previousSections.has(item.href)),
-  ]
+  const nav = (settings.nav || []).filter(item => item.visible !== false)
   const copyright = settings.footer?.copyright
 
   return (
@@ -76,7 +86,7 @@ export default function PortalLayout() {
             </span>
           </Link>
 
-          <nav className="hidden items-center gap-6 lg:flex">
+          <nav className="hidden min-w-0 items-center gap-6 overflow-x-auto whitespace-nowrap lg:flex">
             {t(nav.map((item) => (
               <PortalLink key={item.href} href={item.href} className="text-sm text-ink-500 transition-colors hover:text-pine-700">
                 {t(item.label)}
@@ -88,19 +98,19 @@ export default function PortalLayout() {
             <AccountControls />
           </div>
 
-          <button
+          {nav.length > 0 && <button
             type="button"
             aria-label={t("展开导航")}
             className="rounded-lg p-2 text-ink-500 hover:bg-sand-200 lg:hidden"
             onClick={() => setMobileOpen((v) => !v)}
           >
             {t(mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />)}
-          </button>
+          </button>}
         </div>
 
-        {t(mobileOpen ? (
+        {t(mobileOpen && nav.length > 0 ? (
           <div className="border-t border-sand-300/60 bg-sand-50 px-4 py-3 lg:hidden">
-            <div className="flex flex-col gap-2">
+            <div className="flex max-h-[65vh] flex-col gap-2 overflow-y-auto break-words">
               {t(nav.map((item) => (
                 <PortalLink key={item.href} href={item.href} onClick={() => setMobileOpen(false)} className="rounded-lg px-2 py-2 text-sm text-ink-500">
                   {t(item.label)}

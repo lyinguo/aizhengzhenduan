@@ -6,6 +6,7 @@ import { Button, EmptyState, ErrorNotice, Spinner, Tabs, type TabItem } from '..
 import { ConsolePageHeader } from '../../components/console/ConsolePageHeader'
 import { CrudSection } from '../../components/console/CrudSection'
 import { AnnotationStatsTab } from '../../components/console/AnnotationStatsTab'
+import { PortalMenuTab } from '../../components/console/PortalMenuTab'
 import { PortalSettingsTab } from '../../components/console/PortalSettingsTab'
 import {
   annotationCategoriesTab,
@@ -24,6 +25,7 @@ import { t, useI18n } from "../../lib/i18n"
 
 
 const TABS = [
+  { key: 'menu', label: '导航菜单' },
   { key: 'settings', label: '站点设置' },
   { key: 'sections', label: '区块' },
   { key: 'stats', label: '统计卡' },
@@ -84,7 +86,8 @@ export default function CmsPage() {
     const raw = data?.raw
     const counts: Record<string, number | undefined> = raw
       ? {
-          settings: Object.keys(raw.settings ?? {}).length,
+          menu: raw.settings.nav?.length,
+          settings: Object.keys(raw.settings).filter(key => key !== 'nav').length,
           sections: raw.sections.length,
           stats: raw.stats.length,
           organs: raw.organs.length + raw.cancer_types.length,
@@ -104,6 +107,8 @@ export default function CmsPage() {
     const ctx: CmsContext = { organs: raw.organs, slides: raw.available_slides ?? [], kinds }
 
     switch (tab) {
+      case 'menu':
+        return <PortalMenuTab key={JSON.stringify(raw.settings.nav)} initial={raw.settings.nav || []} onChanged={load} />
       case 'settings':
         return <PortalSettingsTab settings={raw.settings} onChanged={load} />
       case 'sections':

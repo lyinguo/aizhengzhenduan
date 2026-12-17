@@ -22,7 +22,7 @@ export function PortalSettingsTab({ settings, onChanged }: {
 }) {
   useI18n()
   const formId = useId()
-  const items = Object.entries(settings).map(([key, value]) => ({ key, value }))
+  const items = Object.entries(settings).filter(([key]) => key !== 'nav').map(([key, value]) => ({ key, value }))
   const [modalOpen, setModalOpen] = useState(false)
   const [editingKey, setEditingKey] = useState<string | null>(null)
   const [keyText, setKeyText] = useState('')
@@ -51,6 +51,10 @@ export function PortalSettingsTab({ settings, onChanged }: {
     const key = keyText.trim()
     if (!key) {
       setFormError('请填写设置项标识')
+      return
+    }
+    if (key.toLowerCase() === 'nav') {
+      setFormError('请通过导航菜单编辑')
       return
     }
     if (key.length > 64) {
@@ -91,7 +95,7 @@ export function PortalSettingsTab({ settings, onChanged }: {
         <div>
           <h2 className="text-base font-semibold text-ink">{t("站点设置")}</h2>
           <p className="mt-1 text-xs leading-relaxed text-ink-400">
-            {t("品牌、导航、首屏与页脚等结构化配置，按标识覆盖更新，暂不支持删除设置项。")}</p>
+            {t("品牌与页脚等高级设置")}</p>
         </div>
         <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={openCreate}>
           {t("新建")}</Button>
@@ -148,7 +152,7 @@ export function PortalSettingsTab({ settings, onChanged }: {
         }
       >
         <form id={formId} onSubmit={handleSubmit} className="space-y-4">
-          <Field label={t("设置项标识")} required hint={editingKey ? '创建后不可修改' : '如 brand、nav、hero、footer'}>
+          <Field label={t("设置项标识")} required hint={editingKey ? '创建后不可修改' : '如 brand、footer'}>
             <Input
               value={keyText}
               disabled={saving || Boolean(editingKey)}

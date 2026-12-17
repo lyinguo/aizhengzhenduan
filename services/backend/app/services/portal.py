@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.services import portal_demo
+from app.services.portal_menu import menu_rows
 from app.models.entities import (
     AnnotationCategory,
     AnnotationStat,
@@ -35,6 +36,7 @@ DEMO_KINDS = portal_demo.KINDS
 def portal_payload(db: Session) -> dict:
     settings_map = {row.key: row.value_json for row in db.scalars(
         select(SiteSetting).where(SiteSetting.key.in_(("brand", "nav", "hero", "footer"))))}
+    settings_map["nav"] = [row for row in menu_rows(settings_map.get("nav")) if row["visible"]]
     sections = [
         {
             "key": s.key,

@@ -150,6 +150,44 @@ def test_static_overview_only_contains_published_synthetic_result(session_api, t
         assert not index.exists()
 
 
+def test_menu_publication_authorization_validation_and_visibility(session_api):
+    from app.services.portal_menu import _LEGACY
+
+    client, engine, credentials = session_api
+    path = "admin/portal/settings/nav"
+    login = client.post("auth/login", json=credentials).json()
+    headers = {"Authorization": "Bearer " + login["access_token"]}
+    assert client.put(path, json={"value": []}).status_code == 401
+    assert client.put(path, headers=headers, json={"value": []}).status_code == 403
+    with Session(engine) as db:
+        db.query(User).one().is_superuser = True
+        db.add(SiteSetting(key="nav", value_json=_LEGACY))
+        db.commit()
+
+    def live():
+        return client.get("portal").json()["settings"]["nav"]
+
+    def save(value):
+        return client.put(path, headers=headers, json={"value": value})
+
+    assert [r["href"] for r in live()] == ["#models", "#coverage", "/console"]
+    menu = [{"label": "标注", "href": "#annotations", "visible": True},
+            {"label": "管理", "href": "/console", "visible": False},
+            {"label": "帮助", "href": "https://example.org/help", "visible": True}]
+    assert save(menu).status_code == 200
+    assert live() == [menu[0], menu[2]]
+    assert client.get("admin/portal", headers=headers).json()["raw"]["settings"]["nav"] == menu
+    for invalid in ({}, [{"label": " ", "href": "/"}], [menu[0], menu[0]],
+                    [{**menu[0], "visible": "false"}], [None]):
+        assert save(invalid).status_code == 422
+    for bad in ("javascript:alert(1)", "//example.org", "https://user@example.org", "https://bad:abc",
+                "data:text/html,x", "https:///nohost", "/#unknown", "https://x\\path"):
+        assert save([{"label":"链接", "href":bad}]).status_code == 422
+    assert live() == [menu[0], menu[2]]
+    assert save([]).status_code == 200 and live() == []
+    assert save(_LEGACY).status_code == 200 and len(live()) == 5
+
+
 def test_logout_revokes_only_this_session(session_api):
     client, engine, credentials = session_api
     first, second = [client.post("auth/login", json=credentials).json()["access_token"] for _ in range(2)]

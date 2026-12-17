@@ -115,7 +115,7 @@ export interface PortalRaw {
   showcase_models: ShowcaseModelRow[]
   demo_slides: DemoSlideRow[]
   steps: PortalStepRow[]
-  settings: Record<string, unknown>
+  settings: Record<string, unknown> & { nav: { label: string; href: string; visible: boolean }[] }
   available_slides: AvailableSlide[]
 }
 

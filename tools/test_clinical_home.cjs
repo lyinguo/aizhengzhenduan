@@ -76,14 +76,17 @@ const PortalLink=compile('components/portal/PortalLink.tsx',{'../../lib/i18n':i1
 const layoutImports={'../components/SessionGate':{AccountControls:()=>null},'../lib/api':{},'../lib/branding':compile('lib/branding.ts'),'../components/TaskNotifications':{default:()=>null},'../components/portal/PortalLink':{PortalLink},'../lib/i18n':i18n}
 const Layout=compile('layouts/PortalLayout.tsx',layoutImports).default
 const layout=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(Layout)))
-assert.match(layout,/预置模型库/);assert.match(layout,/数据概况/);assert.match(layout,/后台工作台/)
+assert.doesNotMatch(layout,/预置模型库|数据概况|后台工作台/,'do not flash a hidden menu before CMS data loads')
 assert.doesNotMatch(layout,/Switch to English|在线演示已就绪|LanguageToggle/)
 assert.doesNotMatch(layout,/<footer|仅供科研使用/,'omit the empty footer while CMS settings load')
 const footer={copyright:'© 2026 癌症AI平台',disclaimer:'本站输出仅供科研与教学使用，不构成诊断意见。'}
+const nav=[{label:'科室标注',href:'#annotations'},{label:'后台工作台',href:'/console',visible:false},{label:'切片概览',href:'#coverage'}]
 const LoadedLayout=compile('layouts/PortalLayout.tsx',{...layoutImports,react:{...React,
-  useState:initial=>React.useState(typeof initial==='object'?{footer}:initial)}}).default
+  useState:initial=>React.useState(typeof initial==='object'?{footer,nav}:initial)}}).default
 const loaded=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/viewer'},React.createElement(LoadedLayout)))
 assert.match(loaded,/© 2026 癌症AI平台/)
+assert.match(loaded,/href="\/#annotations"[^>]*>科室标注[\s\S]*href="\/#coverage"[^>]*>切片概览/)
+assert.doesNotMatch(loaded,/后台工作台|预置模型库|数据概况/)
 assert.doesNotMatch(loaded,/仅供科研|不构成诊断意见/)
 const login=fs.readFileSync(path.join(root,'apps/web/src/pages/console/LoginPage.tsx'),'utf8')
 assert.doesNotMatch(login,/仅供科研使用|不构成诊断意见|默认账号|超级管理员|showAccounts/)

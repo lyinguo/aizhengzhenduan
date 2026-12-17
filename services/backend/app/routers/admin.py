@@ -35,6 +35,7 @@ from app.models.entities import (
     User,
 )
 from app.services.portal import portal_payload
+from app.services.portal_menu import menu_rows
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 AdminUser = Annotated[User, Depends(require_superuser)]
@@ -302,6 +303,8 @@ def admin_portal(admin: AdminUser, db: DB) -> dict:
             for s in db.scalars(select(Slide).order_by(Slide.created_at.desc()))
         ],
     }
+    settings = payload["raw"]["settings"]
+    settings["nav"] = menu_rows(settings.get("nav"))
     return payload
 
 
@@ -315,6 +318,10 @@ def put_setting(key: str, admin: AdminUser, db: DB, payload: dict = Body(...)) -
     row = db.get(SiteSetting, key)
     from app.services import portal_demo
     value = payload.get("value", payload)
+    if key.casefold() == "nav":
+        if key != "nav":
+            raise AppError("INVALID_MENU", "请通过导航菜单编辑", 422)
+        value = menu_rows(value, saving=True)
     if key == portal_demo.KEY:
         portal_demo.validate(db, value)
     if row is None:
