@@ -127,29 +127,22 @@ async function test(){
  const offline=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(componentScope.exports.default)))
  assert.match(offline,/暂时无法确认任务状态/)
  assert.doesNotMatch(offline,/GPU 识别中|CPU 识别中|任务心跳已过期|并发上限|我的任务/)
- // Keep the job ID out of visible text but preserve desktop grouping and click-through.
- const toasts=[],desktop=[],opened=[]
+ const toasts=[],desktop=[]
  imports['./ui'].pushToast=(message,type)=>toasts.push([message,type])
  componentScope.document={hidden:true}
- componentScope.window={focus(){},location:{assign:url=>opened.push(url)}}
  componentScope.Notification=class {
   static permission='granted'
-  constructor(title,options){Object.assign(this,{title},options);desktop.push(this)}
-  close(){}
+  constructor(){desktop.push(this)}
  }
  for(const item of uiFeed.items){
   componentScope.announce(item)
-  const notice=desktop.at(-1)
   const state=taskStateLabel(item.state)
   const title=item.state==='failed'?'组织分析 · V6 · test-v1 · 切片 bbbbbbbb':'HER2虚拟染色 · 切片 aaaaaaaa'
   assert.deepEqual(toasts.at(-1),[state+' · '+title,item.state==='failed'?'error':'success'])
-  assert.equal(notice.title,state)
-  assert.equal(notice.body,title)
-  assert.equal(notice.tag,'lamina-job-'+item.id)
-  notice.onclick()
-  assert.equal(opened.at(-1),item.viewer_url)
  }
- assert.match(html,/全部标为已读/);assert.match(html,/完全关闭浏览器后/)
+ assert.equal(desktop.length,0,'No system alerts even when permission was granted')
+ assert.match(html,/全部标为已读/)
+ assert.doesNotMatch(html,/桌面提醒|完全关闭浏览器后/)
  assert.equal(taskStateLabel('failed'),'分析失败')
  console.log('PASS: global notification polling, real-state delivery, errors, persistence, account isolation and late unmount responses')
 }

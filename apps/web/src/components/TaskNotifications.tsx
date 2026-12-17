@@ -32,12 +32,6 @@ function announce(item: TaskNotice) {
   const name = notificationTitle(item)
   const message = `${state} · ${name}`
   pushToast(message, item.state === 'succeeded' ? 'success' : item.state === 'failed' ? 'error' : 'info')
-  if (document.hidden && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-    try {
-      const notice = new Notification(state, {body: name, tag: 'lamina-job-' + item.id})
-      notice.onclick = () => { window.focus(); window.location.assign(taskDestination(item)); notice.close() }
-    } catch { /* The persistent inbox remains available if desktop delivery fails. */ }
-  }
 }
 
 /** Mounted above Routes: navigating away never stops the queue or its notification poll. */
@@ -102,8 +96,6 @@ export default function TaskNotifications() {
   const container = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [permission, setPermission] = useState(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
-  const desktopAvailable = typeof window !== 'undefined' && window.isSecureContext && typeof Notification !== 'undefined'
   useEffect(() => {
     if (!open) return
     const closeOutside = (event: MouseEvent) => {
@@ -143,12 +135,6 @@ export default function TaskNotifications() {
     try { await api.post('/notifications/jobs/read-all', {through: feed.server_time}); refreshTaskNotifications() }
     catch { pushToast(t('通知已读状态保存失败'), 'error') }
     finally { setBusy(false) }
-  }
-  async function desktop() {
-    if (!desktopAvailable) return
-    const result = await Notification.requestPermission()
-    setPermission(result)
-    if (result !== 'granted') pushToast(t('未开启桌面提醒，站内通知仍可使用'), 'info')
   }
   return <div ref={container} className="relative shrink-0">
     <button type="button" onClick={() => { setOpen(!open); refreshTaskNotifications() }} aria-label={t('任务与通知')}
@@ -204,10 +190,6 @@ export default function TaskNotifications() {
         </Link>)}
         {feed && !error && !feed.items.length && !active && !interrupted.length ? <p className="py-3 text-xs text-ink-400">{t('暂无任务通知')}</p> : null}
         {feed && feed.total > feed.items.length ? <Link to="/console/jobs" onClick={() => setOpen(false)} className="text-xs text-pine-700 underline">{t('查看全部历史任务')}</Link> : null}
-        <div className="mt-3 border-t border-sand-200 pt-3 text-[11px] text-ink-400">
-          <button onClick={() => void desktop()} disabled={!desktopAvailable || permission==='granted' || permission==='denied'} className="text-pine-700 disabled:text-ink-400">{t(permission==='granted' ? '桌面提醒已开启' : '开启桌面提醒')}</button>
-          <p className="mt-1">{t('桌面提醒需要 HTTPS 和浏览器授权，且本站仍有页面打开；完全关闭浏览器后，重新打开查看未读通知。')}</p>
-        </div>
       </section>
     ) : null}
   </div>
