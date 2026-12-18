@@ -99,13 +99,22 @@ for(const adapter of ['hovernext','bci_generator','shg_generator']){
 console.log('PASS: verified original package path, history, archived and unavailable weights')
 const report=id=>view('EvaluationCenter','/console/evaluations/'+id,{
   4:rows.filter(r=>r.id===id).map(r=>({...r,latest_id:rows.findLast(x=>x.model_version_id===r.model_version_id).id})),
-  13:true
+  12:true
 },{evaluationId:id})
 assert.match(report('passed'),/releases\?version=custom-v1/)
 assert.match(report('passed'),/导出评估报告/)
 rows.push({...rows[0],id:'running',model_version_id:'other',state:'running',result:{}})
 assert.doesNotMatch(report('running'),/导出评估报告|申请上架/)
-rows.push({...rows[0],id:'failed',state:'rejected',policy:{request_sequence:3}})
+for (const state of ['rejected','completed']) {
+  rows.push({...rows[0],id:state,state,policy:{request_sequence:3,accuracy:.7},result:{
+    metrics:{accuracy:.1,macro_f1:0},baseline:{accuracy:.5,macro_f1:.4},gates:{accuracy:false}}})
+  const markup=report(state)
+  assert.match(markup,/申请上架/)
+  assert.match(markup,/10\.00%/)
+  assert.match(markup,/0\.00%/)
+  assert.doesNotMatch(markup,/评估标准|达标线|通过|允许下降/)
+}
+rows.push({...rows[0],id:'failed',state:'failed',result:{},policy:{request_sequence:4}})
 assert.doesNotMatch(report('passed'),/申请上架/)
 assert.match(report('passed'),/最新评估/)
 assert.doesNotMatch(report('failed'),/申请上架/)
@@ -121,13 +130,14 @@ const namedCatalog=[{...catalog[1],versions:[{...catalog[1].versions[0],number:'
 const evalPage=(suffix,records=[],params={})=>view('EvaluationCenter','/console/evaluations'+suffix,
   {0:true,1:true,2:namedCatalog,3:data,4:params.evaluationId ? records.map(r=>({
     ...r,kind:preset.kind,model_identity:evaluationEditions.find(v=>v.version_id===r.model_version_id)
-  })) : records,13:true,14:evaluationEditions},params)
+  })) : records,12:true,13:evaluationEditions},params)
 const waiting=evalPage('')
 assert.match(waiting,/组织分析 · V6 · test-v1/)
 assert.match(waiting,/肿瘤分析 · V2 · test-v1/)
 assert.doesNotMatch(waiting,/archived-test/)
 assert.match(waiting,/version=custom-v1&amp;dataset_revision_id=rev"/)
 const picker=evalPage('?version=custom-v1&dataset_revision_id=rev')
+assert.doesNotMatch(picker,/评估标准|最低准确率|最低测试样本数|最低宏平均/)
 assert.match(picker,/selected="">组织分析 · V6 · test-v1/)
 assert.match(picker,/value="rev" selected=/)
 assert.doesNotMatch(evalPage('',rows),/前往评估/)

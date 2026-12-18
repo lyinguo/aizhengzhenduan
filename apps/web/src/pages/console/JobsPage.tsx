@@ -29,7 +29,7 @@ const statusOptions: Record<string, string> = {
 }
 const states: Record<string, string> = {
   waiting_resources: '等待磁盘空间', pending_queue: '等待入队', queued: '排队中', cancel_requested: '取消中',
-  result_deleted: '结果已删除', result_deleting: '清理中', succeeded: '已完成', failed: '失败', canceled: '已取消', paused: '已暂停', passed: '评估通过', rejected: '评估未通过',
+  result_deleted: '结果已删除', result_deleting: '清理中', succeeded: '已完成', failed: '失败', canceled: '已取消', paused: '已暂停', completed: '评估完成', passed: '评估完成', rejected: '评估完成',
 }
 const waiting: Record<string, string> = {
   cpu_busy: '等待 CPU 空闲', memory_busy: '等待可用内存', gpu_busy: '等待可用显存', worker_busy: '等待前序任务完成',
@@ -37,8 +37,8 @@ const waiting: Record<string, string> = {
 const running = { slide: '分析中', training: '训练中', evaluation: '评估中' }
 
 function TaskStatus({ row }: { row: Task }) {
-  const bad = ['failed', 'rejected'].includes(row.state)
-  const done = ['succeeded', 'passed'].includes(row.state)
+  const bad = row.state === 'failed'
+  const done = ['succeeded', 'completed', 'passed', 'rejected'].includes(row.state)
   const active = row.state === 'running' && !row.lease_expired
   const stage = row.category === 'slide' && (row.phase === 'pyramid' ? '正在生成图层' : row.phase === 'assemble' ? '正在拼接结果' : null)
   const label = row.lease_expired ? '任务心跳已过期' : active ? stage || running[row.category]

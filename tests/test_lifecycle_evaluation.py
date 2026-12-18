@@ -8,7 +8,7 @@ from app.services import lifecycle_training as training
 from app.routers import lifecycle_evaluation as routes
 from test_versioned_training import setup
 
-def test_real_independent_evaluation_records_baseline_gates_hashes_and_failure(tmp_path,monkeypatch):
+def test_real_independent_evaluation_records_baseline_metrics_hashes_and_failure(tmp_path,monkeypatch):
  sessions,(id,revision_id)=setup(tmp_path,monkeypatch)
  monkeypatch.setattr(evaluation,'SessionLocal',sessions)
  with sessions() as db:
@@ -32,7 +32,7 @@ def test_real_independent_evaluation_records_baseline_gates_hashes_and_failure(t
  assert next(s for s in snapshots if s['phase']=='load_baseline')['current']==4
  assert snapshots[-1]['current']==snapshots[-1]['baseline']==snapshots[-1]['test_samples']==4
  with sessions() as db:
-  row=db.get(EvaluationRun,eid);assert row.state=='passed',row.error
+  row=db.get(EvaluationRun,eid);assert row.state=='completed',row.error
   assert row.result['test_samples']==4 and row.result['baseline']['samples']==4
   assert row.result['weights_sha256']==version.weights_sha256 and not row.result['clinical_validated']
   assert row.result['metrics']['samples']==4 and row.result['baseline_definition'].startswith('same initial')
@@ -44,13 +44,20 @@ def test_real_independent_evaluation_records_baseline_gates_hashes_and_failure(t
   rejected=EvaluationRun(model_version_id=version.id,dataset_revision_id=revision_id,policy={**policy,'min_class_support':99},created_by='admin');db.add(rejected);db.commit();rid=rejected.id
  evaluation.process_evaluation(rid)
  with sessions() as db:
-  assert db.get(EvaluationRun,rid).state=='rejected'
+  complete=db.get(EvaluationRun,rid)
+  assert complete.state=='completed' and 'gates' not in complete.result
+  assert complete.result['policy']=={'device':'cpu'}
+  assert complete.result['metrics']['macro_f1']>=0
   failed=EvaluationRun(model_version_id=version.id,dataset_revision_id=revision_id,policy={**policy,'min_samples':99},created_by='admin')
   db.add(failed);db.commit();fid=failed.id
+  # A broken baseline is a real execution error, independent of scores.
+  v=db.get(ModelVersion,version.id)
+  v.params_json={**v.params_json,'initial_checkpoint_sha256':'wrong'}
+  db.commit()
  evaluation.process_evaluation(fid)
  with sessions() as db:
   failure=db.get(EvaluationRun,fid)
-  assert failure.state=='failed' and failure.result['progress']['current']==0
+  assert failure.state=='failed' and failure.result['progress']['current']==4 and 'BASELINE_CHECKPOINT_CHANGED' in failure.error
   assert 'metrics' not in failure.result
  with sessions() as db:
   rev=db.get(DatasetRevision,revision_id);manifest=rev.manifest_json
@@ -71,6 +78,7 @@ def test_evaluation_api_contract_and_duplicate_guard(tmp_path,monkeypatch):
                        weights_path=str(checkpoint),weights_sha256=sha(checkpoint));db.add(version);db.commit()
   body=routes.Evaluate(model_version_id=version.id,dataset_revision_id=revision_id,min_samples=2)
   row=routes.create(body,db,SimpleNamespace(id='admin'));assert row['state']=='queued'
+  assert row['policy']=={'device':'cpu','request_sequence':1}
   assert row['result']['progress']==dict(phase='queued',current=0,baseline=0,test_samples=4,compare=False)
   with pytest.raises(AppError) as err:routes.create(body,db,SimpleNamespace(id='admin'))
   assert err.value.code=='EVALUATION_ACTIVE'
@@ -80,6 +88,22 @@ def test_evaluation_api_contract_and_duplicate_guard(tmp_path,monkeypatch):
   from app.services.model_releases import latest_evaluation
   assert latest_evaluation(db,version.id).id==second['id']
   assert routes.detail(row['id'],db,None)['latest_id']==second['id']
+
+
+def test_release_picker_includes_versions_older_than_history_page(tmp_path, monkeypatch):
+ sessions,_=setup(tmp_path,monkeypatch)
+ with sessions() as db:
+  for number in range(101):
+   db.add(EvaluationRun(model_version_id=str(number), dataset_revision_id='rev', state='completed',
+                        created_by='admin', policy={'request_sequence':1}))
+  db.add(EvaluationRun(model_version_id='7', dataset_revision_id='rev', state='failed',
+                       created_by='admin', policy={'request_sequence':2}))
+  db.commit()
+  assert len(routes.listing(db,None,compact=True)['items'])==100
+  latest=routes.listing(db,None,latest_only=True)['items']
+  assert len(latest)==101
+  assert next(row for row in latest if row['model_version_id']=='7')['state']=='failed'
+  assert all(set(row)=={'id','state','model_version_id'} for row in latest)
 
 
 def test_progress_counts_only_consumed_batches_including_short_tail(monkeypatch):

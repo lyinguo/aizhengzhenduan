@@ -34,7 +34,10 @@ const model = {name:'模型 A',kind:'tissue_semantic',versions:[
 const results=['a','b','c'].map(model_version_id=>({model_version_id,state:'passed',policy:{request_sequence:1}}))
 assert.equal(steps.candidates([model],results,'portal_demo').length,1)
 assert.equal(steps.candidates([{...model,kind:'virtual_her2'}],results,'production').length,0)
-assert.equal(steps.candidates([model],[...results,{model_version_id:'a',state:'rejected',policy:{request_sequence:2}}],'portal_demo').length,0)
+for (const state of ['completed','rejected','running','failed','queued']) {
+ const matches=steps.candidates([model],[...results,{model_version_id:'a',state,policy:{request_sequence:2}}],'portal_demo')
+ assert.equal(matches.length,['completed','rejected'].includes(state)?1:0)
+}
 for(const [state,action] of [['pending_review','check'],['approved','list'],['listed','publish'],['published','rollback'],['rolled_back',null],['failed',null]]) {
  assert.equal(steps.releaseAction({id:'one',state},'one'),action)
 }

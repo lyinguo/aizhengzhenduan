@@ -1,7 +1,8 @@
 import json
 from pathlib import Path
 from fastapi import APIRouter,Response
-from pydantic import BaseModel,Field,ConfigDict
+from pydantic import BaseModel,Field,ConfigDict,model_validator
+from app.services.evaluation_results import evaluation_state, execution_options, report_values, latest_results, version_status
 from sqlalchemy import select
 from app.routers.lifecycle_data import DB,Admin,audit
 from app.core.errors import AppError
@@ -18,20 +19,26 @@ class Evaluate(BaseModel):
     model_version_id:str
     dataset_revision_id:str
     baseline_version_id:str|None=None
-    psnr:float=Field(default=20,ge=0,le=120)
-    max_mae:float=Field(default=.15,ge=0,le=1)
-    typed_pixel_accuracy:float=Field(default=.5,ge=0,le=1)
-    accuracy:float=Field(default=.7,ge=0,le=1)
-    macro_f1:float=Field(default=.6,ge=0,le=1)
-    mean_iou:float=Field(default=.5,ge=0,le=1)
-    mean_dice:float=Field(default=.6,ge=0,le=1)
-    min_samples:int=Field(default=30,ge=2,le=5000)
-    min_class_support:int=Field(default=1,ge=1)
-    max_regression:float=Field(default=.05,ge=0,le=1)
     device:str=Field(default='cpu',pattern='^(cpu|cuda)$')
-def evaluation_payload(row):return {'id':row.id,'model_version_id':row.model_version_id,'baseline_version_id':row.baseline_version_id,'dataset_revision_id':row.dataset_revision_id,'state':row.state,'policy':row.policy,'result':row.result,'error':row.error,'created_at':str(row.created_at),'finished_at':str(row.finished_at) if row.finished_at else None}
+
+    @model_validator(mode='before')
+    @classmethod
+    def ignore_retired_limits(cls, data):
+        # Older browser tabs may still send the old form. Keep rejecting unknown fields.
+        return execution_options(data) if isinstance(data, dict) else data
+
+
+def evaluation_payload(row):
+    return dict(id=row.id, model_version_id=row.model_version_id, baseline_version_id=row.baseline_version_id,
+                dataset_revision_id=row.dataset_revision_id, state=evaluation_state(row.state),
+                policy=execution_options(row.policy), result=report_values(row.result), error=row.error,
+                created_at=str(row.created_at), finished_at=str(row.finished_at) if row.finished_at else None)
+
 @router.get('/evaluations')
-def listing(db:DB,user:Admin,compact:bool=False):
+def listing(db:DB,user:Admin,compact:bool=False,latest_only:bool=False):
+    if latest_only:
+        # The 100-row history page may omit valid versions. Use the same order as release checks.
+        return {"items": [dict(model_version_id=vid, **row) for vid, row in latest_results(db).items()]}
     if compact:
         r = EvaluationRun
         query = select(r.id, r.model_version_id, r.dataset_revision_id, r.state,
@@ -41,6 +48,8 @@ def listing(db:DB,user:Admin,compact:bool=False):
                   "result":{"progress":row.progress}} for row in db.execute(query).mappings()]
         for item in items:
             item.pop('progress')
+            item['state'] = evaluation_state(item['state'])
+            item['policy'] = execution_options(item['policy'])
         items.sort(key=lambda x:(x["created_at"],int(x["policy"].get("request_sequence",0)),x["id"]),reverse=True)
         return {"items":items}
     rows=list(db.scalars(select(EvaluationRun).order_by(EvaluationRun.created_at.desc(),EvaluationRun.id.desc()).limit(100)))
@@ -70,12 +79,13 @@ def evaluation_options(db: DB, user: Admin):
             contract=dict(training_modes=contract.get('training_modes') or [],
                           input_size=contract.get('input_size'), normalization=contract.get('normalization')),
             versions=[])
+    latest = latest_results(db, [row.id for row in versions if row.status == 'evaluation_failed'])
     for row in versions:
         model = models.get(row.model_id)
         if not model:
             continue
         local = row.weights_path and row.weights_sha256 and Path(row.weights_path).is_file()
-        model['versions'].append(dict(id=row.id, version=row.version, source=row.source, status=row.status,
+        model['versions'].append(dict(id=row.id, version=row.version, source=row.source, status=version_status(row.status, latest.get(row.id)),
             weights_state='registered-local' if local else 'missing',
             params=dict(lifecycle_kind=row.kind, dataset_revision_id=row.revision_id, labels=row.labels),
             **identities.get(row.id, {})))
@@ -131,6 +141,8 @@ def create(body:Evaluate,db:DB,user:Admin):
     if body.baseline_version_id:
         base=db.get(ModelVersion,body.baseline_version_id);bp=db.get(ModelProfile,base.model_id) if base else None
         if not bp or bp.kind!=profile.kind or bp.adapter!=profile.adapter:raise AppError('BASE_TASK_MISMATCH','对照模型类别或架构不一致',422)
+    if not any(s['split']=='test' for s in manifest['samples']):
+        raise AppError('EMPTY_INDEPENDENT_TEST_SET','该数据集没有独立测试样本',422)
     if not device_status(db,body.device)['available']:raise AppError('DEVICE_UNAVAILABLE','评估设备不可用',422)
     prior=list(db.scalars(select(EvaluationRun.policy).where(EvaluationRun.model_version_id==version.id)))
     policy=body.model_dump(exclude={'model_version_id','dataset_revision_id','baseline_version_id'});policy['request_sequence']=max([int(p.get('request_sequence',0)) for p in prior]+[0])+1
@@ -151,7 +163,7 @@ def detail(id:str,db:DB,user:Admin):
     latest=latest_evaluation(db,row.model_version_id)
     payload=evaluation_payload(row)
     # Keep sample hashes available in the full export, out of the polling response.
-    payload['result']={k:v for k,v in (row.result or {}).items() if k!='test_image_sha256'}
+    payload['result']={k:v for k,v in payload['result'].items() if k!='test_image_sha256'}
     return {**payload,'latest_id':latest.id if latest else row.id,
             'dataset_name':dataset.name if dataset else None,'dataset_version':dataset.version if dataset else None,
             'kind':dataset.kind if dataset else None,

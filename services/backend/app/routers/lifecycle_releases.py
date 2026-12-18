@@ -98,6 +98,6 @@ def archive(id:str,db:DB,user:Admin,archived:bool=True):
         evaluating=db.scalar(select(EvaluationRun.id).where(EvaluationRun.model_version_id==id,EvaluationRun.state.in_(['queued','running'])))
         if active or busy or evaluating:raise AppError('MODEL_IN_USE','当前绑定、执行或评估中的版本不能归档',409)
     latest=service.latest_evaluation(db,id)
-    version.status='archived' if archived else 'evaluated' if latest and latest.state=='passed' and latest.result.get('weights_sha256')==version.weights_sha256 else 'pending_evaluation'
+    version.status='archived' if archived else 'evaluated' if latest and latest.state in service.COMPLETED and latest.result.get('weights_sha256')==version.weights_sha256 else 'pending_evaluation'
     audit(db,user,'model.version.archive',id,{'archived':archived});db.commit();return {'id':id,'status':version.status}
 

@@ -6,7 +6,8 @@ from sqlalchemy.orm import defer
 
 from app.core.errors import AppError
 from app.models.entities import MLModel, ModelVersion, TrainingRun, Dataset
-from app.models.lifecycle import ModelEdition, ModelProfile, DatasetRevision, LocalPreset, EvaluationRun
+from app.services.evaluation_results import latest_results, version_status, version_metrics
+from app.models.lifecycle import ModelEdition, ModelProfile, DatasetRevision, LocalPreset
 
 
 def ordinal(value):
@@ -197,10 +198,7 @@ def history(db, *, compact=False, edition_id=None):
         presets.setdefault(preset.version_id, {})[preset.kind] = preset
     names = dict(db.execute(select(Dataset.id, Dataset.name)).all())
     revisions = dict(db.execute(select(DatasetRevision.id, DatasetRevision.version)).all())
-    latest = {}
-    for vid, eid, state in db.execute(select(EvaluationRun.model_version_id, EvaluationRun.id,
-            EvaluationRun.state).order_by(EvaluationRun.created_at, EvaluationRun.id)):
-        latest[vid] = {"id":eid, "state":state}
+    latest = latest_results(db)
     query = (select(ModelEdition, MLModel.name, ModelProfile.kind, ModelVersion, TrainingRun)
              .join(MLModel, MLModel.id == ModelEdition.model_id)
              .outerjoin(ModelProfile, ModelProfile.model_id == MLModel.id)
@@ -222,6 +220,7 @@ def history(db, *, compact=False, edition_id=None):
             summary = {k:v for k,v in scores.items() if isinstance(v,(float,int))}
             metrics = ({'independent_evaluation':{'metrics':summary}} if report.get('metrics')
                        else {'validation':summary} if metrics.get('validation') else summary)
+        status = version.status if version else run.state if run else "deleted"
         bindings = presets.get(item.version_id, {})
         task_kind = params.get("lifecycle_kind") or config.get("task_kind") or kind
         local = bindings.get(task_kind) or next(iter(bindings.values()), None)
@@ -236,14 +235,14 @@ def history(db, *, compact=False, edition_id=None):
             "kind":task_kind, "preset_kinds":list(bindings), "family": families.get(item.model_id),
             "number":item.number, "version_id":item.version_id, "original":version.version if version else None,
             "preset":bool(local or (version and (version.source=="pretrained" or params.get("runtime")))),
-            "status":version.status if version else run.state if run else "deleted",
+            "status":version_status(status, latest.get(item.version_id)),
             "created_at":(version.created_at if version else item.created_at).isoformat()+"Z",
             "run_id":item.run_id, "task":run.name if run else None, "progress":run.progress if run else None,
             "error":run.error_message if run else None, "dataset_id":dataset,
             "dataset_name":config.get("dataset_name") or names.get(dataset),
             "dataset_version":config.get("dataset_version") or revisions.get(revision),
             "revision_id":revision, "config":config, "base_version_id":params.get("base_version_id"),
-            "weights_path":path, "weights_sha256":digest, "metrics":metrics,
+            "weights_path":path, "weights_sha256":digest, "metrics":version_metrics(metrics),
             "evaluation":latest.get(item.version_id), "disease_tags":item.disease_tags,
             "tag_revision":item.tag_revision,
             "taggable":bool(version and version.source=="trained" and version.training_run_id and not params.get("runtime")),

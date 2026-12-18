@@ -11,6 +11,7 @@ from app.services.model_catalog import sync_catalog,CLASSIFIERS
 from app.services.lifecycle_training import verified_revision
 from app.services.training_checks import cell_types, selection_hash
 from app.services import preset_tuning as tune, training_queue
+from app.services.evaluation_results import latest_results, version_status
 from app.services.execution_devices import training_device_status as device_status
 
 router=APIRouter(prefix='/lifecycle',tags=['versioned-training'])
@@ -41,9 +42,10 @@ def training_models(db):
         .where(v.model_id.in_(models), v.status!='archived')
         .order_by(v.created_at.desc(), v.id.desc())).all()
     identities = version_identities(db, (row.id for row in versions))
+    latest = latest_results(db, [row.id for row in versions if row.status == 'evaluation_failed'])
     for vid, mid, version, source, status, path, digest, task, size, norm in versions:
         local = bool(path and digest and Path(path).is_file())
-        models[mid]['versions'].append(dict(id=vid, version=version, source=source, status=status,
+        models[mid]['versions'].append(dict(id=vid, version=version, source=source, status=version_status(status, latest.get(vid)),
             weights_state='registered-local' if local else 'missing',
             params=dict(lifecycle_kind=task, input_size=size, normalization=norm), **identities.get(vid, {})))
     return list(models.values())

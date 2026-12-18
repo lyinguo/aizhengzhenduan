@@ -74,7 +74,7 @@ def test_restart_requeues_interrupted_evaluation_on_its_own_device(tmp_path, mon
     assert not training_worker.run_one(loop)
     with sessions() as db:
         row = db.get(EvaluationRun, eid)
-        assert row.state == "passed", row.error
+        assert row.state == "completed", row.error
         assert row.result["metrics"]["samples"] == row.result["baseline"]["samples"] == 4
         assert db.get(EvaluationRun, previous).state == "rejected"
         assert db.get(EvaluationRun, gpu).state == "running"

@@ -8,6 +8,7 @@ from app.core.errors import AppError
 from app.models.entities import ModelVersion,MLModel,TrainingRun
 from app.models.lifecycle import EvaluationRun,DatasetRevision,ModelProfile,ModelRelease,PortalModelBinding,ModelEdition
 from app.services.dataset_versions import sha
+from app.services.evaluation_results import COMPLETED, latest_results
 from app.services.lifecycle_training import verified_revision,load_trained,VersionedSamples
 from app.services.model_catalog import check_version
 
@@ -16,9 +17,8 @@ from app.services import preset_tuning as tune, release_preview
 SUPPORTED={'tissue_semantic','tumor_heatmap','fine_tissue','lung_segmentation'}
 
 def latest_evaluation(db,version_id):
-    rows=list(db.execute(select(EvaluationRun.id,EvaluationRun.policy,EvaluationRun.created_at).where(EvaluationRun.model_version_id==version_id)))
-    row=max(rows,key=lambda r:(int(r.policy.get('request_sequence',0)),r.created_at,r.id)) if rows else None
-    return db.get(EvaluationRun,row.id) if row else None
+    row = latest_results(db, [version_id]).get(version_id)
+    return db.get(EvaluationRun, row['id']) if row else None
 
 def release_requirements(db,release,require_latest=True):
     version=db.get(ModelVersion,release.model_version_id);profile=db.get(ModelProfile,version.model_id) if version else None
@@ -29,8 +29,9 @@ def release_requirements(db,release,require_latest=True):
         from app.services.analysis.fine_tissue import LABELS
         if labels!=LABELS:raise AppError('LABEL_CONTRACT_MISMATCH','九类组织显示契约不匹配，不能上架',422)
     if release.kind=='tumor_heatmap' and 'tumor' not in labels:raise AppError('LABEL_CONTRACT_MISMATCH','肿瘤热图需要真实 tumor 标签，不能用其他类别冒充',422)
-    if not evaluation or evaluation.id!=release.evaluation_id or evaluation.state!='passed':raise AppError('EVALUATION_REQUIRED','必须通过最新独立评估后才能发布',422)
-    if (evaluation.result or {}).get('weights_sha256')!=version.weights_sha256 or not version.weights_path or sha(version.weights_path)!=version.weights_sha256:raise AppError('WEIGHTS_CHANGED','当前权重与通过评估的权重不一致',409)
+    if not evaluation or evaluation.id!=release.evaluation_id or evaluation.state not in COMPLETED or not (evaluation.result or {}).get('metrics'):
+        raise AppError('EVALUATION_REQUIRED','请先完成该版本的最新独立评估',422)
+    if (evaluation.result or {}).get('weights_sha256')!=version.weights_sha256 or not version.weights_path or sha(version.weights_path)!=version.weights_sha256:raise AppError('WEIGHTS_CHANGED','当前权重与评估时的权重不一致',409)
     revision=db.get(DatasetRevision,evaluation.dataset_revision_id);manifest=verified_revision(revision)
     if evaluation.result.get('dataset_manifest_sha256')!=revision.manifest_sha256:raise AppError('EVALUATION_DATA_CHANGED','评估数据版本已改变',409)
     if version.status=='archived':raise AppError('MODEL_ARCHIVED','已归档版本不能发布',409)
@@ -178,7 +179,7 @@ def analysis_options(db, environment):
                 continue
             if state == "listed":
                 evaluation = latest_evaluation(db, vid)
-                if not evaluation or evaluation.id != eid or evaluation.state != "passed":
+                if not evaluation or evaluation.id != eid or evaluation.state not in COMPLETED:
                     continue
             versions.append(dict(model_version_id=vid, release_id=release_id, state=state,
                                  version=number, model_name=model, training_name=name,

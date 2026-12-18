@@ -74,8 +74,9 @@ def test_admin_combined_queue_progress_search_and_stable_pages(context):
     assert {x['id'] for x in combined['items'][:2]}=={run.id,c.running.id}
     assert get(job_id=c.running.id)['items'][0]['lease_expired']
     assert get(state='active')['total']==3
-    assert get(state='failed')['total']==2
-    assert get(state='completed')['total']==2
+    assert get(state='failed')['total']==1
+    assert get(state='completed')['total']==3
+    assert get(category='evaluation',state='completed')['items'][0]['state']=='completed'
     assert get(category='evaluation')['items'][0]['id']==ev.id
     item=get(q='study-b')['items'][0]
     assert item['title']==run.name and item['progress']==.35 and item['model_identity']['number']=='V2'

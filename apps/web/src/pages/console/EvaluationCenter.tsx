@@ -1,4 +1,4 @@
-import { latestResults } from '../../lib/releaseSteps'
+import { evaluationComplete, latestResults } from '../../lib/releaseSteps'
 import { evaluationChoices, evaluationUrl } from '../../lib/evaluationSelection'
 import type { Edition } from './VersionHistory'
 import { clinicalTask, modelLabel } from '../../lib/clinicalPresentation'
@@ -34,18 +34,6 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
     [busy, setBusy] = useState(false)
   const [selected, setSelected] = useState<string>()
   const [selectedRevision, setSelectedRevision] = useState<string>()
-  const [policy, setPolicy] = useState<any>({
-    psnr: 20,
-    max_mae: 0.15,
-    typed_pixel_accuracy: 0.5,
-    accuracy: 0.7,
-    macro_f1: 0.6,
-    mean_iou: 0.5,
-    mean_dice: 0.6,
-    min_samples: 30,
-    min_class_support: 1,
-    max_regression: 0.05,
-  })
   const [deviceChoice, setDeviceChoice] = useState('')
   const [devices, setDevices] = useState<Record<string, {available:boolean}>>({})
   const device = deviceChoice || (devices.cuda?.available ? 'cuda' : devices.cpu?.available ? 'cpu' : '')
@@ -178,27 +166,6 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
           )
           .map((r: any) => ({ ...r, dataset_name: d.name })),
   )
-  const pair = ['shg_generator', 'bci_generator'].includes(target?.model.adapter)
-  const cells = target?.model.adapter === 'hovernext'
-  const thresholds = pair
-    ? ['psnr', 'max_mae']
-    : cells
-      ? ['mean_iou', 'mean_dice', 'typed_pixel_accuracy']
-      : target?.model.adapter === 'lung_unet'
-        ? ['mean_iou', 'mean_dice']
-        : ['accuracy', 'macro_f1']
-  const captions: Record<string, string> = {
-    psnr: '最低峰值信噪比 (dB)',
-    max_mae: '最大平均绝对误差',
-    mean_iou: '最低 IoU',
-    mean_dice: '最低 Dice',
-    typed_pixel_accuracy: '最低分型像素准确率',
-    min_samples: '最低测试样本数',
-    min_class_support: '每类最低样本或像素数',
-    max_regression: pair ? '允许信噪比下降 (dB)' : '允许主指标下降',
-    accuracy: '最低准确率',
-    macro_f1: '最低宏平均 F1',
-  }
   const action = async (fn: () => Promise<unknown>) => {
     setBusy(true)
     setError(null)
@@ -222,18 +189,18 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
   const current = detail && detail.latest_id === detail.id
   const nextStep = (row: any) => {
     if ((row.latest_id || latest.get(row.model_version_id)?.id) !== row.id) return null
-    const passed = row.state === 'passed'
-    if (!passed && !['failed', 'rejected'].includes(row.state)) return null
+    const complete = evaluationComplete(row.state)
+    if (!complete && row.state !== 'failed') return null
     return (
       <Link
-        className={passed
+        className={complete
           ? 'shrink-0 rounded-lg bg-pine-600 px-3 py-2 text-sm text-white hover:bg-pine-700'
           : 'shrink-0 text-sm text-pine-700'}
-        to={passed
+        to={complete
           ? '/console/releases?version=' + encodeURIComponent(row.model_version_id)
           : evaluationUrl({ version: row.model_version_id, revision: row.dataset_revision_id })}
       >
-        {t(passed ? '申请上架' : '重新评估')} →
+        {t(complete ? '申请上架' : '重新评估')} →
       </Link>
     )
   }
@@ -241,7 +208,7 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
   return (
     <div className="mx-auto max-w-6xl space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <SectionTitle title={t(evaluationId ? (detail && ['passed','rejected'].includes(detail.state) ? '评估结果' : '评估详情') : form ? '新建评估' : '模型评估')} />
+        <SectionTitle title={t(evaluationId ? (detail && evaluationComplete(detail.state) ? '评估结果' : '评估详情') : form ? '新建评估' : '模型评估')} />
         {evaluationId || form ? (
           <Link className="text-sm text-pine-700" onClick={() => setCreating(false)} to="/console/evaluations">
             ‹ {t('全部评估记录')}
@@ -302,34 +269,6 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
             </p>
           )}
           {evaluating && <p role="status">{t('该版本正在评估，请查看评估记录。')}</p>}
-          {target && (
-            <details className="rounded-xl bg-sand-50 p-3 text-sm">
-              <summary className="mb-2 cursor-pointer">
-                {t('评估标准')} · {thresholds.map((k) => t(captions[k]) + ' ' + policy[k]).join(' · ')}
-              </summary>
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-                {thresholds
-                  .concat(
-                    pair
-                      ? ['min_samples', 'max_regression']
-                      : ['min_samples', 'min_class_support', 'max_regression'],
-                  )
-                  .map((key) => (
-                    <label key={key}>
-                      {t(captions[key])}
-                      <input
-                        className={input}
-                        aria-label={key}
-                        type="number"
-                        step="any"
-                        value={policy[key]}
-                        onChange={(e) => setPolicy((p: any) => ({ ...p, [key]: Number(e.target.value) }))}
-                      />
-                    </label>
-                  ))}
-              </div>
-            </details>
-          )}
           <label className="block">
             {t('评估设备')}
             <select aria-label={t('评估设备')} className={input} disabled={busy || !Object.keys(devices).length}
@@ -345,7 +284,6 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
             onClick={() =>
               void action(async () => {
                 const row = await api.post<any>('/lifecycle/evaluations', {
-                  ...policy,
                   model_version_id: version,
                   dataset_revision_id: revision,
                   device,
@@ -399,22 +337,24 @@ function EvaluationWorkspace({ search }: { search: URLSearchParams }) {
       {evaluationId && !detail && !error && <p>{t('加载中…')}</p>}
       {detail ? (
         <Card className="space-y-3">
-          <h3 className="flex flex-wrap items-center gap-2 break-words font-semibold">
-            <span translate="no">{modelLabel(detail.kind || '',detail.model_identity,t)}</span>
-            <span className={'whitespace-nowrap rounded-full px-3 py-1 text-xs ' +
-              (['rejected','failed'].includes(detail.state) ? 'bg-amber-50 text-amber-800' : 'bg-pine-50 text-pine-700')}>
-              {t(detail.state === 'running' ? '评估中' : lifecycleState(detail.state))}
-            </span>
-          </h3>
-          <EvaluationReport row={detail} />
-          <div className="flex flex-wrap items-center gap-3">
-            {nextStep(detail)}
-            {['passed', 'rejected'].includes(detail.state) && detail.result?.metrics && (
-              <Button variant="secondary" onClick={() => void action(download)}>
-                {t('导出评估报告')}
-              </Button>
-            )}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="flex flex-wrap items-center gap-2 break-words font-semibold">
+              <span translate="no">{modelLabel(detail.kind || '',detail.model_identity,t)}</span>
+              <span className={'whitespace-nowrap rounded-full px-3 py-1 text-xs ' +
+                (detail.state === 'failed' ? 'bg-amber-50 text-amber-800' : 'bg-pine-50 text-pine-700')}>
+                {t(detail.state === 'running' ? '评估中' : lifecycleState(detail.state))}
+              </span>
+            </h3>
+            <div className="flex flex-wrap items-center gap-3">
+              {nextStep(detail)}
+              {evaluationComplete(detail.state) && detail.result?.metrics && (
+                <Button variant="secondary" onClick={() => void action(download)}>
+                  {t('导出评估报告')}
+                </Button>
+              )}
+            </div>
           </div>
+          <EvaluationReport row={detail} />
           {!current && detail.latest_id && (
             <Link
               className="block text-sm text-pine-700"

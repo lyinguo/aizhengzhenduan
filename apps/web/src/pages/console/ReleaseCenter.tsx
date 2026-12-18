@@ -76,7 +76,7 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
   useEffect(() => {
     if (tab !== 'apply' || !data || data.loaded) return
     let active = true
-    void Promise.all([api.get<any>('/lifecycle/catalog'), api.get<any>('/lifecycle/evaluations?compact=true')])
+    void Promise.all([api.get<any>('/lifecycle/catalog'), api.get<any>('/lifecycle/evaluations?latest_only=true')])
       .then(([models, evaluations]) => {
         if (active) setData({ ...data, models: models.items, evaluations: evaluations.items, loaded: true })
       })
@@ -164,7 +164,7 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
     setMessage('正在加载模型并试运行…')
     const preflight = await api.post<any>('/lifecycle/releases/' + row.id + '/check', {})
     remember({ ...row, checks: { ...row.checks, preflight } })
-    setMessage(preflight.api_smoke ? '检查通过，请审核。' : '检查未通过，请重试。')
+    setMessage(preflight.api_smoke ? '试运行完成，请审核。' : '试运行失败，请重试。')
   }
   const act = async (fn: () => Promise<void>) => {
     if (disabled) return
@@ -388,7 +388,7 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
               </p>}
               {!choices.length ? (
                 <div className="space-y-3">
-                  <p>{t('暂无可申请的版本。请确认本地权重有效，并通过最新独立评估。')}</p>
+                  <p>{t('暂无可申请的版本。请确认本地权重有效，并完成独立评估。')}</p>
                   <div className="flex flex-wrap gap-4 text-pine-700">
                     <Link to={evaluate}>{t('去评估')} →</Link>
                     <Link to="/console/model-versions">{t('查看模型版本')}</Link>
@@ -397,7 +397,7 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
               ) : (
                 <>
                   <label className="block">
-                    {t('已通过评估的版本')}
+                    {t('已完成评估的版本')}
                     <select
                       className={input}
                       disabled={disabled}
@@ -498,7 +498,7 @@ function ReleaseWorkspace({ search }: { search: URLSearchParams }) {
                   {detail.checks.publish_error}
                 </p>
               )}
-              {detail.checks?.verified_generation && <p>{t('切换验证通过')}</p>}
+              {detail.checks?.verified_generation && <p>{t('版本切换已验证')}</p>}
               {!busy && next === 'check' && <p>{t('用保留样本检查模型能否加载并完成一次分析。')}</p>}
               {next === 'approve' && !message && <p>{t('请核对评估结果和使用授权。')}</p>}
               {next === 'list' && <p>{t('上架会再次检查模型，当前版本保持不变。')}</p>}

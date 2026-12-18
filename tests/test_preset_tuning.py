@@ -134,14 +134,14 @@ def test_local_package_gradient_and_test_split(lifecycle_app,monkeypatch,kind,mo
     assert result["config"]["device"] == device
     loop.heartbeat(db)
     assert check_version(db,v.id)["real_forward_pass"]
-    response=client.post(root+"evaluations",json={"device":device,"accuracy":0,"macro_f1":0,"psnr":0,"max_mae":1,"max_regression":1,"mean_iou":0,"mean_dice":0,"typed_pixel_accuracy":0,"model_version_id":v.id,"dataset_revision_id":revision,"min_samples":2})
+    response=client.post(root+"evaluations",json={"device":device,"model_version_id":v.id,"dataset_revision_id":revision})
     assert response.status_code==202,response.text
     assert lifecycle_evaluation.process_next_evaluation(device)
     db.expire_all()
     ev=client.get(root+"evaluations/"+response.json()["id"]).json()
-    assert ev["state"] in ("passed","rejected"),ev.get("error")
+    assert ev["state"] =="completed",ev.get("error")
     assert ev["result"]["test_samples"]==ev["result"]["baseline"]["samples"]==2
-    print(kind,mode,"changed tensors",len(changed),info["score_key"],"validation delta",info["delta"],"test gate",ev["state"])
+    print(kind,mode,"changed tensors",len(changed),info["score_key"],"validation delta",info["delta"],"evaluation",ev["state"])
 
     if mode=="head":
         from app.routers import lifecycle_releases,portal
@@ -150,7 +150,7 @@ def test_local_package_gradient_and_test_split(lifecycle_app,monkeypatch,kind,mo
         for router in [lifecycle_releases.router,portal.router]:
             client.app.include_router(router,prefix="/api/v1")
         req=client.post(root+"releases",json=dict(kind=kind,model_version_id=v.id,evaluation_id=ev["id"]))
-        assert ev["state"]=="passed",ev["result"]["gates"]
+        assert "gates" not in ev["result"]
         assert req.status_code==201,req.text
         url=root+"releases/"+req.json()["id"]
         data={"expected_generation":0}

@@ -22,6 +22,9 @@ export function latestResults(rows: any[]) {
   return index
 }
 
+// Accept data from older cached pages while the API normalizes legacy results.
+export const evaluationComplete = (state?: string) => ['completed', 'passed', 'rejected'].includes(state || '')
+
 export function candidates(models: any[], evaluations: any[], environment: string) {
   const latest = latestResults(evaluations)
   return models
@@ -35,7 +38,7 @@ export function candidates(models: any[], evaluations: any[], environment: strin
     )
     .filter(
       (v) =>
-        v.evaluation?.state === 'passed' &&
+        evaluationComplete(v.evaluation?.state) &&
         v.status !== 'archived' &&
         v.weights_state === 'verified-local' &&
         (environment === 'portal_demo' || !demoOnly(v.kind)),

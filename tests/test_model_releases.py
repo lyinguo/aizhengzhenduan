@@ -76,6 +76,35 @@ def test_review_real_smoke_atomic_publication_environment_and_rollback(tmp_path,
   assert release.binding_for(db,'tissue_semantic','portal_demo').release_id is None
   Path(db.get(ModelVersion,vid).weights_path).write_bytes(original)
 
+def test_legacy_rejected_score_can_be_listed_without_changing_the_default(tmp_path, monkeypatch):
+ from app.routers import lifecycle_evaluation as evaluations
+ from app.services import model_editions
+ sessions,vid,eid=ready(tmp_path,monkeypatch)
+ user=SimpleNamespace(id='admin')
+ with sessions() as db:
+  ev=db.get(EvaluationRun,eid)
+  ev.state='rejected'
+  ev.result={**ev.result,'gates':{'accuracy':False},'policy':{'accuracy':1,'min_samples':999,'device':'cpu'}}
+  version=db.get(ModelVersion,vid)
+  version.status='evaluation_failed'
+  db.commit()
+  model_editions.index_existing(db)
+  history=next(e for e in model_editions.history(db) if e['version_id']==vid)
+  assert history['status']=='evaluated' and history['evaluation']['state']=='completed'
+  record=evaluations.detail(eid,db,user)
+  assert record['state']=='completed' and record['result']['metrics']==ev.result['metrics']
+  assert next(v for m in evaluations.evaluation_options(db,user)['models'] for v in m['versions'] if v['id']==vid)['status']=='evaluated'
+  assert 'gates' not in evaluations.export(eid,db,user).body.decode()
+  assert 'gates' not in record['result'] and record['result']['policy']=={'device':'cpu'}
+  assert evaluations.listing(db,user,latest_only=True)['items']==[dict(model_version_id=vid,id=eid,state='completed')]
+  rid=routes.create(routes.ReleaseCreate(kind='tissue_semantic',model_version_id=vid,evaluation_id=eid),db,user)['id']
+  routes.approve(rid,db,user)
+  routes.stage(rid,db,user)
+  options=release.analysis_options(db,'production')['tissue_semantic']
+  assert any(v['model_version_id']==vid for v in options['model_versions'])
+  assert not options['current_model'] or options['current_model']['model_version_id']!=vid
+  assert ev.state=='rejected' and ev.result['gates']=={'accuracy':False}
+
 def test_latest_failed_evaluation_blocks_publish_and_commercial_requires_license(tmp_path,monkeypatch):
  sessions,vid,eid=ready(tmp_path,monkeypatch);user=SimpleNamespace(id='admin')
  with sessions() as db:
@@ -116,7 +145,7 @@ def test_invisible_demo_aborts_switch_and_rolls_back_transaction(tmp_path,monkey
 def test_no_license_allows_training_and_evaluation_but_blocks_publication(tmp_path, monkeypatch):
     sessions, vid, eid = ready(tmp_path, monkeypatch, with_license=False)
     with sessions() as db:
-        assert db.get(EvaluationRun, eid).state == "passed"
+        assert db.get(EvaluationRun, eid).state == "completed"
         row = ModelRelease(kind="tissue_semantic", model_version_id=vid, evaluation_id=eid,
                            environment="portal_demo")
         with pytest.raises(AppError) as error:

@@ -6,12 +6,13 @@ from app.models.entities import (
     Dataset, Job, Membership, ModelVersion, Project, ShowcaseModel, Slide, TrainingRun, utcnow,
 )
 from app.models.lifecycle import DatasetRevision, EvaluationRun, ModelProfile
+from app.services.evaluation_results import COMPLETED, evaluation_state
 from app.services.job_cancellation import LEASE_GRACE
 from app.services.model_editions import run_identities, version_identities
 
 
 ACTIVE = ('running', 'pending_queue', 'queued', 'waiting_resources', 'cancel_requested')
-STATES = {'active': ACTIVE, 'completed': ('succeeded', 'passed'), 'failed': ('failed', 'rejected'),
+STATES = {'active': ACTIVE, 'completed': ('succeeded', *COMPLETED), 'failed': ('failed',),
           'paused': ('paused',), 'canceled': ('canceled',)}
 
 
@@ -118,7 +119,7 @@ def _evaluations(db, ids):
         yield dict(category='evaluation', id=eid, title=name, kind=kind or fallback,
                    requested_device=device, phase=progress.get('phase'), total_units=total, done_units=done,
                    subtitle=dataset, dataset_version=version, model_identity={'number':identity.get('number')},
-                   state=state, error_message=error, created_at=timestamp(created), finished_at=timestamp(finished))
+                   state=evaluation_state(state), error_message=error, created_at=timestamp(created), finished_at=timestamp(finished))
 
 
 def page(db, user, category, state, search, project, job_id, limit, offset):
